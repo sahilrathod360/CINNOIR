@@ -803,37 +803,71 @@ export default function ProfileClient({
                     </div>
 
                     {movieResults.length > 0 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto p-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-64 overflow-y-auto p-1">
                         {movieResults.map((item) => {
                           const isAlreadySelected = editFavoriteMovieIds.includes(item.id);
+                          const isMaxReached = editFavoriteMovieIds.length >= 5;
                           return (
-                            <button
-                              type="button"
+                            <div
                               key={item.id}
-                              onClick={() => addFavorite(item)}
-                              disabled={isAlreadySelected}
-                              className={`text-left p-2 rounded-xl border transition-all ${
+                              className={`p-2.5 rounded-xl border transition-all flex flex-col justify-between ${
                                 isAlreadySelected
-                                  ? "border-[#C5A46D]/40 bg-[#C5A46D]/10 opacity-60"
-                                  : "border-white/10 bg-[#17171B] hover:border-[#C5A46D]"
+                                  ? "border-[#C5A46D]/50 bg-[#C5A46D]/10"
+                                  : "border-white/10 bg-[#17171B] hover:border-white/20"
                               }`}
                             >
-                              <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#09090B]">
-                                <MediaImage
-                                  src={item.posterUrl}
-                                  alt={item.title}
-                                  title={item.title}
-                                  type="movie"
-                                  className="object-cover"
-                                />
+                              <div>
+                                <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#09090B] mb-2 border border-white/5">
+                                  <MediaImage
+                                    src={item.posterUrl}
+                                    alt={item.title}
+                                    title={item.title}
+                                    type="movie"
+                                    className="object-cover"
+                                  />
+                                  {isAlreadySelected && (
+                                    <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px] flex items-center justify-center">
+                                      <span className="px-2 py-0.5 rounded-full bg-[#C5A46D] text-[#09090B] text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+                                        <Check className="w-3 h-3 stroke-[3]" /> Selected
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                                <p className="text-[11px] font-semibold text-[#EDEAE3] truncate" title={item.title}>
+                                  {item.title}
+                                </p>
+                                <p className="text-[10px] font-mono text-[#77777F] mt-0.5">
+                                  {item.releaseYear || "Movie"}
+                                </p>
                               </div>
-                              <p className="text-[11px] font-semibold text-[#EDEAE3] truncate mt-1.5">
-                                {item.title}
-                              </p>
-                              <p className="text-[9px] text-[#77777F]">
-                                {item.releaseYear} {isAlreadySelected ? "• Selected" : "• + Add"}
-                              </p>
-                            </button>
+
+                              <button
+                                type="button"
+                                onClick={() => addFavorite(item)}
+                                disabled={isAlreadySelected || isMaxReached}
+                                className={`w-full mt-2.5 py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-all ${
+                                  isAlreadySelected
+                                    ? "bg-white/5 text-[#77777F] cursor-not-allowed border border-white/5"
+                                    : isMaxReached
+                                    ? "bg-white/5 text-[#77777F] cursor-not-allowed"
+                                    : "bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] shadow-[0_0_12px_rgba(197,164,109,0.3)] cursor-pointer"
+                                }`}
+                              >
+                                {isAlreadySelected ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-[#C5A46D]" />
+                                    <span>Selected</span>
+                                  </>
+                                ) : isMaxReached ? (
+                                  <span>5/5 Max Full</span>
+                                ) : (
+                                  <>
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Select Movie</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -941,37 +975,71 @@ export default function ProfileClient({
                     </div>
 
                     {tvResults.length > 0 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto p-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-64 overflow-y-auto p-1">
                         {tvResults.map((item) => {
                           const isAlreadySelected = editFavoriteTVIds.includes(item.id);
+                          const isMaxReached = editFavoriteTVIds.length >= 5;
                           return (
-                            <button
-                              type="button"
+                            <div
                               key={item.id}
-                              onClick={() => addFavorite(item)}
-                              disabled={isAlreadySelected}
-                              className={`text-left p-2 rounded-xl border transition-all ${
+                              className={`p-2.5 rounded-xl border transition-all flex flex-col justify-between ${
                                 isAlreadySelected
-                                  ? "border-[#C5A46D]/40 bg-[#C5A46D]/10 opacity-60"
-                                  : "border-white/10 bg-[#17171B] hover:border-[#C5A46D]"
+                                  ? "border-[#C5A46D]/50 bg-[#C5A46D]/10"
+                                  : "border-white/10 bg-[#17171B] hover:border-white/20"
                               }`}
                             >
-                              <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#09090B]">
-                                <MediaImage
-                                  src={item.posterUrl}
-                                  alt={item.title}
-                                  title={item.title}
-                                  type="tv"
-                                  className="object-cover"
-                                />
+                              <div>
+                                <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#09090B] mb-2 border border-white/5">
+                                  <MediaImage
+                                    src={item.posterUrl}
+                                    alt={item.title}
+                                    title={item.title}
+                                    type="tv"
+                                    className="object-cover"
+                                  />
+                                  {isAlreadySelected && (
+                                    <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px] flex items-center justify-center">
+                                      <span className="px-2 py-0.5 rounded-full bg-[#C5A46D] text-[#09090B] text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+                                        <Check className="w-3 h-3 stroke-[3]" /> Selected
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                                <p className="text-[11px] font-semibold text-[#EDEAE3] truncate" title={item.title}>
+                                  {item.title}
+                                </p>
+                                <p className="text-[10px] font-mono text-[#77777F] mt-0.5">
+                                  {item.releaseYear || "TV Series"}
+                                </p>
                               </div>
-                              <p className="text-[11px] font-semibold text-[#EDEAE3] truncate mt-1.5">
-                                {item.title}
-                              </p>
-                              <p className="text-[9px] text-[#77777F]">
-                                {item.releaseYear} {isAlreadySelected ? "• Selected" : "• + Add"}
-                              </p>
-                            </button>
+
+                              <button
+                                type="button"
+                                onClick={() => addFavorite(item)}
+                                disabled={isAlreadySelected || isMaxReached}
+                                className={`w-full mt-2.5 py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-all ${
+                                  isAlreadySelected
+                                    ? "bg-white/5 text-[#77777F] cursor-not-allowed border border-white/5"
+                                    : isMaxReached
+                                    ? "bg-white/5 text-[#77777F] cursor-not-allowed"
+                                    : "bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] shadow-[0_0_12px_rgba(197,164,109,0.3)] cursor-pointer"
+                                }`}
+                              >
+                                {isAlreadySelected ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-[#C5A46D]" />
+                                    <span>Selected</span>
+                                  </>
+                                ) : isMaxReached ? (
+                                  <span>5/5 Max Full</span>
+                                ) : (
+                                  <>
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Select TV Show</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           );
                         })}
                       </div>

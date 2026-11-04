@@ -19,8 +19,7 @@ const DISCOVERY_PRESETS = [
   { id: "upcoming", label: "Upcoming Releases" },
   { id: "popular_movies", label: "Popular Movies" },
   { id: "popular_tv", label: "Popular TV Shows" },
-  { id: "top_rated", label: "Top Rated (4.8+)" },
-  { id: "hidden_gems", label: "Hidden Gems" },
+  { id: "hidden_gems", label: "Hidden Gems & Underrated" },
 ];
 
 const LANGUAGES = ["All Languages", "English", "Hindi", "Korean", "German", "French", "Japanese", "Spanish"];
@@ -35,7 +34,8 @@ const SORT_OPTIONS = [
 function DiscoverContent() {
   const searchParams = useSearchParams();
   const initialGenre = searchParams.get("genre") || "all";
-  const initialFilter = searchParams.get("filter") || "all";
+  const rawFilter = searchParams.get("filter") || "all";
+  const initialFilter = rawFilter === "top_rated" ? "all" : rawFilter;
   const initialType = (searchParams.get("type") as MediaType) || "all";
 
   // State

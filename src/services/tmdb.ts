@@ -575,18 +575,27 @@ export const MediaDataService = {
   },
 
   /**
-   * Real Upcoming Theatrical Releases (/movie/upcoming)
+   * Real Upcoming Theatrical Releases (Strictly pending release, date >= today)
    */
   async getUpcomingTheatrical(limit: number = 6): Promise<MediaItem[]> {
-    const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/movie/upcoming", { page: 1 });
+    const today = new Date().toISOString().split("T")[0];
+    const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
+      "primary_release_date.gte": today,
+      sort_by: "popularity.desc",
+      page: 1,
+    });
     if (!data?.results || data.results.length === 0) {
       return MOCK_MEDIA.filter((m) => m.type === "movie" && m.releaseStatus === "upcoming").slice(0, limit);
     }
-    return data.results.slice(0, limit).map((m) => {
-      const item = normalizeTMDBMovie(m);
-      item.isUpcoming = true;
-      return item;
-    });
+    return data.results
+      .filter((m) => Boolean(m.release_date && m.release_date >= today && m.poster_path))
+      .slice(0, limit)
+      .map((m) => {
+        const item = normalizeTMDBMovie(m);
+        item.isUpcoming = true;
+        item.releaseStatus = "upcoming";
+        return item;
+      });
   },
 
   /**
@@ -1113,19 +1122,28 @@ export const MediaDataService = {
       // Set base sorting based on category or options
       if (category === "hidden_gems") {
         params.sort_by = "vote_average.desc";
-        params["vote_count.gte"] = isTV ? 50 : 80;
+        params["vote_count.gte"] = isTV ? 100 : 150;
         params["vote_count.lte"] = isTV ? 1500 : 2500;
-        params["vote_average.gte"] = 7.0;
-      } else if (category === "top_rated") {
-        params.sort_by = options.sortBy || "vote_average.desc";
-        params["vote_count.gte"] = isTV ? 100 : 250;
+        params["vote_average.gte"] = isTV ? 7.8 : 7.4;
+        params["vote_average.lte"] = isTV ? 9.2 : 8.8;
+        if (!isTV) {
+          // Exclude documentaries and concert films to focus on cinematic storytelling gems
+          params.without_genres = "99,10402";
+        }
       } else if (category === "upcoming") {
         if (isTV) {
-          params.sort_by = options.sortBy || "first_air_date.desc";
+          params.sort_by = options.sortBy || "popularity.desc";
+          params["first_air_date.gte"] = today;
         } else {
-          params.sort_by = options.sortBy || "primary_release_date.asc";
+          params.sort_by = options.sortBy || "popularity.desc";
           params["primary_release_date.gte"] = today;
         }
+      } else if (category === "popular_movies") {
+        params.sort_by = options.sortBy || "popularity.desc";
+        params["vote_count.gte"] = 200;
+      } else if (category === "popular_tv") {
+        params.sort_by = options.sortBy || "popularity.desc";
+        params["vote_count.gte"] = 100;
       } else {
         params.sort_by = options.sortBy || "popularity.desc";
       }
@@ -1179,11 +1197,16 @@ export const MediaDataService = {
       let params = buildDiscoverParams("movie");
 
       if (!hasCustomFilters) {
-        if (category === "trending") endpoint = "/trending/movie/week";
-        else if (category === "popular_movies") endpoint = "/movie/popular";
-        else if (category === "upcoming") endpoint = "/movie/upcoming";
-        else if (category === "top_rated") endpoint = "/movie/top_rated";
-        else if (category === "hidden_gems") {
+        if (category === "trending") {
+          endpoint = "/trending/movie/week";
+          params = { page };
+        } else if (category === "popular_movies") {
+          endpoint = "/discover/movie";
+          params = buildDiscoverParams("movie");
+        } else if (category === "upcoming") {
+          endpoint = "/discover/movie";
+          params = buildDiscoverParams("movie");
+        } else if (category === "hidden_gems") {
           endpoint = "/discover/movie";
           params = buildDiscoverParams("movie");
         } else {
@@ -1199,8 +1222,31 @@ export const MediaDataService = {
         results: TMDBMovieDTO[];
       }>(endpoint, params);
 
+      let items = (data?.results || []).map((item) => normalizeTMDBMovie(item));
+
+      // Post-filtering for quality, authenticity and strict date adherence
+      if (category === "upcoming") {
+        // Enforce release pending only (strictly >= today)
+        items = items.filter((m) => Boolean(m.releaseDate && m.releaseDate >= today && m.posterUrl));
+      } else if (category === "popular_movies") {
+        // Enforce genuine, verified popular cinema with sufficient vote weight & valid synopsis
+        items = items.filter((m) => (m.tmdbVoteCount || 0) >= 150 && m.posterUrl && m.synopsis.length > 20);
+      } else if (category === "hidden_gems") {
+        // Underrated cinema: high rating, moderate recognition, valid artwork and narrative synopsis
+        items = items.filter(
+          (m) =>
+            (m.tmdbVoteCount || 0) >= 150 &&
+            (m.tmdbVoteCount || 0) <= 2500 &&
+            m.posterUrl &&
+            m.synopsis.length > 30
+        );
+      } else if (category === "trending") {
+        // Show limited top trending movies (top 16) with verified recognition
+        items = items.filter((m) => (m.tmdbVoteCount || 0) >= 30 && m.posterUrl).slice(0, 16);
+      }
+
       return {
-        results: (data?.results || []).map((item) => normalizeTMDBMovie(item)),
+        results: items,
         page: data?.page || page,
         totalPages: Math.min(data?.total_pages || 1, 500),
         totalResults: data?.total_results || 0,
@@ -1213,11 +1259,16 @@ export const MediaDataService = {
       let params = buildDiscoverParams("tv");
 
       if (!hasCustomFilters) {
-        if (category === "trending") endpoint = "/trending/tv/week";
-        else if (category === "popular_tv") endpoint = "/tv/popular";
-        else if (category === "upcoming") endpoint = "/tv/on_the_air";
-        else if (category === "top_rated") endpoint = "/tv/top_rated";
-        else if (category === "hidden_gems") {
+        if (category === "trending") {
+          endpoint = "/trending/tv/week";
+          params = { page };
+        } else if (category === "popular_tv") {
+          endpoint = "/discover/tv";
+          params = buildDiscoverParams("tv");
+        } else if (category === "upcoming") {
+          endpoint = "/discover/tv";
+          params = buildDiscoverParams("tv");
+        } else if (category === "hidden_gems") {
           endpoint = "/discover/tv";
           params = buildDiscoverParams("tv");
         } else {
@@ -1233,8 +1284,31 @@ export const MediaDataService = {
         results: TMDBTVShowDTO[];
       }>(endpoint, params);
 
+      let items = (data?.results || []).map((item) => normalizeTMDBTV(item));
+
+      // Post-filtering for quality, authenticity and strict date adherence
+      if (category === "upcoming") {
+        // Enforce series pending premiere only (strictly >= today)
+        items = items.filter((t) => Boolean(t.releaseDate && t.releaseDate >= today && t.posterUrl));
+      } else if (category === "popular_tv") {
+        // Enforce genuine, verified popular television with sufficient vote weight & valid synopsis
+        items = items.filter((t) => (t.tmdbVoteCount || 0) >= 80 && t.posterUrl && t.synopsis.length > 20);
+      } else if (category === "hidden_gems") {
+        // Underrated television: high rating, moderate recognition, valid artwork and narrative synopsis
+        items = items.filter(
+          (t) =>
+            (t.tmdbVoteCount || 0) >= 80 &&
+            (t.tmdbVoteCount || 0) <= 1500 &&
+            t.posterUrl &&
+            t.synopsis.length > 20
+        );
+      } else if (category === "trending") {
+        // Show limited top trending television series (top 16)
+        items = items.filter((t) => (t.tmdbVoteCount || 0) >= 20 && t.posterUrl).slice(0, 16);
+      }
+
       return {
-        results: (data?.results || []).map((item) => normalizeTMDBTV(item)),
+        results: items,
         page: data?.page || page,
         totalPages: Math.min(data?.total_pages || 1, 500),
         totalResults: data?.total_results || 0,
@@ -1254,15 +1328,10 @@ export const MediaDataService = {
         movieParams = { page };
         tvParams = { page };
       } else if (category === "upcoming") {
-        movieEndpoint = "/movie/upcoming";
-        tvEndpoint = "/tv/on_the_air";
-        movieParams = { page };
-        tvParams = { page };
-      } else if (category === "top_rated") {
-        movieEndpoint = "/movie/top_rated";
-        tvEndpoint = "/tv/top_rated";
-        movieParams = { page };
-        tvParams = { page };
+        movieEndpoint = "/discover/movie";
+        tvEndpoint = "/discover/tv";
+        movieParams = buildDiscoverParams("movie");
+        tvParams = buildDiscoverParams("tv");
       }
     }
 
@@ -1281,8 +1350,19 @@ export const MediaDataService = {
       }>(tvEndpoint, tvParams),
     ]);
 
-    const movies = (movieData?.results || []).map((item) => normalizeTMDBMovie(item));
-    const tvs = (tvData?.results || []).map((item) => normalizeTMDBTV(item));
+    let movies = (movieData?.results || []).map((item) => normalizeTMDBMovie(item));
+    let tvs = (tvData?.results || []).map((item) => normalizeTMDBTV(item));
+
+    if (category === "upcoming") {
+      movies = movies.filter((m) => Boolean(m.releaseDate && m.releaseDate >= today && m.posterUrl));
+      tvs = tvs.filter((t) => Boolean(t.releaseDate && t.releaseDate >= today && t.posterUrl));
+    } else if (category === "hidden_gems") {
+      movies = movies.filter((m) => (m.tmdbVoteCount || 0) >= 150 && (m.tmdbVoteCount || 0) <= 2500 && m.posterUrl);
+      tvs = tvs.filter((t) => (t.tmdbVoteCount || 0) >= 80 && (t.tmdbVoteCount || 0) <= 1500 && t.posterUrl);
+    } else if (category === "trending") {
+      movies = movies.filter((m) => (m.tmdbVoteCount || 0) >= 30 && m.posterUrl).slice(0, 8);
+      tvs = tvs.filter((t) => (t.tmdbVoteCount || 0) >= 20 && t.posterUrl).slice(0, 8);
+    }
 
     // Interleave movie and TV results 1-to-1
     const interleaved: MediaItem[] = [];

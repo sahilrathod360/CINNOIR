@@ -73,6 +73,36 @@ export default function NoirTrackerPage() {
   const [isSearchingModal, setIsSearchingModal] = useState(false);
   const [trackingId, setTrackingId] = useState<string | null>(null);
 
+  // Upcoming content tracking control
+  const [trackUpcomingOnly, setTrackUpcomingOnly] = useState<boolean>(true);
+  const [upcomingSuggestions, setUpcomingSuggestions] = useState<MediaItem[]>([]);
+  const [isLoadingUpcomingSuggestions, setIsLoadingUpcomingSuggestions] = useState<boolean>(false);
+  const [onlyUpcomingMovies, setOnlyUpcomingMovies] = useState<boolean>(true);
+
+  // Check if an item is pending release (strictly in the future)
+  const isItemUpcoming = (item: MediaItem) => {
+    if (item.releaseStatus === "upcoming") return true;
+    if (!item.releaseDate) return false;
+    const today = new Date().toISOString().split("T")[0];
+    return item.releaseDate >= today;
+  };
+
+  // Load upcoming suggestions when modal opens
+  useEffect(() => {
+    if (addTrackerModalOpen && upcomingSuggestions.length === 0) {
+      setIsLoadingUpcomingSuggestions(true);
+      fetch("/api/media/category?category=upcoming&type=all")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.results && Array.isArray(data.results)) {
+            setUpcomingSuggestions(data.results);
+          }
+        })
+        .catch((err) => console.warn("Failed loading upcoming suggestions:", err))
+        .finally(() => setIsLoadingUpcomingSuggestions(false));
+    }
+  }, [addTrackerModalOpen, upcomingSuggestions.length]);
+
   // Automatically hydrate full details for tracked shows and movies on page load
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {
@@ -113,6 +143,10 @@ export default function NoirTrackerPage() {
   }, [trackedShows, trackedMovies, mediaCatalog, cacheMedia]);
 
   const handleTrackItem = async (item: MediaItem) => {
+    if (trackUpcomingOnly && !isItemUpcoming(item)) {
+      alert("NOIRTRACKER 'Upcoming Only' mode is active. Only unreleased cinema and pending series premieres can be tracked.");
+      return;
+    }
     setTrackingId(item.id);
     try {
       if (item.type === "tv") {
@@ -674,7 +708,7 @@ export default function NoirTrackerPage() {
       {/* TAB 3: MOVIE RELEASE COUNTDOWNS */}
       {activeTab === "movie_countdown" && (
         <div className="space-y-6 animate-fade-in">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="font-cinzel text-xl font-bold text-[#EDEAE3]">
                 UPCOMING THEATRICAL & DIGITAL PREMIERES
@@ -683,10 +717,29 @@ export default function NoirTrackerPage() {
                 Dynamic live countdowns calculated directly from verified official premiere dates.
               </p>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setOnlyUpcomingMovies(!onlyUpcomingMovies)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-mono transition-all flex items-center gap-1.5 cursor-pointer self-start sm:self-auto ${
+                onlyUpcomingMovies
+                  ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#C5A46D]"
+                  : "bg-[#17171B] border-white/10 text-[#77777F]"
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>{onlyUpcomingMovies ? "Upcoming Premieres Only" : "Show All Tracked"}</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {trackedMovieList.map(({ media, record }) => (
+            {trackedMovieList
+              .filter(({ media, record }) => {
+                if (!onlyUpcomingMovies) return true;
+                const target = new Date(record.releaseDate || media.releaseDate || "").getTime();
+                return !isNaN(target) && target > Date.now();
+              })
+              .map(({ media, record }) => (
               <div
                 key={media.id}
                 className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4 flex flex-col justify-between"
@@ -856,13 +909,47 @@ export default function NoirTrackerPage() {
               </button>
             </div>
 
+            {/* Upcoming Content Only Toggle */}
+            <div className="p-3.5 rounded-xl bg-[#09090B] border border-white/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#C5A46D]/15 flex items-center justify-center text-[#C5A46D] shrink-0">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-xs font-semibold text-[#EDEAE3] block">
+                    Track Upcoming Content Only
+                  </span>
+                  <span className="text-[11px] text-[#77777F] block">
+                    Restricts tracking exclusively to pending theatrical releases &amp; upcoming series premieres
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTrackUpcomingOnly(!trackUpcomingOnly)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  trackUpcomingOnly ? "bg-[#C5A46D]" : "bg-[#222228]"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-[#09090B] shadow ring-0 transition duration-200 ease-in-out ${
+                    trackUpcomingOnly ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
             <div className="relative">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
               <input
                 type="text"
                 value={modalQuery}
                 onChange={(e) => setModalQuery(e.target.value)}
-                placeholder="Search TMDB for any film or series to track..."
+                placeholder={
+                  trackUpcomingOnly
+                    ? "Search TMDB for upcoming films or series pending release..."
+                    : "Search TMDB for any film or series to track..."
+                }
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]"
               />
               {isSearchingModal && (
@@ -871,8 +958,16 @@ export default function NoirTrackerPage() {
             </div>
 
             <p className="text-xs text-[#77777F] flex items-center justify-between">
-              <span>{modalQuery.trim() ? "TMDB Worldwide Results:" : "Curated Quick Add:"}</span>
-              {modalQuery.trim() && <span className="text-[10px] text-[#C5A46D]">Live API</span>}
+              <span>
+                {modalQuery.trim()
+                  ? "TMDB Search Results:"
+                  : trackUpcomingOnly
+                  ? "Upcoming Anticipated Titles (Pending Release):"
+                  : "Curated Quick Add:"}
+              </span>
+              <span className="text-[10px] text-[#C5A46D] font-mono">
+                {modalQuery.trim() ? "Live Search" : trackUpcomingOnly ? "Pending Premieres" : "Catalog"}
+              </span>
             </p>
 
             <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
@@ -881,62 +976,145 @@ export default function NoirTrackerPage() {
                   No TMDB titles found. Try another title or spelling.
                 </p>
               )}
-              {!modalQuery.trim() && (
-                <p className="py-8 text-center text-xs text-[#77777F]">
-                  Search for a movie or TV show to add a confirmed TMDB record.
-                </p>
-              )}
-              {(modalQuery.trim() ? modalResults : []).map((item) => {
-                const isTrackedMovie = !!trackedMovies[item.id];
-                const isTrackedShow = !!trackedShows[item.id];
-                const isTracked = isTrackedMovie || isTrackedShow;
 
-                return (
-                  <div
-                    key={item.id}
-                    className="p-3 rounded-xl bg-[#09090B] border border-white/5 flex items-center justify-between text-xs"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="relative w-10 h-14 rounded overflow-hidden shrink-0 bg-[#17171B]">
-                        <MediaImage
-                          src={item.posterUrl}
-                          alt={item.title}
-                          fill
-                          className="object-cover"
-                          mediaType={item.type}
-                        />
-                      </div>
-                      <div>
-                        <span className="font-semibold text-[#EDEAE3] block">
-                          {item.title}
-                        </span>
-                        <span className="text-[10px] text-[#77777F]">
-                          {item.releaseYear} • {item.type.toUpperCase()}
-                        </span>
-                      </div>
+              {/* Quick-add upcoming titles when query is empty */}
+              {!modalQuery.trim() && trackUpcomingOnly && (
+                <>
+                  {isLoadingUpcomingSuggestions && (
+                    <div className="py-8 text-center text-xs text-[#77777F] flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 text-[#C5A46D] animate-spin" />
+                      <span>Loading upcoming pending releases...</span>
                     </div>
+                  )}
+                  {upcomingSuggestions.map((item) => {
+                    const isTrackedMovie = !!trackedMovies[item.id];
+                    const isTrackedShow = !!trackedShows[item.id];
+                    const isTracked = isTrackedMovie || isTrackedShow;
 
-                    {isTracked ? (
-                      <span className="text-[11px] font-mono text-[#C5A46D] px-2.5 py-1 rounded bg-[#C5A46D]/15 flex items-center gap-1">
-                        <Check className="w-3 h-3 text-[#C5A46D]" />
-                        <span>Tracked</span>
-                      </span>
-                    ) : (
-                      <button
-                        onClick={() => handleTrackItem(item)}
-                        disabled={trackingId === item.id}
-                        className="px-3 py-1.5 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl bg-[#09090B] border border-white/5 flex items-center justify-between text-xs"
                       >
-                        {trackingId === item.id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative w-10 h-14 rounded overflow-hidden shrink-0 bg-[#17171B]">
+                            <MediaImage
+                              src={item.posterUrl}
+                              alt={item.title}
+                              fill
+                              className="object-cover"
+                              mediaType={item.type}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="font-semibold text-[#EDEAE3] block truncate">
+                              {item.title}
+                            </span>
+                            <span className="text-[10px] font-mono text-[#C5A46D]">
+                              Release: {item.releaseDate || item.releaseYear} • {item.type.toUpperCase()}
+                            </span>
+                          </div>
+                        </div>
+
+                        {isTracked ? (
+                          <span className="text-[11px] font-mono text-[#C5A46D] px-2.5 py-1 rounded bg-[#C5A46D]/15 flex items-center gap-1 shrink-0">
+                            <Check className="w-3 h-3 text-[#C5A46D]" />
+                            <span>Tracked</span>
+                          </span>
                         ) : (
-                          <span>+ Track</span>
+                          <button
+                            onClick={() => handleTrackItem(item)}
+                            disabled={trackingId === item.id}
+                            className="px-3 py-1.5 rounded-lg bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+                          >
+                            {trackingId === item.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <span>+ Track Upcoming</span>
+                            )}
+                          </button>
                         )}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+
+              {/* Searched TMDB results */}
+              {modalQuery.trim() &&
+                modalResults.map((item) => {
+                  const isTrackedMovie = !!trackedMovies[item.id];
+                  const isTrackedShow = !!trackedShows[item.id];
+                  const isTracked = isTrackedMovie || isTrackedShow;
+                  const isUpcoming = isItemUpcoming(item);
+                  const isRestrictedByUpcomingMode = trackUpcomingOnly && !isUpcoming;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-[#09090B] border border-white/5 flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative w-10 h-14 rounded overflow-hidden shrink-0 bg-[#17171B]">
+                          <MediaImage
+                            src={item.posterUrl}
+                            alt={item.title}
+                            fill
+                            className="object-cover"
+                            mediaType={item.type}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[#EDEAE3] block truncate">
+                            {item.title}
+                          </span>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="text-[10px] text-[#77777F] font-mono">
+                              {item.releaseYear} • {item.type.toUpperCase()}
+                            </span>
+                            {isRestrictedByUpcomingMode && (
+                              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/5 text-[#77777F]">
+                                Already Released
+                              </span>
+                            )}
+                            {isUpcoming && (
+                              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D]">
+                                Upcoming Premiere
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isTracked ? (
+                        <span className="text-[11px] font-mono text-[#C5A46D] px-2.5 py-1 rounded bg-[#C5A46D]/15 flex items-center gap-1 shrink-0">
+                          <Check className="w-3 h-3 text-[#C5A46D]" />
+                          <span>Tracked</span>
+                        </span>
+                      ) : isRestrictedByUpcomingMode ? (
+                        <button
+                          disabled
+                          title="Disable 'Track Upcoming Content Only' mode to track past releases"
+                          className="px-2.5 py-1.5 rounded-lg bg-white/5 text-[#77777F] font-mono text-[10px] cursor-not-allowed shrink-0 border border-white/5"
+                        >
+                          Past Content
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleTrackItem(item)}
+                          disabled={trackingId === item.id}
+                          className="px-3 py-1.5 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+                        >
+                          {trackingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <span>+ Track</span>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </div>
         </div>
