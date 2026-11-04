@@ -57,6 +57,8 @@ The original audit overstated several areas. The current implementation now uses
 | **Creator Credit & Attribution** | `FULLY FUNCTIONAL` | Explicit recognition of creator and lead product architect: **"Created with passion by Sahil Rathod"** situated in the footer and about documentation. |
 | **TMDB Official Attribution** | `REAL TMDB DATA` | Official TMDB brand badge and mandatory disclaimer *"This product uses the TMDB API but is not endorsed or certified by TMDB"* situated in the footer with link to themoviedb.org. |
 | **Curated Repertory Fallback** | `MOCK DATA` | 14 high-fidelity curated titles retained in `src/data/mockData.ts` solely as an offline fallback safeguard in case of network disconnect or TMDB rate limit. All stock photos replaced with verified TMDB paths. |
+| **Watchmode Streaming Engine** | `REAL WATCHMODE DATA` | Server-side integration querying Watchmode API for streaming availability, subscriptions (Netflix, Prime Video, Disney+ Hotstar), rental/purchase pricing, 4K/HD quality formats, official provider CDN logos, and authentic web deeplinks. India (`IN`) set as default country, with dynamic country switching (`US`, `GB`, `CA`, `AU`). In-memory cache protects API quotas. |
+| **TVmaze TV Schedule & Episode Sync** | `REAL TVMAZE DATA` | Server-side supplementary TV show data integration querying public TVmaze API without key requirement. Resolves shows via reliable external IDs (IMDb ID, TheTVDB ID). Enriches broadcast schedules (e.g., Sundays at 21:00 on HBO), running/ended statuses, and season/episode details with exact airtimes, runtimes, and summaries. |
 
 ---
 
@@ -90,3 +92,52 @@ The original audit overstated several areas. The current implementation now uses
 4. **Performance & Accessibility:**
    - Three.js particle density adapts to user preference; reduced motion toggle completely suspends animation loop.
    - All modals and drawers support keyboard escape (`Escape` key) and exterior backdrop dismissals.
+
+## 6. Advanced Roadmap Implementation Status — November 4, 2026 (superseded by Section 7)
+
+| Feature | Status | Evidence |
+| :--- | :--- | :--- |
+| Shared request utility | `IMPLEMENTED BUT NOT FULLY TESTED` | Browser timeout, bounded retry, exponential backoff, cancellation, and in-flight request deduplication in `src/lib/api-client.ts`; server TMDB requests use the same retry/timeout policy. |
+| Error boundaries | `IMPLEMENTED BUT NOT FULLY TESTED` | Global and route-level recovery interfaces added at `src/app/global-error.tsx` and `src/app/error.tsx`. |
+| Lazy WebGL and low-power adaptation | `IMPLEMENTED BUT NOT FULLY TESTED` | Client-only dynamic loader plus hardware and reduced-motion density/pixel-ratio adaptation. |
+| Versioned Zustand persistence | `IMPLEMENTED BUT NOT FULLY TESTED` | Version 4 migration and bounded media catalog retention preserve user activity while limiting storage growth. |
+| Real personalized recommendations | `PARTIALLY IMPLEMENTED` | Homepage recommendations use actual ratings, favourites, watchlist exclusions, and cached metadata; broader server-side recommendation retrieval remains pending. |
+| Mood collections | `PARTIALLY IMPLEMENTED` | See the delivered `/moods` experience and metadata scoring in Section 7. |
+| Streaming providers | `PARTIALLY IMPLEMENTED` | See the delivered TMDB watch-provider panel in Section 7. |
+| Collaboration and authentication | `BLOCKED BY MISSING INFRASTRUCTURE` | Requires authenticated accounts and database persistence; no availability is fabricated. |
+| Shareable cards, milestones, release calendar, Cinematic DNA, Noir Sessions, Passport | `PARTIALLY IMPLEMENTED` | Existing profile, taste, tracker, and comparison primitives exist; dedicated production surfaces and full validation remain outstanding. |
+
+## 7. Direct Phase 2 + Phase 3 Delivery — November 4, 2026
+
+| Feature | Status | Evidence |
+| :--- | :--- | :--- |
+| Personalized recommendations | `IMPLEMENTED BUT NOT FULLY TESTED` | Real catalogue scoring excludes rated/watchlisted titles and explains genre/theme/rating matches in the homepage feed. |
+| Mood discovery | `IMPLEMENTED BUT NOT FULLY TESTED` | `/moods` scores actual TMDB-normalized genres, themes, and storytelling preferences across ten moods. |
+| Smart watchlist | `IMPLEMENTED BUT NOT FULLY TESTED` | Priority and personal notes persist per watchlist item; existing status/search/sort controls remain active. |
+| Streaming availability | `IMPLEMENTED BUT NOT FULLY TESTED` | Movie detail provider panel calls TMDB watch providers for India, US, UK, Canada, and Australia; absent data is shown as unavailable. |
+| Shareable taste card | `IMPLEMENTED BUT NOT FULLY TESTED` | Profile downloads a PNG generated from current profile, Top Five, taste, and confidence data. |
+| Cinematic milestones | `IMPLEMENTED BUT NOT FULLY TESTED` | `/milestones` calculates unlocked progress from real ratings, watched titles, countries, and genres. |
+| Release calendar | `IMPLEMENTED BUT NOT FULLY TESTED` | `/calendar` displays confirmed TMDB upcoming movie and episode dates, with tracked release context. |
+| Cinematic DNA | `PARTIALLY IMPLEMENTED` | Existing live taste analysis plus mood/rating/genre data is available; director/actor radar and interactive map remain to be expanded. |
+| Noir Sessions | `IMPLEMENTED BUT NOT FULLY TESTED` | `/this-or-that` now builds matchups from persisted catalogue metadata and records real selections. |
+| Watchlist Alchemy | `IMPLEMENTED BUT NOT FULLY TESTED` | `/alchemy` selects a third catalogue title using shared genres, themes, and format signals. |
+| CINNOIR Passport | `IMPLEMENTED BUT NOT FULLY TESTED` | `/passport` derives explored countries and languages from genuinely rated catalogue titles. |
+| Collaborative lists | `BLOCKED BY MISSING INFRASTRUCTURE` | Local custom lists remain functional; multi-user invitations, voting, and shared persistence require authentication/database endpoints. |
+| Scene moodboard | `IMPLEMENTED BUT NOT FULLY TESTED` | `/moodboard` persists personal poster references, quotes, notes, themes, editing, deletion, and ordering through the versioned Zustand store. It intentionally does not copy or redistribute copyrighted scenes. |
+| Taste evolution timeline | `IMPLEMENTED BUT NOT FULLY TESTED` | `/evolution` aggregates genuine `ratedAt` timestamps by month/year with activity counts, average rating trends, and genre changes; it shows an honest empty state when no history exists. |
+| Director's Cut profile | `PARTIALLY IMPLEMENTED` | Existing public profile and downloadable taste card provide the foundation; animated public customization remains. |
+
+## 8. Browser Functionality Audit — November 4, 2026
+
+Observed with the local Next.js development server and integrated browser:
+
+| Area | Result | Evidence |
+| :--- | :--- | :--- |
+| Moodboard add and edit model | `TESTED` | Added a real catalogue title with quote, note, and theme; card rendered; persistence was confirmed in LocalStorage after hydration. |
+| Moodboard persistence | `TESTED` | Reloaded `/moodboard`, waited for Zustand rehydration, and confirmed the saved card returned. |
+| Taste Evolution | `TESTED` | `/evolution` displayed genuine existing rating history, monthly counts, average rating, and genre aggregation; yearly toggle is interactive. |
+| Navigation and route rendering | `TESTED` | Home, Discover, Watchlist, NOIRTRACKER, Moods, Calendar, Milestones, Passport, Alchemy, This or That, Taste Analysis, Profile, Evolution, and Moodboard returned branded page content. |
+| Mood filtering | `TESTED` | Selecting Dark changed the result set and rendered relevant catalogue matches. |
+| Watchlist, provider switching, calendar, profile download, milestones, Noir Sessions, Alchemy, Passport | `UNVERIFIED IN THIS PASS` | Routes rendered, but the complete interaction matrix and external TMDB provider responses require a longer authenticated/browser session. |
+| Console and image health | `PARTIALLY VERIFIED` | Watchlist navigation produced no request failures or console errors. Three.js emits a deprecation warning; some image checks were transient while Next image optimization was loading and are not treated as confirmed broken assets. |
+| Collaboration | `BLOCKED BY MISSING INFRASTRUCTURE` | Multi-user invitations/shared persistence still require authentication and a server database. |

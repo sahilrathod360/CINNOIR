@@ -75,3 +75,54 @@
 | **Volumetric Projector Light**| Dual sweeping light beam cones with additive blending and gentle oscillation | **PASS** |
 | **Particle Sizing** | Particle size set to `0.55` - `0.85` with soft radial textures (no microscopic subpixels) | **PASS** |
 | **Reduced Motion Override** | Respects OS `prefers-reduced-motion` and user settings, halting animation loop | **PASS** |
+
+## 6. Advanced Roadmap Validation — November 4, 2026
+
+| Area | Verification | Result |
+| :--- | :--- | :--- |
+| TypeScript | `npx tsc --noEmit` after Phase 1 infrastructure changes | **PASS** |
+| Production build | `npm run build`, 14 routes generated | **PASS** |
+| Shared API client | Static review of browser and server timeout, retryable-status filtering, cancellation, and deduplication paths | **IMPLEMENTED; browser stress test pending** |
+| Error recovery | Global and route error boundaries compile in production build | **IMPLEMENTED; runtime throw interaction pending** |
+| WebGL performance | Low-power branches compile and preserve reduced-motion behavior | **IMPLEMENTED; device matrix pending** |
+| Persistence migration | Version 4 migration compiles and retains user activity fields | **IMPLEMENTED; legacy browser fixture pending** |
+| Personalized discovery | Uses only persisted ratings, favourites, watchlist, and cached catalog metadata | **PASS FOR AVAILABLE CATALOGUE** |
+| Authentication-backed features | Collaboration, provider accounts, and shared persistence | **BLOCKED BY MISSING INFRASTRUCTURE** |
+
+## 7. Direct Phase 2 + Phase 3 Validation
+
+| Feature | Automated validation | Result |
+| :--- | :--- | :--- |
+| Mood, milestones, calendar, alchemy, passport routes | Production route generation | **PASS** |
+| Watch provider endpoint | TypeScript/build validation and explicit unavailable-data branch | **IMPLEMENTED; live browser/API verification pending** |
+| Watchlist metadata | Store persistence wiring and type-check | **PASS FOR PERSISTENCE WIRING** |
+| Taste card | Canvas download path uses live profile data | **IMPLEMENTED; browser download verification pending** |
+| Real recommendation filtering | Rated and watchlisted IDs are excluded; explanations derive from metadata | **PASS STATIC LOGIC** |
+| Real Noir Sessions | Matchups derive from media catalogue and votes use existing persisted vote store | **PASS STATIC LOGIC** |
+| Full build | `npm run build`, 19 routes generated | **PASS** |
+| TypeScript | `npx tsc --noEmit` | **PASS** |
+## Browser audit — November 4, 2026
+
+- Production build and TypeScript validation passed after the Moodboard and Taste Evolution additions.
+- Browser-tested `/moodboard`: add with real catalogue metadata, quote/note/theme rendering, Zustand LocalStorage persistence across reload after hydration.
+- Browser-tested `/evolution`: genuine monthly history, rating averages, genre aggregation, and period controls.
+- Browser-tested `/moods`: selecting a mood changed the rendered results.
+- Browser-tested route rendering for home, Discover, Watchlist, NOIRTRACKER, Moods, Calendar, Milestones, Passport, Alchemy, This or That, Taste Analysis, Profile, Evolution, and Moodboard.
+- A focused Watchlist navigation run reported no request failures or console errors.
+- Known non-blocking browser warning: Three.js reports deprecated `THREE.Clock`.
+- Full end-to-end verification of provider responses, download behavior, all watchlist controls, every tracker interaction, and multi-user collaboration remains unverified or infrastructure-blocked; these are not claimed complete.
+
+---
+
+## 8. Watchmode & TVmaze Integration Verification Suite (November 4, 2026)
+
+| Test Item | Verification Target | Request / Query | Observed Real Output | Result |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Watchmode Auth & Movie Streaming** | Real API call with key, default India (`IN`) | `/api/media/watch-providers/27205?type=movie&region=IN` (*Inception*) | HTTP 200, source: `watchmode`, region: `IN`. Streams: Prime Video, Disney+ Hotstar. Rents: 2 platforms, Buys: 1 platform. Official Watchmode CDN logos and legitimate web deeplinks provided. | **PASS** |
+| **2. Watchmode TV Streaming** | Real API call for episodic show in India (`IN`) | `/api/media/watch-providers/1396?type=tv&region=IN` (*Breaking Bad*) | HTTP 200, source: `watchmode`, region: `IN`. Stream: Netflix [4K] (`https://www.netflix.com/title/70143836`). | **PASS** |
+| **3. Watchmode Region Switching** | Switching region to United States (`US`) | `/api/media/watch-providers/27205?type=movie&region=US` | HTTP 200, source: `watchmode`, region: `US`. Rent options: 5 platforms. Dynamic regional availability verified. | **PASS** |
+| **4. TVmaze Show Schedule Lookup** | Public API lookup via IMDb ID (`tt0903747`) | `/api/media/tv-schedule/1396?imdbId=tt0903747&title=Breaking+Bad` | HTTP 200, source: `tvmaze`. Status: "Ended", Network: "AMC", Schedule: "Sundays at 22:00". | **PASS** |
+| **5. TVmaze Season Episodes Sync** | Public API season episodes lookup | `/api/media/tv-episodes/1396?imdbId=tt0903747&season=1` | HTTP 200, source: `tvmaze`. 7 verified episodes. Pilot airdate: `2008-01-20`, airtime: `22:00`, runtime: `60` min. | **PASS** |
+| **6. Error Resilience & Offline Tolerance** | Invalid ID or non-existent title | `/api/media/watch-providers/999999999?type=movie&region=IN` | HTTP 200, `hasAvailability: false`, empty lists returned cleanly without crashing or throwing. | **PASS** |
+| **7. Full Page Integration (Movie & TV)** | Live browser routes rendering with panels | `GET /movie/inception-27205`<br>`GET /tv/breaking-bad-1396` | Both pages render successfully (HTTP 200). Streaming availability panel and TVmaze schedule cards operational. | **PASS** |
+| **8. TypeScript & Production Build** | Compile all new types, services, and components | `npm run build` | 21 static pages generated with 0 errors. | **PASS** |

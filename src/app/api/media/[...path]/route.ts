@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { MediaDataService, fetchFromTMDB } from "@/services/tmdb";
+import { WatchmodeService } from "@/services/watchmode";
+import { TVmazeService } from "@/services/tvmaze";
 
 export async function GET(
   req: NextRequest,
@@ -108,6 +110,169 @@ export async function GET(
       return NextResponse.json({ source: "tmdb_live", movie: details.movie, related: details.related });
     }
     return NextResponse.json({ source: "error", message: "Movie not found" }, { status: 404 });
+  }
+
+  // Watchmode Verified Streaming Availability
+  if (endpoint.startsWith("watch-providers/")) {
+    const id = endpoint.replace("watch-providers/", "");
+    const tmdbId = parseInt(id, 10);
+    const type = searchParams.get("type") === "tv" ? "tv" : "movie";
+    const imdbId = searchParams.get("imdbId") || undefined;
+    const region = (searchParams.get("region") || "IN").toUpperCase();
+
+    if (isNaN(tmdbId)) {
+      return NextResponse.json({ source: "error", message: "Invalid media ID" }, { status: 400 });
+    }
+
+    try {
+      // 1. Query Watchmode for legitimate streaming providers and deeplinks
+      const watchmodeResult = await WatchmodeService.getStreamingAvailability({
+        type,
+        tmdbId,
+        imdbId,
+        region,
+      });
+
+      if (watchmodeResult.hasAvailability) {
+        return NextResponse.json({
+          source: "watchmode",
+          ...watchmodeResult,
+        });
+      }
+
+      // 2. Supplementary fallback to TMDB watch providers if Watchmode has no listings for this specific title
+      const tmdbProviders = await fetchFromTMDB<{
+        results?: Record<
+          string,
+          {
+            link?: string;
+            flatrate?: Array<{ provider_id: number; provider_name: string; logo_path?: string }>;
+            rent?: Array<{ provider_id: number; provider_name: string; logo_path?: string }>;
+            buy?: Array<{ provider_id: number; provider_name: string; logo_path?: string }>;
+          }
+        >;
+      }>(`/${type}/${tmdbId}/watch/providers`);
+
+      const regionalData = tmdbProviders?.results?.[region];
+
+      if (regionalData) {
+        const stream = (regionalData.flatrate || []).map((p) => ({
+          sourceId: p.provider_id,
+          name: p.provider_name,
+          type: "sub" as const,
+          region,
+          webUrl: regionalData.link || null,
+          logoUrl: p.logo_path ? `https://image.tmdb.org/t/p/w92${p.logo_path}` : undefined,
+          format: "HD",
+        }));
+        const rent = (regionalData.rent || []).map((p) => ({
+          sourceId: p.provider_id,
+          name: p.provider_name,
+          type: "rent" as const,
+          region,
+          webUrl: regionalData.link || null,
+          logoUrl: p.logo_path ? `https://image.tmdb.org/t/p/w92${p.logo_path}` : undefined,
+          format: "HD",
+        }));
+        const buy = (regionalData.buy || []).map((p) => ({
+          sourceId: p.provider_id,
+          name: p.provider_name,
+          type: "buy" as const,
+          region,
+          webUrl: regionalData.link || null,
+          logoUrl: p.logo_path ? `https://image.tmdb.org/t/p/w92${p.logo_path}` : undefined,
+          format: "HD",
+        }));
+
+        return NextResponse.json({
+          source: "tmdb_fallback",
+          region,
+          countryName: region === "IN" ? "India" : region,
+          stream,
+          rent,
+          buy,
+          free: [],
+          hasAvailability: stream.length > 0 || rent.length > 0 || buy.length > 0,
+          attribution: {
+            provider: "TMDB / JustWatch",
+            notice: "Streaming availability retrieved via fallback catalog",
+            url: "https://www.themoviedb.org",
+          },
+        });
+      }
+
+      // 3. Return clean empty state if neither returned availability
+      return NextResponse.json({
+        source: "watchmode",
+        ...watchmodeResult,
+      });
+    } catch (err) {
+      console.warn("[API /watch-providers] Failed to fetch provider data:", err);
+      return NextResponse.json({
+        source: "watchmode",
+        region,
+        countryName: region === "IN" ? "India" : region,
+        stream: [],
+        rent: [],
+        buy: [],
+        free: [],
+        hasAvailability: false,
+        attribution: {
+          provider: "Watchmode",
+          notice: "Streaming availability powered by Watchmode",
+          url: "https://watchmode.com",
+        },
+      });
+    }
+  }
+
+  // TVmaze Supplementary TV Schedule & Metadata
+  if (endpoint.startsWith("tv-schedule/")) {
+    const id = endpoint.replace("tv-schedule/", "");
+    const imdbId = searchParams.get("imdbId") || undefined;
+    const tvdbId = searchParams.get("tvdbId") ? parseInt(searchParams.get("tvdbId")!, 10) : undefined;
+    const title = searchParams.get("title") || undefined;
+    const year = searchParams.get("year") ? parseInt(searchParams.get("year")!, 10) : undefined;
+
+    const showInfo = await TVmazeService.findShow({
+      imdbId,
+      tvdbId,
+      title,
+      year,
+    });
+
+    if (showInfo) {
+      return NextResponse.json({
+        source: "tvmaze",
+        showInfo,
+      });
+    }
+
+    return NextResponse.json(
+      { source: "tvmaze", message: "Supplementary TVmaze record not found for this show" },
+      { status: 404 }
+    );
+  }
+
+  // TVmaze Supplementary Season Episodes
+  if (endpoint.startsWith("tv-episodes/")) {
+    const id = endpoint.replace("tv-episodes/", "");
+    const imdbId = searchParams.get("imdbId") || undefined;
+    const tvdbId = searchParams.get("tvdbId") ? parseInt(searchParams.get("tvdbId")!, 10) : undefined;
+    const title = searchParams.get("title") || undefined;
+    const seasonNumber = parseInt(searchParams.get("season") || "1", 10);
+
+    const episodes = await TVmazeService.getSeasonEpisodes({
+      imdbId,
+      tvdbId,
+      title,
+      seasonNumber,
+    });
+
+    return NextResponse.json({
+      source: "tvmaze",
+      episodes,
+    });
   }
 
   // Generic TMDB proxy fallback

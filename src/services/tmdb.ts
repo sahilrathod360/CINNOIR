@@ -49,6 +49,12 @@ export interface TMDBMovieDTO {
   similar?: {
     results?: TMDBMovieDTO[];
   };
+  imdb_id?: string;
+  external_ids?: {
+    imdb_id?: string;
+    tvdb_id?: number;
+    tvrage_id?: number;
+  };
 }
 
 export interface TMDBTVShowDTO {
@@ -72,6 +78,11 @@ export interface TMDBTVShowDTO {
   origin_country?: string[];
   networks?: { id: number; name: string; logo_path?: string }[];
   created_by?: { id: number; name: string }[];
+  external_ids?: {
+    imdb_id?: string;
+    tvdb_id?: number;
+    tvrage_id?: number;
+  };
   seasons?: Array<{
     id: number;
     name: string;
@@ -280,28 +291,46 @@ export async function fetchFromTMDB<T>(
     headers["Authorization"] = `Bearer ${readAccessToken.trim()}`;
   }
 
-  try {
-    const res = await fetch(url, {
-      next: { revalidate: revalidateSeconds },
-      headers,
-    });
+  const maxAttempts = 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
 
-    if (!res.ok) {
-      if (res.status === 401) {
-        console.warn(`[TMDB] 401 Unauthorized for ${endpoint}. Verify TMDB credentials in .env.local.`);
-      } else if (res.status === 429) {
-        console.warn(`[TMDB] 429 Rate Limit encountered for ${endpoint}.`);
-      } else if (res.status !== 404) {
-        console.warn(`[TMDB] Request failed with HTTP ${res.status} for ${endpoint}`);
+    try {
+      const res = await fetch(url, {
+        next: { revalidate: revalidateSeconds },
+        headers,
+        signal: controller.signal,
+      });
+
+      if (res.ok) {
+        return (await res.json()) as T;
       }
-      return null;
+
+      const retryable = res.status === 408 || res.status === 425 || res.status === 429 || res.status >= 500;
+      if (!retryable || attempt === maxAttempts - 1) {
+        if (res.status === 401) {
+          console.warn(`[TMDB] 401 Unauthorized for ${endpoint}. Verify TMDB credentials in .env.local.`);
+        } else if (res.status === 429) {
+          console.warn(`[TMDB] 429 Rate Limit encountered for ${endpoint}.`);
+        } else if (res.status !== 404) {
+          console.warn(`[TMDB] Request failed with HTTP ${res.status} for ${endpoint}`);
+        }
+        return null;
+      }
+    } catch (error) {
+      if (attempt === maxAttempts - 1) {
+        console.error(`[TMDB] Network error connecting to ${endpoint}:`, error);
+        return null;
+      }
+    } finally {
+      clearTimeout(timeout);
     }
 
-    return (await res.json()) as T;
-  } catch (err) {
-    console.error(`[TMDB] Network error connecting to ${endpoint}:`, err);
-    return null;
+    await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
   }
+
+  return null;
 }
 
 // --- Normalizers ---
@@ -407,6 +436,7 @@ export function normalizeTMDBMovie(
     isPopular: dto.vote_count > 1000,
     isUpcoming,
     isTopRated: communityRating >= 4.4,
+    imdbId: dto.imdb_id || dto.external_ids?.imdb_id || undefined,
   };
 }
 
@@ -512,6 +542,8 @@ export function normalizeTMDBTV(
     isPopular: dto.vote_count > 800,
     isAiring: dto.status === "Returning Series",
     isTopRated: communityRating >= 4.4,
+    imdbId: dto.external_ids?.imdb_id || undefined,
+    tvdbId: dto.external_ids?.tvdb_id || undefined,
   };
 }
 
@@ -744,7 +776,7 @@ export const MediaDataService = {
     if (tmdbId) {
       const data = await fetchFromTMDB<TMDBMovieDTO>(
         `/movie/${tmdbId}`,
-        { append_to_response: "credits,videos,similar,release_dates" },
+        { append_to_response: "credits,videos,similar,release_dates,external_ids" },
         3600
       );
 
@@ -791,7 +823,7 @@ export const MediaDataService = {
     if (tmdbId) {
       const data = await fetchFromTMDB<TMDBTVShowDTO>(
         `/tv/${tmdbId}`,
-        { append_to_response: "credits,videos,similar" },
+        { append_to_response: "credits,videos,similar,external_ids" },
         3600
       );
 

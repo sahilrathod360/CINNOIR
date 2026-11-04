@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -19,11 +19,13 @@ import {
   ChevronDown,
   Layers,
   MessageSquare,
+  Radio,
 } from "lucide-react";
-import { MediaItem, WatchlistStatus, TVSeason, TVEpisode } from "@/types";
+import { MediaItem, WatchlistStatus, TVSeason, TVEpisode, TVmazeShowInfo, TVmazeEpisode } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import StarRatingWidget from "@/components/media/StarRatingWidget";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
+import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 
 interface TVDetailClientProps {
   show: MediaItem;
@@ -44,6 +46,61 @@ export default function TVDetailClient({
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewContainsSpoilers, setReviewContainsSpoilers] = useState(false);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
+
+  // TVmaze Supplementary Data States
+  const [tvmazeInfo, setTvmazeInfo] = useState<TVmazeShowInfo | null>(null);
+  const [tvmazeEpisodes, setTvmazeEpisodes] = useState<Record<number, TVmazeEpisode[]>>({});
+
+  // Fetch Supplementary TVmaze Show Schedule & Metadata
+  useEffect(() => {
+    let isMounted = true;
+    const query = new URLSearchParams({
+      title: show.title,
+      year: String(show.releaseYear || ""),
+    });
+    if (show.imdbId) query.set("imdbId", show.imdbId);
+    if (show.tvdbId) query.set("tvdbId", String(show.tvdbId));
+
+    fetch(`/api/media/tv-schedule/${show.tmdbId}?${query.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data?.showInfo) {
+          setTvmazeInfo(data.showInfo);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+    };
+  }, [show.tmdbId, show.imdbId, show.tvdbId, show.title, show.releaseYear]);
+
+  // Fetch Supplementary Season Episodes from TVmaze when season changes
+  useEffect(() => {
+    let isMounted = true;
+    const query = new URLSearchParams({
+      title: show.title,
+      season: String(selectedSeasonNumber),
+    });
+    if (show.imdbId) query.set("imdbId", show.imdbId);
+    if (show.tvdbId) query.set("tvdbId", String(show.tvdbId));
+
+    fetch(`/api/media/tv-episodes/${show.tmdbId}?${query.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && Array.isArray(data?.episodes)) {
+          setTvmazeEpisodes((prev) => ({
+            ...prev,
+            [selectedSeasonNumber]: data.episodes,
+          }));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+    };
+  }, [show.tmdbId, show.imdbId, show.tvdbId, show.title, selectedSeasonNumber]);
 
   const watchlistItem = watchlist[show.id];
   const currentStatus = watchlistItem?.status;
@@ -164,6 +221,9 @@ export default function TVDetailClient({
             <span>Watch Trailer</span>
           </button>
         )}
+      </div>
+      <div className="mx-auto mt-8 max-w-7xl px-4 sm:px-6 lg:px-8">
+        <WatchProviderPanel mediaId={show.tmdbId} type="tv" imdbId={show.imdbId} title={show.title} />
       </div>
 
       {/* 2. LAYERED TV SHOW HEADER */}
@@ -360,6 +420,53 @@ export default function TVDetailClient({
               )}
             </div>
 
+            {/* TVmaze Supplementary Broadcast Schedule Card */}
+            {tvmazeInfo && (
+              <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-white/5">
+                  <span className="font-cinzel text-xs font-bold text-[#EDEAE3] flex items-center gap-1.5 uppercase tracking-wider">
+                    <Radio className="w-3.5 h-3.5 text-[#C5A46D]" />
+                    <span>BROADCAST SCHEDULE & STATUS</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-[#77777F] uppercase tracking-wider">
+                    Verified via TVmaze
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <span className="text-[10px] text-[#77777F] uppercase font-mono block">Status</span>
+                    <span className="text-[#EDEAE3] font-semibold mt-0.5 flex items-center gap-1.5">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          tvmazeInfo.status === "Running" ? "bg-emerald-400" : "bg-[#77777F]"
+                        }`}
+                      />
+                      {tvmazeInfo.status}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-[#77777F] uppercase font-mono block">Air Schedule</span>
+                    <span className="text-[#EDEAE3] font-semibold mt-0.5 block truncate">
+                      {tvmazeInfo.schedule.days.length > 0
+                        ? `${tvmazeInfo.schedule.days.join(", ")}${
+                            tvmazeInfo.schedule.time ? ` at ${tvmazeInfo.schedule.time}` : ""
+                          }`
+                        : "Streaming On Demand"}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-[#77777F] uppercase font-mono block">Original Network</span>
+                    <span className="text-[#C5A46D] font-semibold mt-0.5 block truncate">
+                      {tvmazeInfo.network || tvmazeInfo.webChannel || show.network || "Broadcast"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Synopsis */}
             <div className="space-y-3">
               <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
@@ -437,46 +544,71 @@ export default function TVDetailClient({
 
         {/* Episodes List Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {activeSeason.episodes.map((ep) => (
-            <div
-              key={ep.id}
-              className="p-4 rounded-xl bg-[#17171B]/70 border border-white/6 hover:border-white/20 transition-all flex gap-4"
-            >
-              <div className="relative w-28 h-20 rounded-lg overflow-hidden shrink-0 bg-[#09090B]">
-                <Image
-                  src={ep.stillUrl}
-                  alt={ep.title}
-                  fill
-                  className="object-cover"
-                />
-                <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#C5A46D]">
-                  E0{ep.episodeNumber}
-                </div>
-              </div>
+          {activeSeason.episodes.map((ep) => {
+            const currentSeasonEpisodes = tvmazeEpisodes[selectedSeasonNumber] || [];
+            const tvmazeEp = currentSeasonEpisodes.find((t) => t.number === ep.episodeNumber);
+            const airTime = tvmazeEp?.airtime;
+            const episodeSynopsis = ep.synopsis || tvmazeEp?.summary;
+            const runtime = ep.runtimeMinutes || tvmazeEp?.runtime || 50;
 
-              <div className="flex-1 min-w-0 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-semibold text-[#EDEAE3] truncate">
-                      {ep.title}
-                    </h4>
-                    <span className="text-[10px] text-[#C5A46D] font-mono shrink-0 flex items-center gap-1">
-                      <Star className="w-2.5 h-2.5 fill-[#C5A46D]" /> {ep.rating}
-                    </span>
+            return (
+              <div
+                key={ep.id}
+                className="p-4 rounded-xl bg-[#17171B]/70 border border-white/6 hover:border-white/20 transition-all flex gap-4"
+              >
+                <div className="relative w-28 h-20 rounded-lg overflow-hidden shrink-0 bg-[#09090B]">
+                  <Image
+                    src={ep.stillUrl || tvmazeEp?.image?.medium || show.backdropUrl}
+                    alt={ep.title}
+                    fill
+                    className="object-cover"
+                  />
+                  <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#C5A46D]">
+                    E0{ep.episodeNumber}
                   </div>
-                  <p className="text-[11px] text-[#77777F] line-clamp-2 mt-1">
-                    {ep.synopsis}
-                  </p>
                 </div>
 
-                <div className="flex items-center gap-2 text-[10px] text-[#77777F] mt-2">
-                  <span>{ep.runtimeMinutes} min</span>
-                  <span>•</span>
-                  <span>{ep.airDate}</span>
+                <div className="flex-1 min-w-0 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-semibold text-[#EDEAE3] truncate">
+                        {ep.title}
+                      </h4>
+                      <span className="text-[10px] text-[#C5A46D] font-mono shrink-0 flex items-center gap-1">
+                        <Star className="w-2.5 h-2.5 fill-[#C5A46D]" /> {ep.rating}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#77777F] line-clamp-2 mt-1">
+                      {episodeSynopsis}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-[#77777F] mt-2 pt-1 border-t border-white/5">
+                    <div className="flex items-center gap-2">
+                      <span>{runtime} min</span>
+                      {ep.airDate && (
+                        <>
+                          <span>•</span>
+                          <span>{ep.airDate}</span>
+                        </>
+                      )}
+                      {airTime && (
+                        <>
+                          <span>•</span>
+                          <span className="text-[#C5A46D] font-mono">{airTime}</span>
+                        </>
+                      )}
+                    </div>
+                    {tvmazeEp && (
+                      <span className="text-[9px] font-mono text-[#C5A46D]/60 uppercase">
+                        TVmaze
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

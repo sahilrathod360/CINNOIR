@@ -24,6 +24,7 @@ export interface TVEpisode {
   runtimeMinutes: number;
   stillUrl: string;
   airDate: string; // ISO date format e.g. "2026-11-17"
+  airtime?: string; // e.g. "21:00"
   rating: number;
 }
 
@@ -34,6 +35,72 @@ export interface TVSeason {
   episodeCount: number;
   posterUrl?: string;
   episodes: TVEpisode[];
+}
+
+// --- Watchmode Streaming Types ---
+export interface WatchmodeSourceItem {
+  sourceId: number;
+  name: string;
+  type: "sub" | "rent" | "buy" | "free";
+  region: string;
+  webUrl?: string | null;
+  format?: string | null; // e.g. "4K", "HD", "SD"
+  price?: number | null;
+  logoUrl?: string;
+}
+
+export interface StreamingAvailability {
+  region: string;
+  countryName: string;
+  stream: WatchmodeSourceItem[];
+  rent: WatchmodeSourceItem[];
+  buy: WatchmodeSourceItem[];
+  free: WatchmodeSourceItem[];
+  hasAvailability: boolean;
+  attribution: {
+    provider: "Watchmode";
+    notice: string;
+    url: string;
+  };
+}
+
+// --- TVmaze Supplementary Types ---
+export interface TVmazeSchedule {
+  time: string;
+  days: string[];
+}
+
+export interface TVmazeShowInfo {
+  id: number;
+  name: string;
+  status: string; // e.g. "Running", "Ended"
+  schedule: TVmazeSchedule;
+  network?: string;
+  webChannel?: string;
+  officialSite?: string;
+  summary?: string;
+  externals: {
+    tvrage?: number | null;
+    thetvdb?: number | null;
+    imdb?: string | null;
+  };
+}
+
+export interface TVmazeEpisode {
+  id: number;
+  season: number;
+  number: number;
+  name: string;
+  airdate: string; // "YYYY-MM-DD"
+  airtime: string; // "HH:MM"
+  airstamp?: string;
+  runtime?: number;
+  rating?: number | null;
+  image?: {
+    medium?: string;
+    original?: string;
+  } | null;
+  summary?: string;
 }
 
 export interface MediaItem {
@@ -77,6 +144,12 @@ export interface MediaItem {
   isAiring?: boolean;
   isHiddenGem?: boolean;
   isTopRated?: boolean;
+  imdbId?: string;
+  tvdbId?: number;
+  tvmazeId?: number;
+  tvmazeSchedule?: TVmazeSchedule;
+  tvmazeStatus?: string;
+  streamingAvailability?: StreamingAvailability;
 }
 
 export interface UserRating {
@@ -112,6 +185,15 @@ export interface CustomList {
   updatedAt: string;
   itemIds: string[]; // references to MediaItem.id
   creatorUsername: string;
+}
+
+export interface MoodboardEntry {
+  id: string;
+  mediaId: string;
+  quote: string;
+  note: string;
+  theme: string;
+  createdAt: string;
 }
 
 export interface ThisOrThatItem {

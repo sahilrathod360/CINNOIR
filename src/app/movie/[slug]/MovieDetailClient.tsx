@@ -25,6 +25,7 @@ import { MediaItem, WatchlistStatus, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import StarRatingWidget from "@/components/media/StarRatingWidget";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
+import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 
 interface MovieDetailClientProps {
   movie: MediaItem;
@@ -110,6 +111,9 @@ export default function MovieDetailClient({
             <span>Watch Trailer</span>
           </button>
         )}
+      </div>
+      <div className="mx-auto mt-8 max-w-7xl px-4 sm:px-6 lg:px-8">
+        <WatchProviderPanel mediaId={movie.tmdbId} type="movie" imdbId={movie.imdbId} title={movie.title} />
       </div>
 
       {/* 2. LAYERED MOVIE HEADER & DETAILS */}
