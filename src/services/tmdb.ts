@@ -1,0 +1,1131 @@
+import { MediaItem, TVSeason, TVEpisode, CastMember, CrewMember } from "@/types";
+import { MOCK_MEDIA } from "@/data/mockData";
+
+// --- TMDB DTOs ---
+
+export interface TMDBMovieDTO {
+  id: number;
+  title: string;
+  original_title?: string;
+  overview: string;
+  release_date?: string;
+  runtime?: number;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  vote_average: number;
+  vote_count: number;
+  genre_ids?: number[];
+  genres?: { id: number; name: string }[];
+  tagline?: string;
+  status?: string;
+  original_language?: string;
+  production_countries?: { iso_3166_1: string; name: string }[];
+  credits?: {
+    cast?: Array<{
+      id: number;
+      name: string;
+      character: string;
+      profile_path?: string | null;
+      order: number;
+    }>;
+    crew?: Array<{
+      id: number;
+      name: string;
+      job: string;
+      department: string;
+      profile_path?: string | null;
+    }>;
+  };
+  videos?: {
+    results?: Array<{
+      id: string;
+      key: string;
+      name: string;
+      site: string;
+      type: string;
+      official?: boolean;
+    }>;
+  };
+  similar?: {
+    results?: TMDBMovieDTO[];
+  };
+}
+
+export interface TMDBTVShowDTO {
+  id: number;
+  name: string;
+  original_name?: string;
+  overview: string;
+  first_air_date?: string;
+  last_air_date?: string;
+  number_of_seasons?: number;
+  number_of_episodes?: number;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  vote_average: number;
+  vote_count: number;
+  genre_ids?: number[];
+  genres?: { id: number; name: string }[];
+  tagline?: string;
+  status?: string;
+  original_language?: string;
+  origin_country?: string[];
+  networks?: { id: number; name: string; logo_path?: string }[];
+  created_by?: { id: number; name: string }[];
+  seasons?: Array<{
+    id: number;
+    name: string;
+    overview: string;
+    season_number: number;
+    episode_count: number;
+    poster_path?: string | null;
+    air_date?: string;
+  }>;
+  next_episode_to_air?: {
+    id: number;
+    name: string;
+    overview: string;
+    air_date: string;
+    episode_number: number;
+    season_number: number;
+    runtime?: number;
+    still_path?: string | null;
+    vote_average?: number;
+  } | null;
+  last_episode_to_air?: {
+    id: number;
+    name: string;
+    overview: string;
+    air_date: string;
+    episode_number: number;
+    season_number: number;
+    runtime?: number;
+    still_path?: string | null;
+    vote_average?: number;
+  } | null;
+  credits?: {
+    cast?: Array<{
+      id: number;
+      name: string;
+      character: string;
+      profile_path?: string | null;
+      order: number;
+    }>;
+    crew?: Array<{
+      id: number;
+      name: string;
+      job: string;
+      department: string;
+      profile_path?: string | null;
+    }>;
+  };
+  videos?: {
+    results?: Array<{
+      id: string;
+      key: string;
+      name: string;
+      site: string;
+      type: string;
+      official?: boolean;
+    }>;
+  };
+  similar?: {
+    results?: TMDBTVShowDTO[];
+  };
+}
+
+export interface TMDBSeasonDTO {
+  id: number;
+  season_number: number;
+  name: string;
+  overview: string;
+  poster_path?: string | null;
+  air_date?: string;
+  episodes?: Array<{
+    id: number;
+    episode_number: number;
+    season_number: number;
+    name: string;
+    overview: string;
+    runtime?: number;
+    still_path?: string | null;
+    air_date: string;
+    vote_average: number;
+  }>;
+}
+
+// --- TMDB Image Paths ---
+
+const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
+
+export const tmdbImage = (
+  path?: string | null,
+  size: "w185" | "w300" | "w500" | "w780" | "w1280" | "original" = "w780"
+): string => {
+  if (!path) return "";
+  if (path.startsWith("http")) return path;
+  return `${TMDB_IMAGE_BASE}/${size}${path}`;
+};
+
+// --- TMDB Genre Lookup Tables ---
+
+export const TMDB_GENRES_MAP: Record<number, string> = {
+  // Movie genres
+  28: "Action",
+  12: "Adventure",
+  16: "Animation",
+  35: "Comedy",
+  80: "Crime",
+  99: "Documentary",
+  18: "Drama",
+  10751: "Family",
+  14: "Fantasy",
+  36: "History",
+  27: "Horror",
+  10402: "Music",
+  9648: "Mystery",
+  10749: "Romance",
+  878: "Science Fiction",
+  10770: "TV Movie",
+  53: "Thriller",
+  10752: "War",
+  37: "Western",
+  // TV genres
+  10759: "Action & Adventure",
+  10762: "Kids",
+  10763: "News",
+  10764: "Reality",
+  10765: "Sci-Fi & Fantasy",
+  10766: "Soap",
+  10767: "Talk",
+  10768: "War & Politics",
+};
+
+// --- YouTube Trailer Extractor ---
+
+export function extractYouTubeTrailer(
+  videos?: { results?: Array<{ site: string; type: string; key: string; official?: boolean }> }
+): string | undefined {
+  if (!videos?.results || videos.results.length === 0) return undefined;
+
+  // Prefer official trailer
+  const officialTrailer = videos.results.find(
+    (v) => v.site === "YouTube" && v.type === "Trailer" && v.official
+  );
+  if (officialTrailer) {
+    return `https://www.youtube.com/embed/${officialTrailer.key}`;
+  }
+
+  // Any trailer
+  const anyTrailer = videos.results.find((v) => v.site === "YouTube" && v.type === "Trailer");
+  if (anyTrailer) {
+    return `https://www.youtube.com/embed/${anyTrailer.key}`;
+  }
+
+  // Any teaser
+  const teaser = videos.results.find((v) => v.site === "YouTube" && v.type === "Teaser");
+  if (teaser) {
+    return `https://www.youtube.com/embed/${teaser.key}`;
+  }
+
+  // Any YouTube video
+  const anyVideo = videos.results.find((v) => v.site === "YouTube");
+  if (anyVideo) {
+    return `https://www.youtube.com/embed/${anyVideo.key}`;
+  }
+
+  return undefined;
+}
+
+// --- Server-safe TMDB HTTP Request Handler ---
+
+/**
+ * Universal Server-safe TMDB API fetcher
+ * Prioritizes TMDB_READ_ACCESS_TOKEN (v4 Bearer auth).
+ * Falls back to TMDB_API_KEY (v3 query param auth).
+ * Handles rate limits, timeouts, and network failures with fallback.
+ */
+export async function fetchFromTMDB<T>(
+  endpoint: string,
+  queryParams: Record<string, string | number | boolean> = {},
+  revalidateSeconds: number = 3600
+): Promise<T | null> {
+  const readAccessToken = process.env.TMDB_READ_ACCESS_TOKEN;
+  const apiKey = process.env.TMDB_API_KEY;
+
+  if (!readAccessToken && !apiKey) {
+    return null;
+  }
+
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(queryParams)) {
+    if (v !== undefined && v !== null) {
+      query.set(k, String(v));
+    }
+  }
+
+  // If using v3 API key without v4 token, append api_key param
+  if (!readAccessToken && apiKey) {
+    query.set("api_key", apiKey);
+  }
+
+  const queryString = query.toString();
+  const url = `https://api.themoviedb.org/3${endpoint}${queryString ? `?${queryString}` : ""}`;
+
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+
+  if (readAccessToken) {
+    headers["Authorization"] = `Bearer ${readAccessToken.trim()}`;
+  }
+
+  try {
+    const res = await fetch(url, {
+      next: { revalidate: revalidateSeconds },
+      headers,
+    });
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        console.warn(`[TMDB] 401 Unauthorized for ${endpoint}. Verify TMDB credentials in .env.local.`);
+      } else if (res.status === 429) {
+        console.warn(`[TMDB] 429 Rate Limit encountered for ${endpoint}.`);
+      } else if (res.status !== 404) {
+        console.warn(`[TMDB] Request failed with HTTP ${res.status} for ${endpoint}`);
+      }
+      return null;
+    }
+
+    return (await res.json()) as T;
+  } catch (err) {
+    console.error(`[TMDB] Network error connecting to ${endpoint}:`, err);
+    return null;
+  }
+}
+
+// --- Normalizers ---
+
+function createSlug(title: string, id: number): string {
+  const cleanTitle = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${id}-${cleanTitle}`;
+}
+
+export function normalizeTMDBMovie(
+  dto: TMDBMovieDTO,
+  options?: {
+    credits?: TMDBMovieDTO["credits"];
+    videos?: TMDBMovieDTO["videos"];
+    similar?: TMDBMovieDTO["similar"];
+  }
+): MediaItem {
+  const credits = options?.credits || dto.credits;
+  const videos = options?.videos || dto.videos;
+
+  const releaseDate = dto.release_date || "";
+  const releaseYear = parseInt(releaseDate.split("-")[0], 10) || 0;
+
+  // Extract genre names
+  const genres: string[] = [];
+  if (dto.genres && dto.genres.length > 0) {
+    genres.push(...dto.genres.map((g) => g.name));
+  } else if (dto.genre_ids && dto.genre_ids.length > 0) {
+    genres.push(...dto.genre_ids.map((id) => TMDB_GENRES_MAP[id] || "Cinema"));
+  }
+  if (genres.length === 0) genres.push("Cinema");
+
+  // Extract director
+  const directorObj = credits?.crew?.find(
+    (c) => c.job === "Director" || c.department === "Directing"
+  );
+  const director = directorObj?.name;
+
+  // Extract cast
+  const cast: CastMember[] = (credits?.cast || []).slice(0, 10).map((c) => ({
+    name: c.name,
+    character: c.character || "Cast Member",
+    avatarUrl: tmdbImage(c.profile_path, "w185"),
+  }));
+
+  // Extract crew
+  const crew: CrewMember[] = (credits?.crew || [])
+    .filter((c) =>
+      ["Director", "Screenplay", "Writer", "Director of Photography", "Original Music Composer", "Cinematography"].includes(
+        c.job
+      )
+    )
+    .slice(0, 6)
+    .map((c) => ({
+      name: c.name,
+      role: c.job,
+    }));
+
+  // Trailer
+  const trailerUrl = extractYouTubeTrailer(videos);
+
+  // Status calculation
+  const today = new Date().toISOString().split("T")[0];
+  const isUpcoming = releaseDate > today;
+
+  // Rating normalized to 5-star scale
+  const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 4.0;
+
+  return {
+    id: `tmdb-movie-${dto.id}`,
+    tmdbId: dto.id,
+    slug: createSlug(dto.title, dto.id),
+    type: "movie",
+    title: dto.title,
+    originalTitle: dto.original_title,
+    tagline: dto.tagline || undefined,
+    synopsis: dto.overview || "No official synopsis has been cataloged for this cinematic title.",
+    releaseYear,
+    releaseDate,
+    releaseType: "theatrical",
+    releaseStatus: isUpcoming ? "upcoming" : "released",
+    runtime: dto.runtime,
+    genres,
+    subgenres: genres.length > 1 ? genres.slice(1) : ["Auteur Cinema"],
+    storytellingPreferences: ["Atmospheric", "Character-driven", "Visual Splendor"],
+    themes: ["Identity", "Morality", "Existential Conflict"],
+    language: dto.original_language?.toUpperCase() || "EN",
+    country: dto.production_countries?.[0]?.name || "Global",
+    director,
+    cast,
+    crew,
+    posterUrl: tmdbImage(dto.poster_path, "w500"),
+    backdropUrl: tmdbImage(dto.backdrop_path, "original"),
+    trailerUrl,
+    communityRating,
+    communityVotesCount: dto.vote_count || 500,
+    tmdbVoteAverage: dto.vote_average,
+    tmdbVoteCount: dto.vote_count,
+    isTrending: false,
+    isPopular: dto.vote_count > 1000,
+    isUpcoming,
+    isTopRated: communityRating >= 4.4,
+  };
+}
+
+export function normalizeTMDBTV(
+  dto: TMDBTVShowDTO,
+  options?: {
+    credits?: TMDBTVShowDTO["credits"];
+    videos?: TMDBTVShowDTO["videos"];
+    similar?: TMDBTVShowDTO["similar"];
+    seasons?: TVSeason[];
+  }
+): MediaItem {
+  const credits = options?.credits || dto.credits;
+  const videos = options?.videos || dto.videos;
+
+  const firstAirDate = dto.first_air_date || "";
+  const releaseYear = parseInt(firstAirDate.split("-")[0], 10) || 0;
+
+  // Extract genre names
+  const genres: string[] = [];
+  if (dto.genres && dto.genres.length > 0) {
+    genres.push(...dto.genres.map((g) => g.name));
+  } else if (dto.genre_ids && dto.genre_ids.length > 0) {
+    genres.push(...dto.genre_ids.map((id) => TMDB_GENRES_MAP[id] || "Television"));
+  }
+  if (genres.length === 0) genres.push("Television");
+
+  // Creator / Director
+  const creator = dto.created_by?.[0]?.name || credits?.crew?.find((c) => c.job === "Director")?.name;
+
+  // Networks
+  const network = dto.networks?.[0]?.name;
+
+  // Cast
+  const cast: CastMember[] = (credits?.cast || []).slice(0, 10).map((c) => ({
+    name: c.name,
+    character: c.character || "Regular Cast",
+    avatarUrl: tmdbImage(c.profile_path, "w185"),
+  }));
+
+  // Crew
+  const crew: CrewMember[] = (credits?.crew || [])
+    .filter((c) =>
+      ["Creator", "Executive Producer", "Director", "Writer", "Cinematography"].includes(c.job)
+    )
+    .slice(0, 6)
+    .map((c) => ({
+      name: c.name,
+      role: c.job,
+    }));
+
+  const trailerUrl = extractYouTubeTrailer(videos);
+  const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 4.0;
+
+  // Normalized seasons
+  let normalizedSeasons: TVSeason[] | undefined = options?.seasons;
+  if (!normalizedSeasons && dto.seasons) {
+    normalizedSeasons = dto.seasons
+      .filter((s) => s.season_number > 0)
+      .map((s) => ({
+        seasonNumber: s.season_number,
+        title: s.name,
+        overview: s.overview || `Season ${s.season_number} of ${dto.name}`,
+        episodeCount: s.episode_count,
+        posterUrl: tmdbImage(s.poster_path, "w500"),
+        episodes: [],
+      }));
+  }
+
+  return {
+    id: `tmdb-tv-${dto.id}`,
+    tmdbId: dto.id,
+    slug: createSlug(dto.name, dto.id),
+    type: "tv",
+    title: dto.name,
+    originalTitle: dto.original_name,
+    tagline: dto.tagline || undefined,
+    synopsis: dto.overview || "No official synopsis has been cataloged for this episodic series.",
+    releaseYear,
+    releaseDate: firstAirDate,
+    releaseStatus: dto.status === "Returning Series" ? "airing" : "released",
+    seasonsCount: dto.number_of_seasons || (normalizedSeasons ? normalizedSeasons.length : 1),
+    episodesCount: dto.number_of_episodes || 10,
+    seasons: normalizedSeasons,
+    genres,
+    subgenres: genres.length > 1 ? genres.slice(1) : ["Serialized Drama"],
+    storytellingPreferences: ["Nonlinear storytelling", "Slow burn", "Complex World-Building"],
+    themes: ["Power", "Allegiance", "Moral Ambiguity"],
+    language: dto.original_language?.toUpperCase() || "EN",
+    country: dto.origin_country?.[0] || "Global",
+    network,
+    director: creator,
+    cast,
+    crew,
+    posterUrl: tmdbImage(dto.poster_path, "w500"),
+    backdropUrl: tmdbImage(dto.backdrop_path, "original"),
+    trailerUrl,
+    communityRating,
+    communityVotesCount: dto.vote_count || 500,
+    tmdbVoteAverage: dto.vote_average,
+    tmdbVoteCount: dto.vote_count,
+    isTrending: false,
+    isPopular: dto.vote_count > 800,
+    isAiring: dto.status === "Returning Series",
+    isTopRated: communityRating >= 4.4,
+  };
+}
+
+// --- ID Parser Helper ---
+
+export function parseIdFromSlug(slug: string): number | null {
+  if (/^\d+$/.test(slug)) {
+    return parseInt(slug, 10);
+  }
+  const leadingMatch = slug.match(/^(\d+)-/);
+  if (leadingMatch) {
+    return parseInt(leadingMatch[1], 10);
+  }
+  if (slug.startsWith("tmdb-")) {
+    const raw = slug.replace(/^tmdb-(movie-|tv-)?/, "");
+    const parsed = parseInt(raw, 10);
+    if (!isNaN(parsed)) return parsed;
+  }
+  const trailingMatch = slug.match(/-(\d+)$/);
+  if (trailingMatch) {
+    return parseInt(trailingMatch[1], 10);
+  }
+  return null;
+}
+
+// --- High-Level Media Data Service ---
+
+export const MediaDataService = {
+  hasLiveTMDBKey(): boolean {
+    return !!(process.env.TMDB_READ_ACCESS_TOKEN || process.env.TMDB_API_KEY);
+  },
+
+  /**
+   * Real Trending Movies (/trending/movie/week)
+   */
+  async getTrendingMovies(limit: number = 10): Promise<MediaItem[]> {
+    const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/trending/movie/week");
+    if (!data?.results || data.results.length === 0) {
+      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.isTrending).slice(0, limit);
+    }
+    return data.results.slice(0, limit).map((m) => {
+      const item = normalizeTMDBMovie(m);
+      item.isTrending = true;
+      return item;
+    });
+  },
+
+  /**
+   * Real Trending TV Shows (/trending/tv/week)
+   */
+  async getTrendingTV(limit: number = 10): Promise<MediaItem[]> {
+    const data = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/trending/tv/week");
+    if (!data?.results || data.results.length === 0) {
+      return MOCK_MEDIA.filter((m) => m.type === "tv" && m.isTrending).slice(0, limit);
+    }
+    return data.results.slice(0, limit).map((t) => {
+      const item = normalizeTMDBTV(t);
+      item.isTrending = true;
+      return item;
+    });
+  },
+
+  /**
+   * Real Upcoming Theatrical Releases (/movie/upcoming)
+   */
+  async getUpcomingTheatrical(limit: number = 6): Promise<MediaItem[]> {
+    const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/movie/upcoming", { page: 1 });
+    if (!data?.results || data.results.length === 0) {
+      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.releaseStatus === "upcoming").slice(0, limit);
+    }
+    return data.results.slice(0, limit).map((m) => {
+      const item = normalizeTMDBMovie(m);
+      item.isUpcoming = true;
+      return item;
+    });
+  },
+
+  /**
+   * Real Popular Movies (/movie/popular)
+   */
+  async getPopularMovies(limit: number = 10): Promise<MediaItem[]> {
+    const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/movie/popular", { page: 1 });
+    if (!data?.results || data.results.length === 0) {
+      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.isPopular).slice(0, limit);
+    }
+    return data.results.slice(0, limit).map((m) => {
+      const item = normalizeTMDBMovie(m);
+      item.isPopular = true;
+      return item;
+    });
+  },
+
+  /**
+   * Real Top Rated Movies (/movie/top_rated)
+   */
+  async getTopRatedMovies(limit: number = 10): Promise<MediaItem[]> {
+    const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/movie/top_rated", { page: 1 });
+    if (!data?.results || data.results.length === 0) {
+      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.communityRating >= 4.8).slice(0, limit);
+    }
+    return data.results.slice(0, limit).map((m) => {
+      const item = normalizeTMDBMovie(m);
+      item.isTopRated = true;
+      return item;
+    });
+  },
+
+  /**
+   * Real Popular TV Shows (/tv/popular)
+   */
+  async getPopularTV(limit: number = 10): Promise<MediaItem[]> {
+    const data = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/tv/popular", { page: 1 });
+    if (!data?.results || data.results.length === 0) {
+      return MOCK_MEDIA.filter((m) => m.type === "tv" && m.isPopular).slice(0, limit);
+    }
+    return data.results.slice(0, limit).map((t) => {
+      const item = normalizeTMDBTV(t);
+      item.isPopular = true;
+      return item;
+    });
+  },
+
+  /**
+   * Real Top Rated TV Shows (/tv/top_rated)
+   */
+  async getTopRatedTV(limit: number = 10): Promise<MediaItem[]> {
+    const data = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/tv/top_rated", { page: 1 });
+    if (!data?.results || data.results.length === 0) {
+      return MOCK_MEDIA.filter((m) => m.type === "tv" && m.communityRating >= 4.7).slice(0, limit);
+    }
+    return data.results.slice(0, limit).map((t) => {
+      const item = normalizeTMDBTV(t);
+      item.isTopRated = true;
+      return item;
+    });
+  },
+
+  /**
+   * Real Airing TV Episodes Schedule (/tv/on_the_air)
+   * Retrieves genuine TV series with next air dates, episode titles, still images & networks.
+   */
+  async getUpcomingTVEpisodes(): Promise<
+    Array<{
+      id: string;
+      showTitle: string;
+      showId: string;
+      showPoster: string;
+      seasonNumber: number;
+      episodeNumber: number;
+      episodeTitle: string;
+      airDate: string;
+      synopsis: string;
+      network: string;
+      stillUrl: string;
+    }>
+  > {
+    try {
+      const airing = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/tv/on_the_air", { page: 1 });
+      if (airing?.results && airing.results.length > 0) {
+        // Fetch detailed record for top airing shows to obtain genuine episode metadata
+        const topShows = airing.results.slice(0, 5);
+        const detailedShows = await Promise.all(
+          topShows.map((s) =>
+            fetchFromTMDB<TMDBTVShowDTO>(`/tv/${s.id}`, {}, 3600)
+          )
+        );
+
+        const lineup = detailedShows
+          .filter((s): s is TMDBTVShowDTO => !!s && (!!s.next_episode_to_air || !!s.last_episode_to_air))
+          .map((s) => {
+            const ep = s.next_episode_to_air || s.last_episode_to_air!;
+            return {
+              id: `tmdb-ep-${ep.id}`,
+              showTitle: s.name,
+              showId: `tmdb-tv-${s.id}`,
+              showPoster: tmdbImage(s.poster_path, "w500"),
+              seasonNumber: ep.season_number,
+              episodeNumber: ep.episode_number,
+              episodeTitle: ep.name || `Episode ${ep.episode_number}`,
+              airDate: ep.air_date,
+              synopsis: ep.overview || `A crucial unfolding chapter in the saga of ${s.name}.`,
+              network: s.networks?.[0]?.name || "Broadcast",
+              stillUrl: tmdbImage(ep.still_path || s.backdrop_path, "w780"),
+            };
+          });
+
+        if (lineup.length > 0) {
+          return lineup.slice(0, 3);
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to retrieve TMDB live episode lineup:", e);
+    }
+
+    // Do not invent episode schedules or substitute unrelated artwork.
+    return [];
+  },
+
+  /**
+   * Real Movie Details & Related Movies
+   * Fetches full movie record, credits, official trailers, and similar movies.
+   */
+  async getMovieDetails(slugOrId: string): Promise<{ movie: MediaItem; related: MediaItem[] } | null> {
+    let tmdbId = parseIdFromSlug(slugOrId);
+
+    // If slug is a plain text title, resolve via MOCK_MEDIA or TMDB Search
+    if (!tmdbId) {
+      const localMatch = MOCK_MEDIA.find((m) => m.type === "movie" && m.slug === slugOrId);
+      if (localMatch?.tmdbId) {
+        tmdbId = localMatch.tmdbId;
+      } else {
+        const searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", {
+          query: slugOrId.replace(/-/g, " "),
+        });
+        if (searchRes?.results?.[0]) {
+          tmdbId = searchRes.results[0].id;
+        }
+      }
+    }
+
+    if (tmdbId) {
+      const data = await fetchFromTMDB<TMDBMovieDTO>(
+        `/movie/${tmdbId}`,
+        { append_to_response: "credits,videos,similar,release_dates" },
+        3600
+      );
+
+      if (data) {
+        const movie = normalizeTMDBMovie(data);
+        const related = (data.similar?.results || []).slice(0, 6).map((m) => normalizeTMDBMovie(m));
+        return { movie, related };
+      }
+    }
+
+    // Fallback to local mock if offline or not found on TMDB
+    const local = MOCK_MEDIA.find((m) => m.type === "movie" && m.slug === slugOrId);
+    if (local) {
+      const related = MOCK_MEDIA.filter(
+        (m) => m.type === "movie" && m.id !== local.id && m.genres.some((g) => local.genres.includes(g))
+      ).slice(0, 6);
+      return { movie: local, related };
+    }
+
+    return null;
+  },
+
+  /**
+   * Real TV Show Details & Related Shows
+   * Fetches full TV record, cast/crew, official trailers, full seasons list, and episodes.
+   */
+  async getTVDetails(slugOrId: string): Promise<{ show: MediaItem; related: MediaItem[] } | null> {
+    let tmdbId = parseIdFromSlug(slugOrId);
+
+    if (!tmdbId) {
+      const localMatch = MOCK_MEDIA.find((m) => m.type === "tv" && m.slug === slugOrId);
+      if (localMatch?.tmdbId) {
+        tmdbId = localMatch.tmdbId;
+      } else {
+        const searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
+          query: slugOrId.replace(/-/g, " "),
+        });
+        if (searchRes?.results?.[0]) {
+          tmdbId = searchRes.results[0].id;
+        }
+      }
+    }
+
+    if (tmdbId) {
+      const data = await fetchFromTMDB<TMDBTVShowDTO>(
+        `/tv/${tmdbId}`,
+        { append_to_response: "credits,videos,similar" },
+        3600
+      );
+
+      if (data) {
+        // Fetch Season 1 episodes to enrich episode tracking
+        let detailedSeasons: TVSeason[] = [];
+        if (data.seasons && data.seasons.length > 0) {
+          const firstRegularSeason = data.seasons.find((s) => s.season_number === 1) || data.seasons[0];
+          const season1Details = await fetchFromTMDB<TMDBSeasonDTO>(
+            `/tv/${tmdbId}/season/${firstRegularSeason.season_number}`,
+            {},
+            3600
+          );
+
+          detailedSeasons = data.seasons
+            .filter((s) => s.season_number > 0)
+            .map((s) => {
+              const episodes: TVEpisode[] =
+                s.season_number === firstRegularSeason.season_number && season1Details?.episodes
+                  ? season1Details.episodes.map((ep) => ({
+                      id: `tmdb-ep-${ep.id}`,
+                      episodeNumber: ep.episode_number,
+                      seasonNumber: ep.season_number,
+                      title: ep.name || `Episode ${ep.episode_number}`,
+                      synopsis: ep.overview || `An essential episode in Season ${ep.season_number}.`,
+                      runtimeMinutes: ep.runtime || 50,
+                      stillUrl: tmdbImage(ep.still_path || data.backdrop_path, "w780"),
+                      airDate: ep.air_date || "",
+                      rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
+                    }))
+                  : [];
+
+              return {
+                seasonNumber: s.season_number,
+                title: s.name,
+                overview: s.overview || `Season ${s.season_number} of ${data.name}`,
+                episodeCount: s.episode_count,
+                posterUrl: tmdbImage(s.poster_path, "w500"),
+                episodes,
+              };
+            });
+        }
+
+        const show = normalizeTMDBTV(data, { seasons: detailedSeasons });
+        const related = (data.similar?.results || []).slice(0, 6).map((t) => normalizeTMDBTV(t));
+        return { show, related };
+      }
+    }
+
+    const local = MOCK_MEDIA.find((m) => m.type === "tv" && m.slug === slugOrId);
+    if (local) {
+      const related = MOCK_MEDIA.filter(
+        (m) => m.type === "tv" && m.id !== local.id && m.genres.some((g) => local.genres.includes(g))
+      ).slice(0, 6);
+      return { show: local, related };
+    }
+
+    return null;
+  },
+
+  /**
+   * Real Season Episode Details
+   */
+  async getTVSeason(tvId: number, seasonNumber: number): Promise<TVSeason | null> {
+    const data = await fetchFromTMDB<TMDBSeasonDTO>(`/tv/${tvId}/season/${seasonNumber}`);
+    if (!data) return null;
+
+    return {
+      seasonNumber: data.season_number,
+      title: data.name,
+      overview: data.overview || `Season ${data.season_number}`,
+      episodeCount: data.episodes?.length || 0,
+      posterUrl: tmdbImage(data.poster_path, "w500"),
+      episodes: (data.episodes || []).map((ep) => ({
+        id: `tmdb-ep-${ep.id}`,
+        episodeNumber: ep.episode_number,
+        seasonNumber: ep.season_number,
+        title: ep.name || `Episode ${ep.episode_number}`,
+        synopsis: ep.overview || "No synopsis available.",
+        runtimeMinutes: ep.runtime || 50,
+        stillUrl: tmdbImage(ep.still_path, "w780"),
+        airDate: ep.air_date || "",
+        rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
+      })),
+    };
+  },
+
+  /**
+   * Real Universal Multi-Search (/search/multi)
+   */
+  async search(query: string, filterType?: "all" | "movie" | "tv" | "person"): Promise<MediaItem[]> {
+    if (!query.trim()) return [];
+
+    const data = await fetchFromTMDB<{
+      results: Array<
+        TMDBMovieDTO &
+          TMDBTVShowDTO & {
+            media_type?: "movie" | "tv" | "person";
+            known_for?: Array<TMDBMovieDTO & TMDBTVShowDTO>;
+          }
+      >;
+    }>("/search/multi", { query: query.trim() }, 600);
+
+    if (data?.results && data.results.length > 0) {
+      const items: MediaItem[] = [];
+
+      for (const item of data.results) {
+        if (filterType === "movie" && item.media_type !== "movie") continue;
+        if (filterType === "tv" && item.media_type !== "tv") continue;
+
+        if (item.media_type === "movie" || (!item.media_type && item.title)) {
+          items.push(normalizeTMDBMovie(item));
+        } else if (item.media_type === "tv" || (!item.media_type && item.name)) {
+          items.push(normalizeTMDBTV(item));
+        } else if (item.media_type === "person" && item.known_for && item.known_for.length > 0) {
+          // If searching for an actor/director, surface their top known titles
+          for (const k of item.known_for.slice(0, 2)) {
+            if (k.title) items.push(normalizeTMDBMovie(k));
+            else if (k.name) items.push(normalizeTMDBTV(k));
+          }
+        }
+      }
+
+      if (items.length > 0) {
+        return items.slice(0, 15);
+      }
+    }
+
+    // Local catalog search fallback
+    const lower = query.toLowerCase().trim();
+    return MOCK_MEDIA.filter((m) => {
+      if (filterType === "movie" && m.type !== "movie") return false;
+      if (filterType === "tv" && m.type !== "tv") return false;
+      return (
+        m.title.toLowerCase().includes(lower) ||
+        m.director?.toLowerCase().includes(lower) ||
+        m.cast.some((c) => c.name.toLowerCase().includes(lower)) ||
+        m.genres.some((g) => g.toLowerCase().includes(lower))
+      );
+    }).slice(0, 15);
+  },
+
+  /**
+   * Discover Cinema with Dynamic TMDB Filters
+   */
+  async discover(options: {
+    type?: "movie" | "tv";
+    genreId?: number;
+    sortBy?: string;
+    language?: string;
+    originCountry?: string;
+    year?: number;
+    minRating?: number;
+    maxRating?: number;
+    maxRuntime?: number;
+    page?: number;
+  }): Promise<{
+    results: MediaItem[];
+    page: number;
+    totalPages: number;
+    totalResults: number;
+  }> {
+    const isTV = options.type === "tv";
+    const endpoint = isTV ? "/discover/tv" : "/discover/movie";
+
+    const params: Record<string, string | number | boolean> = {
+      page: options.page || 1,
+      sort_by: options.sortBy || "popularity.desc",
+    };
+
+    if (options.genreId) {
+      params.with_genres = options.genreId;
+    }
+
+    if (options.language && options.language !== "All Languages") {
+      const langCodeMap: Record<string, string> = {
+        English: "en",
+        Hindi: "hi",
+        Korean: "ko",
+        German: "de",
+        French: "fr",
+        Japanese: "ja",
+        Spanish: "es",
+      };
+      if (langCodeMap[options.language]) {
+        params.with_original_language = langCodeMap[options.language];
+      }
+    }
+
+    if (options.originCountry && options.originCountry !== "All Countries") {
+      const countryCodeMap: Record<string, string> = {
+        "United States": "US",
+        India: "IN",
+        "South Korea": "KR",
+        Germany: "DE",
+        France: "FR",
+        Japan: "JP",
+        "United Kingdom": "GB",
+      };
+      if (countryCodeMap[options.originCountry]) {
+        params.with_origin_country = countryCodeMap[options.originCountry];
+      }
+    }
+
+    if (options.year) {
+      if (isTV) {
+        params.first_air_date_year = options.year;
+      } else {
+        params.primary_release_year = options.year;
+      }
+    }
+
+    if (options.minRating !== undefined && options.minRating > 0) {
+      params["vote_average.gte"] = options.minRating * 2;
+    }
+
+    if (options.maxRating !== undefined && options.maxRating < 5) {
+      params["vote_average.lte"] = options.maxRating * 2;
+    }
+
+    if (!isTV && options.maxRuntime !== undefined && options.maxRuntime < 360) {
+      params["with_runtime.lte"] = options.maxRuntime;
+    }
+
+    if (isTV) {
+      const data = await fetchFromTMDB<{
+        page?: number;
+        total_pages?: number;
+        total_results?: number;
+        results: TMDBTVShowDTO[];
+      }>(endpoint, params);
+      return {
+        results: (data?.results || []).map((t) => normalizeTMDBTV(t)),
+        page: data?.page || options.page || 1,
+        totalPages: data?.total_pages || 0,
+        totalResults: data?.total_results || 0,
+      };
+    } else {
+      const data = await fetchFromTMDB<{
+        page?: number;
+        total_pages?: number;
+        total_results?: number;
+        results: TMDBMovieDTO[];
+      }>(endpoint, params);
+      return {
+        results: (data?.results || []).map((m) => normalizeTMDBMovie(m)),
+        page: data?.page || options.page || 1,
+        totalPages: data?.total_pages || 0,
+        totalResults: data?.total_results || 0,
+      };
+    }
+  },
+
+  /**
+   * Category-specific discovery. Each preset maps to one TMDB collection
+   * endpoint; hidden gems deliberately exclude high-volume mainstream titles.
+   */
+  async getDiscoverCategory(
+    category: string,
+    type: "movie" | "tv",
+    page: number = 1,
+    options: {
+      genreId?: number;
+      sortBy?: string;
+      language?: string;
+      originCountry?: string;
+      minRating?: number;
+      maxRuntime?: number;
+    } = {}
+  ): Promise<{
+    results: MediaItem[];
+    page: number;
+    totalPages: number;
+    totalResults: number;
+  }> {
+    const isTV = type === "tv";
+    const endpointByCategory: Record<string, string> = {
+      trending: `/trending/${type}/week`,
+      popular_movies: "/movie/popular",
+      popular_tv: "/tv/popular",
+      upcoming: "/movie/upcoming",
+      top_rated: `/${type}/top_rated`,
+      hidden_gems: isTV ? "/discover/tv" : "/discover/movie",
+      all: isTV ? "/discover/tv" : "/discover/movie",
+    };
+    const endpoint = endpointByCategory[category] || endpointByCategory.all;
+    const params: Record<string, string | number | boolean> = { page };
+
+    if (category === "hidden_gems") {
+      params.sort_by = "vote_average.desc";
+      params["vote_count.gte"] = 100;
+      params["vote_average.gte"] = 6.5;
+      params["vote_average.lte"] = 8.8;
+    } else if (category === "all") {
+      params.sort_by = options.sortBy || "popularity.desc";
+    }
+    if (category !== "hidden_gems" && category !== "all" && options.sortBy) {
+      params.sort_by = options.sortBy;
+    }
+    if (options.genreId) params.with_genres = options.genreId;
+    if (options.language && options.language !== "All Languages") {
+      const languageCodes: Record<string, string> = {
+        English: "en", Hindi: "hi", Korean: "ko", German: "de",
+        French: "fr", Japanese: "ja", Spanish: "es",
+      };
+      if (languageCodes[options.language]) params.with_original_language = languageCodes[options.language];
+    }
+    if (options.originCountry && options.originCountry !== "All Countries") {
+      const countryCodes: Record<string, string> = {
+        "United States": "US", India: "IN", "South Korea": "KR",
+        Germany: "DE", France: "FR", Japan: "JP", "United Kingdom": "GB",
+      };
+      if (countryCodes[options.originCountry]) params.with_origin_country = countryCodes[options.originCountry];
+    }
+    if (options.minRating && options.minRating > 0) params["vote_average.gte"] = options.minRating * 2;
+    if (!isTV && options.maxRuntime && options.maxRuntime < 360) params["with_runtime.lte"] = options.maxRuntime;
+
+    if (isTV) {
+      const data = await fetchFromTMDB<{
+        page?: number;
+        total_pages?: number;
+        total_results?: number;
+        results: TMDBTVShowDTO[];
+      }>(endpoint, params);
+      return {
+        results: (data?.results || []).map((item) => normalizeTMDBTV(item)),
+        page: data?.page || page,
+        totalPages: data?.total_pages || 0,
+        totalResults: data?.total_results || 0,
+      };
+    }
+
+    const data = await fetchFromTMDB<{
+      page?: number;
+      total_pages?: number;
+      total_results?: number;
+      results: TMDBMovieDTO[];
+    }>(endpoint, params);
+    return {
+      results: (data?.results || []).map((item) => normalizeTMDBMovie(item)),
+      page: data?.page || page,
+      totalPages: data?.total_pages || 0,
+      totalResults: data?.total_results || 0,
+    };
+  },
+};

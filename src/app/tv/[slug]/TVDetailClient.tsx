@@ -1,0 +1,628 @@
+"use client";
+
+import { useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import {
+  Star,
+  Play,
+  Bookmark,
+  Check,
+  Clock,
+  Calendar,
+  Globe,
+  Tv,
+  Sparkles,
+  Heart,
+  X,
+  AlertTriangle,
+  ChevronDown,
+  Layers,
+  MessageSquare,
+} from "lucide-react";
+import { MediaItem, WatchlistStatus, TVSeason, TVEpisode } from "@/types";
+import { useCinnoirStore } from "@/store/useCinnoirStore";
+import StarRatingWidget from "@/components/media/StarRatingWidget";
+import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
+
+interface TVDetailClientProps {
+  show: MediaItem;
+  relatedShows: MediaItem[];
+}
+
+export default function TVDetailClient({
+  show,
+  relatedShows,
+}: TVDetailClientProps) {
+  const { watchlist, setWatchlistStatus, reviews, addReview, toggleLikeReview } =
+    useCinnoirStore();
+
+  const [selectedSeasonNumber, setSelectedSeasonNumber] = useState(1);
+  const [isTrailerOpen, setIsTrailerOpen] = useState(false);
+  const [showReviewForm, setShowReviewForm] = useState(false);
+  const [reviewText, setReviewText] = useState("");
+  const [reviewRating, setReviewRating] = useState<number>(5);
+  const [reviewContainsSpoilers, setReviewContainsSpoilers] = useState(false);
+  const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
+
+  const watchlistItem = watchlist[show.id];
+  const currentStatus = watchlistItem?.status;
+
+  // TV Reviews
+  const showReviews = reviews.filter((r) => r.mediaId === show.id);
+
+  // Generate realistic seasons and episodes if not explicitly nested
+  const seasons: TVSeason[] = show.seasons || [
+    {
+      seasonNumber: 1,
+      title: "Season 1",
+      overview: `The inaugural season introducing the core conflicts and central mysteries of ${show.title}.`,
+      episodeCount: 8,
+      episodes: [
+        {
+          id: `${show.id}-s1e1`,
+          episodeNumber: 1,
+          seasonNumber: 1,
+          title: "Pilot / The Genesis",
+          synopsis: "An unexpected event destabilizes the status quo and sets off a sequence of irreversible decisions.",
+          runtimeMinutes: 58,
+          stillUrl: show.backdropUrl,
+          airDate: `${show.releaseYear}-01-15`,
+          rating: 4.7,
+        },
+        {
+          id: `${show.id}-s1e2`,
+          episodeNumber: 2,
+          seasonNumber: 1,
+          title: "Shadows in the Architecture",
+          synopsis: "Alliances are tested as concealed motives begin to surface among the principal figures.",
+          runtimeMinutes: 54,
+          stillUrl: show.backdropUrl,
+          airDate: `${show.releaseYear}-01-22`,
+          rating: 4.8,
+        },
+        {
+          id: `${show.id}-s1e3`,
+          episodeNumber: 3,
+          seasonNumber: 1,
+          title: "The Descent",
+          synopsis: "A confrontation reveals the depth of the conspiracy and forces an unthinkable compromise.",
+          runtimeMinutes: 52,
+          stillUrl: show.backdropUrl,
+          airDate: `${show.releaseYear}-01-29`,
+          rating: 4.85,
+        },
+        {
+          id: `${show.id}-s1e8`,
+          episodeNumber: 8,
+          seasonNumber: 1,
+          title: "Season Finale: The Reckoning",
+          synopsis: "The climax brings revelations that shatter the foundational beliefs of every surviving character.",
+          runtimeMinutes: 64,
+          stillUrl: show.backdropUrl,
+          airDate: `${show.releaseYear}-03-05`,
+          rating: 4.95,
+        },
+      ],
+    },
+  ];
+
+  const activeSeason =
+    seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0];
+
+  const handleStatusChange = (status: WatchlistStatus) => {
+    if (currentStatus === status) {
+      setWatchlistStatus(show.id, null);
+    } else {
+      setWatchlistStatus(show.id, status);
+    }
+  };
+
+  const handleReviewSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewText.trim()) return;
+
+    addReview({
+      mediaId: show.id,
+      mediaTitle: show.title,
+      mediaType: "tv",
+      mediaPoster: show.posterUrl,
+      mediaYear: show.releaseYear,
+      authorName: "Cinnoir Member",
+      authorUsername: "cinnoir_member",
+      authorAvatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+      rating: reviewRating as 1 | 2 | 3 | 4 | 5,
+      reviewText: reviewText.trim(),
+      containsSpoilers: reviewContainsSpoilers,
+    });
+
+    setReviewText("");
+    setShowReviewForm(false);
+  };
+
+  return (
+    <div className="w-full min-h-screen bg-[#09090B] pb-24 text-[#EDEAE3]">
+      {/* 1. CINEMATIC FULL-WIDTH HERO BACKDROP */}
+      <div className="relative w-full h-[65vh] sm:h-[75vh] overflow-hidden bg-[#09090B]">
+        <Image
+          src={show.backdropUrl}
+          alt={show.title}
+          fill
+          priority
+          className="object-cover object-top opacity-50 scale-105"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/60 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09090B] via-transparent to-transparent w-full sm:w-1/2" />
+
+        {/* Play Trailer Button */}
+        {show.trailerUrl && (
+          <button
+            onClick={() => setIsTrailerOpen(true)}
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-3 px-6 py-3.5 rounded-full bg-[#17171B]/80 hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] backdrop-blur-xl border border-white/20 hover:border-[#C5A46D] font-semibold text-xs tracking-widest uppercase transition-all duration-300 hover:scale-105 shadow-[0_0_40px_rgba(0,0,0,0.8)] cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>Watch Trailer</span>
+          </button>
+        )}
+      </div>
+
+      {/* 2. LAYERED TV SHOW HEADER */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-44 sm:-mt-56 relative z-30">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12">
+          {/* Left: Poster & Watchlist Actions */}
+          <div className="md:col-span-4 lg:col-span-3 space-y-4">
+            <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#17171B] border-2 border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.9)]">
+              <Image
+                src={show.posterUrl}
+                alt={show.title}
+                fill
+                priority
+                className="object-cover"
+              />
+            </div>
+
+            {/* Watchlist Controls */}
+            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2.5">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] block">
+                Library Status
+              </span>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  onClick={() => handleStatusChange("want_to_watch")}
+                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
+                    currentStatus === "want_to_watch"
+                      ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
+                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                  }`}
+                >
+                  Plan to Watch
+                </button>
+                <button
+                  onClick={() => handleStatusChange("watching")}
+                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
+                    currentStatus === "watching"
+                      ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
+                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                  }`}
+                >
+                  Watching
+                </button>
+                <button
+                  onClick={() => handleStatusChange("watched")}
+                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
+                    currentStatus === "watched"
+                      ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
+                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                  }`}
+                >
+                  Completed
+                </button>
+                <button
+                  onClick={() => handleStatusChange("dropped")}
+                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
+                    currentStatus === "dropped"
+                      ? "bg-[#722D35] text-[#EDEAE3] border-[#722D35]"
+                      : "bg-[#222228] border-white/5 text-[#77777F] hover:border-white/20"
+                  }`}
+                >
+                  Dropped
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Title, Specs, Rating, Synopsis */}
+          <div className="md:col-span-8 lg:col-span-9 space-y-8">
+            <div>
+              {show.tagline && (
+                <p className="font-cinzel text-xs sm:text-sm tracking-[0.2em] text-[#C5A46D] uppercase mb-2 font-medium">
+                  "{show.tagline}"
+                </p>
+              )}
+
+              <h1 className="font-cinzel text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-[#EDEAE3]">
+                {show.title}
+              </h1>
+
+              {/* Vital Specs */}
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs sm:text-sm text-[#77777F] mt-3">
+                <span className="text-[#EDEAE3] font-semibold">{show.releaseYear}</span>
+                <span>•</span>
+                <span className="flex items-center gap-1 text-[#EDEAE3]">
+                  <Tv className="w-3.5 h-3.5 text-[#C5A46D]" /> {show.seasonsCount || 1} Seasons
+                </span>
+                <span>•</span>
+                <span>{show.episodesCount || 10} Episodes</span>
+                <span>•</span>
+                <span>{show.language}</span>
+                <span>•</span>
+                <span>{show.country}</span>
+                <span>•</span>
+                <span className="capitalize px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3]">
+                  {show.releaseStatus}
+                </span>
+              </div>
+
+              {/* Genre Pills */}
+              <div className="flex flex-wrap gap-2 mt-4">
+                {show.genres.map((genre) => (
+                  <Link
+                    key={genre}
+                    href={`/discover?genre=${encodeURIComponent(genre)}`}
+                    className="px-3 py-1 rounded-full bg-[#17171B] border border-white/10 hover:border-[#C5A46D] text-xs font-medium text-[#EDEAE3] transition-colors"
+                  >
+                    {genre}
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            {/* Interactive Rating Area */}
+            <div className="p-6 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-xs uppercase font-mono tracking-wider text-[#C5A46D] mb-1">
+                    Your Series Rating
+                  </h3>
+                  <StarRatingWidget
+                    mediaId={show.id}
+                    communityRating={show.communityRating}
+                    communityVotesCount={show.communityVotesCount}
+                    size="md"
+                  />
+                </div>
+
+                <button
+                  onClick={() => setShowReviewForm(!showReviewForm)}
+                  className="px-4 py-2.5 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all self-start sm:self-center flex items-center gap-2"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>{showReviewForm ? "Cancel Review" : "Review Series"}</span>
+                </button>
+              </div>
+
+              {/* Inline Write Review Form */}
+              {showReviewForm && (
+                <form
+                  onSubmit={handleReviewSubmit}
+                  className="pt-4 border-t border-white/5 space-y-3 animate-fade-in"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#EDEAE3] font-medium">Review Score:</span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setReviewRating(star)}
+                          className="p-1 cursor-pointer"
+                        >
+                          <Star
+                            className={`w-4 h-4 ${
+                              star <= reviewRating
+                                ? "fill-[#C5A46D] text-[#C5A46D]"
+                                : "text-white/20"
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={4}
+                    value={reviewText}
+                    onChange={(e) => setReviewText(e.target.value)}
+                    placeholder="Analyze the narrative progression, seasonal writing, performances, or direction..."
+                    className="w-full p-3.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]"
+                    required
+                  />
+
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs text-[#77777F] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={reviewContainsSpoilers}
+                        onChange={(e) => setReviewContainsSpoilers(e.target.checked)}
+                        className="rounded accent-[#722D35]"
+                      />
+                      <span>Contains Season Spoilers</span>
+                    </label>
+
+                    <button
+                      type="submit"
+                      className="px-5 py-2 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider hover:bg-[#DFCA9F] transition-all"
+                    >
+                      Publish Review
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Synopsis */}
+            <div className="space-y-3">
+              <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                SERIES OVERVIEW
+              </h2>
+              <p className="text-sm sm:text-base text-[#EDEAE3]/80 leading-relaxed font-normal">
+                {show.synopsis}
+              </p>
+            </div>
+
+            {/* Cast & Crew Section */}
+            <div className="space-y-4 pt-4 border-t border-white/8">
+              <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                CREATORS & PRINCIPAL CAST
+              </h2>
+
+              {show.director && (
+                <div className="text-xs text-[#77777F]">
+                  Created by: <strong className="text-[#EDEAE3]">{show.director}</strong>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {show.cast.map((actor) => (
+                  <div
+                    key={actor.name}
+                    className="p-3 rounded-xl bg-[#17171B] border border-white/5 flex flex-col justify-center"
+                  >
+                    <span className="text-xs font-semibold text-[#EDEAE3]">
+                      {actor.name}
+                    </span>
+                    <span className="text-[11px] text-[#77777F] mt-0.5">
+                      {actor.character}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. SEASONS AND EPISODES BROWSER */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-12 border-t border-white/8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-cinzel text-2xl font-bold text-[#EDEAE3]">
+              SEASONS & EPISODES
+            </h2>
+            <p className="text-xs text-[#77777F] mt-1">
+              Browse individual episode synopses, runtimes, and critical scores.
+            </p>
+          </div>
+
+          {/* Season Selector Tabs */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {seasons.map((s) => (
+              <button
+                key={s.seasonNumber}
+                onClick={() => setSelectedSeasonNumber(s.seasonNumber)}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                  selectedSeasonNumber === s.seasonNumber
+                    ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
+                    : "bg-[#17171B] border border-white/10 text-[#77777F] hover:text-[#EDEAE3]"
+                }`}
+              >
+                Season {s.seasonNumber}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Season Overview */}
+        <p className="text-xs text-[#77777F] italic">{activeSeason.overview}</p>
+
+        {/* Episodes List Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {activeSeason.episodes.map((ep) => (
+            <div
+              key={ep.id}
+              className="p-4 rounded-xl bg-[#17171B]/70 border border-white/6 hover:border-white/20 transition-all flex gap-4"
+            >
+              <div className="relative w-28 h-20 rounded-lg overflow-hidden shrink-0 bg-[#09090B]">
+                <Image
+                  src={ep.stillUrl}
+                  alt={ep.title}
+                  fill
+                  className="object-cover"
+                />
+                <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#C5A46D]">
+                  E0{ep.episodeNumber}
+                </div>
+              </div>
+
+              <div className="flex-1 min-w-0 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-[#EDEAE3] truncate">
+                      {ep.title}
+                    </h4>
+                    <span className="text-[10px] text-[#C5A46D] font-mono shrink-0 flex items-center gap-1">
+                      <Star className="w-2.5 h-2.5 fill-[#C5A46D]" /> {ep.rating}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#77777F] line-clamp-2 mt-1">
+                    {ep.synopsis}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 text-[10px] text-[#77777F] mt-2">
+                  <span>{ep.runtimeMinutes} min</span>
+                  <span>•</span>
+                  <span>{ep.airDate}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 4. REVIEWS SECTION */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-12 border-t border-white/8 space-y-6">
+        <h2 className="font-cinzel text-2xl font-bold text-[#EDEAE3]">
+          SERIES CRITIQUES ({showReviews.length})
+        </h2>
+
+        {showReviews.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {showReviews.map((rev) => {
+              const isRevealed = revealedSpoilers[rev.id];
+              return (
+                <div
+                  key={rev.id}
+                  className="p-6 rounded-2xl bg-[#17171B]/70 border border-white/6 space-y-4 flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between pb-3 border-b border-white/5">
+                      <div className="flex items-center gap-3">
+                        <div className="relative w-8 h-8 rounded-full overflow-hidden bg-[#222228]">
+                          <Image
+                            src={rev.authorAvatar}
+                            alt={rev.authorName}
+                            fill
+                            className="object-cover"
+                          />
+                        </div>
+                        <div>
+                          <span className="text-xs font-semibold text-[#EDEAE3] block">
+                            {rev.authorName}
+                          </span>
+                          <span className="text-[10px] text-[#77777F]">
+                            @{rev.authorUsername}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 text-[#C5A46D] text-xs font-semibold">
+                        <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
+                        <span>{rev.rating} ★</span>
+                      </div>
+                    </div>
+
+                    <div className="pt-3">
+                      {rev.containsSpoilers && !isRevealed ? (
+                        <div className="p-4 rounded-xl bg-[#722D35]/15 border border-[#722D35]/40 text-center space-y-2">
+                          <div className="flex items-center justify-center gap-1.5 text-xs text-[#DFCA9F] font-semibold">
+                            <AlertTriangle className="w-4 h-4 text-[#C5A46D]" />
+                            <span>This review contains series plot spoilers</span>
+                          </div>
+                          <button
+                            onClick={() =>
+                              setRevealedSpoilers((p) => ({ ...p, [rev.id]: true }))
+                            }
+                            className="px-3 py-1 rounded bg-[#722D35] text-[#EDEAE3] text-xs font-medium hover:bg-[#943B45] transition-colors cursor-pointer"
+                          >
+                            Reveal Review
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-xs sm:text-sm text-[#EDEAE3]/80 leading-relaxed">
+                          {rev.reviewText}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-4 border-t border-white/5 text-xs text-[#77777F]">
+                    <span>
+                      {new Date(rev.createdAt).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                    </span>
+
+                    <button
+                      onClick={() => toggleLikeReview(rev.id)}
+                      className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        rev.isLikedByCurrentUser
+                          ? "text-[#C5A46D]"
+                          : "hover:text-[#EDEAE3]"
+                      }`}
+                    >
+                      <Heart
+                        className={`w-3.5 h-3.5 ${
+                          rev.isLikedByCurrentUser ? "fill-[#C5A46D]" : ""
+                        }`}
+                      />
+                      <span>{rev.likesCount}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-8 rounded-2xl bg-[#17171B]/30 border border-white/5 text-center space-y-2">
+            <p className="text-xs text-[#77777F]">No series reviews written yet.</p>
+            <button
+              onClick={() => setShowReviewForm(true)}
+              className="text-xs text-[#C5A46D] underline hover:text-[#DFCA9F]"
+            >
+              Write the first critical review for {show.title}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* 5. RELATED SHOWS CAROUSEL */}
+      {relatedShows.length > 0 && (
+        <div className="mt-12">
+          <MediaHorizontalRow
+            title="Related Television Works"
+            subtitle="Series with comparable narrative density and thematic gravity"
+            items={relatedShows}
+          />
+        </div>
+      )}
+
+      {/* TRAILER MODAL */}
+      {isTrailerOpen && show.trailerUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-fade-in">
+          <div
+            className="absolute inset-0"
+            onClick={() => setIsTrailerOpen(false)}
+          />
+          <div className="relative w-full max-w-4xl aspect-video rounded-2xl overflow-hidden bg-black border border-white/20 shadow-2xl z-10">
+            <button
+              onClick={() => setIsTrailerOpen(false)}
+              className="absolute top-4 right-4 z-20 p-2 rounded-full bg-black/70 text-white hover:text-[#C5A46D] transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <iframe
+              src={`${show.trailerUrl}?autoplay=1`}
+              title={`${show.title} Trailer`}
+              className="w-full h-full"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

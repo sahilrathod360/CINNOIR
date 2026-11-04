@@ -1,0 +1,274 @@
+export type MediaType = "movie" | "tv";
+
+export type WatchlistStatus = "want_to_watch" | "watching" | "watched" | "dropped";
+
+export type StarRatingValue = 1 | 2 | 3 | 4 | 5;
+
+export interface CastMember {
+  name: string;
+  character: string;
+  avatarUrl?: string;
+}
+
+export interface CrewMember {
+  name: string;
+  role: string;
+}
+
+export interface TVEpisode {
+  id: string;
+  episodeNumber: number;
+  seasonNumber: number;
+  title: string;
+  synopsis: string;
+  runtimeMinutes: number;
+  stillUrl: string;
+  airDate: string; // ISO date format e.g. "2026-11-17"
+  rating: number;
+}
+
+export interface TVSeason {
+  seasonNumber: number;
+  title: string;
+  overview: string;
+  episodeCount: number;
+  posterUrl?: string;
+  episodes: TVEpisode[];
+}
+
+export interface MediaItem {
+  id: string;
+  tmdbId: number;
+  slug: string;
+  type: MediaType;
+  title: string;
+  originalTitle?: string;
+  tagline?: string;
+  synopsis: string;
+  releaseYear: number;
+  releaseDate: string; // ISO date format
+  releaseType?: "theatrical" | "digital" | "festival";
+  network?: string; // e.g. "Apple TV+", "Netflix", "HBO"
+  releaseStatus: "released" | "upcoming" | "now_showing" | "airing";
+  runtime?: number; // minutes for movie
+  seasonsCount?: number; // for TV
+  episodesCount?: number; // for TV
+  seasons?: TVSeason[]; // detailed seasons
+  genres: string[];
+  subgenres: string[];
+  storytellingPreferences: string[]; // e.g. "Plot twists", "Nonlinear storytelling", "Slow burn", "Unreliable narrators"
+  themes: string[]; // e.g. "Identity", "Obsession", "Betrayal", "Revenge", "Morality"
+  language: string;
+  country: string;
+  director?: string; // or creator for TV
+  cast: CastMember[];
+  crew: CrewMember[];
+  posterUrl: string;
+  backdropUrl: string;
+  trailerUrl?: string; // YouTube embed or video link
+  communityRating: number; // e.g. 4.7
+  communityVotesCount: number; // e.g. 142500
+  tmdbVoteAverage?: number;
+  tmdbVoteCount?: number;
+  isTrending?: boolean;
+  isPopular?: boolean;
+  isUpcoming?: boolean;
+  isNowShowing?: boolean;
+  isAiring?: boolean;
+  isHiddenGem?: boolean;
+  isTopRated?: boolean;
+}
+
+export interface UserRating {
+  mediaId: string;
+  rating: StarRatingValue;
+  ratedAt: string;
+}
+
+export interface UserReview {
+  id: string;
+  mediaId: string;
+  mediaTitle: string;
+  mediaType: MediaType;
+  mediaPoster: string;
+  mediaYear: number;
+  authorName: string;
+  authorUsername: string;
+  authorAvatar: string;
+  rating: StarRatingValue;
+  reviewText: string;
+  containsSpoilers: boolean;
+  createdAt: string;
+  likesCount: number;
+  isLikedByCurrentUser?: boolean;
+}
+
+export interface CustomList {
+  id: string;
+  title: string;
+  description: string;
+  isPrivate: boolean;
+  createdAt: string;
+  updatedAt: string;
+  itemIds: string[]; // references to MediaItem.id
+  creatorUsername: string;
+}
+
+export interface ThisOrThatItem {
+  id: string;
+  title: string;
+  type: MediaType;
+  year: number;
+  posterUrl: string;
+  backdropUrl: string;
+  genres: string[];
+  communityRating: number;
+  tagline?: string;
+  synopsis: string;
+  highlights: string[];
+}
+
+export interface ThisOrThatMatchup {
+  id: string;
+  category: string;
+  itemA: ThisOrThatItem;
+  itemB: ThisOrThatItem;
+}
+
+export interface TasteProfile {
+  archetype: {
+    title: string;
+    subtitle: string;
+    description: string;
+    badge: string;
+  };
+  confidenceScore: number;
+  totalRated: number;
+  minRequiredForHighConfidence: number;
+  topGenres: { name: string; count: number; percentage: number; averageRating: number }[];
+  favoriteSubgenres: { name: string; count: number }[];
+  preferredThemes: { name: string; count: number }[];
+  storytellingPreferences: { name: string; percentage: number }[];
+  moodProfile: { mood: string; intensity: number }[];
+  mediaDistribution: {
+    moviesCount: number;
+    tvShowsCount: number;
+    moviePercentage: number;
+    tvPercentage: number;
+  };
+  ratingDistribution: {
+    star: StarRatingValue;
+    count: number;
+    percentage: number;
+  }[];
+  favoriteHighlights: MediaItem[];
+  viewingPatterns: string[];
+  summaryNote: string;
+  isDemoProfile?: boolean;
+}
+
+// ============================================
+// NOIRTRACKER ENTERTAINMENT TRACKING TYPES
+// ============================================
+
+export type TrackedShowStatus = "watching" | "completed" | "paused" | "dropped";
+
+export interface TrackedMovieRecord {
+  mediaId: string;
+  releaseDate: string;
+  releaseType: "theatrical" | "digital" | "festival";
+  country: string;
+  reminderEnabled: boolean;
+  isWatched: boolean;
+  trackedAt: string;
+}
+
+export interface TrackedShowRecord {
+  mediaId: string;
+  status: TrackedShowStatus;
+  watchedEpisodeIds: string[]; // Array of unique episode IDs e.g. ["tv-1-s1e1", "tv-1-s1e2"]
+  trackedAt: string;
+  lastWatchedAt?: string;
+}
+
+export interface UpcomingEpisodeScheduleItem {
+  id: string;
+  showId: string;
+  showTitle: string;
+  showPoster: string;
+  seasonNumber: number;
+  episodeNumber: number;
+  episodeTitle: string;
+  airDate: string; // ISO date
+  network?: string;
+  synopsis?: string;
+  stillUrl?: string;
+}
+
+export interface NextUnwatchedEpisode {
+  showId: string;
+  showTitle: string;
+  seasonNumber: number;
+  episodeNumber: number;
+  episodeTitle: string;
+  episodeId: string;
+  airDate: string;
+  synopsis: string;
+  stillUrl: string;
+}
+
+// ============================================
+// USER PROFILE, NOTIFICATIONS & SETTINGS TYPES
+// ============================================
+
+export interface UserProfile {
+  username: string;
+  displayName: string;
+  bio: string;
+  avatarUrl: string;
+  location?: string;
+  favoriteGenres: string[];
+  favoriteMediaIds: string[];
+  favoriteMovieIds: string[];
+  favoriteTVIds: string[];
+  isPrivate: boolean;
+  joinedDate: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  type: "reminder" | "release" | "episode" | "system";
+  link?: string;
+  mediaId?: string;
+}
+
+export interface UserSettings {
+  account: {
+    username: string;
+    displayName: string;
+    isPrivate: boolean;
+  };
+  appearance: {
+    accentColor: "gold" | "crimson" | "silver" | "emerald";
+    animationIntensity: "full" | "subtle" | "off";
+  };
+  notifications: {
+    movieReminders: boolean;
+    episodeReminders: boolean;
+    inAppAlerts: boolean;
+  };
+  playback: {
+    preferredLanguage: string;
+    preferredCountry: string;
+    defaultContentType: "all" | "movie" | "tv";
+  };
+  accessibility: {
+    reduceMotion: boolean;
+    spoilerBlur: boolean;
+    largeText: boolean;
+  };
+}

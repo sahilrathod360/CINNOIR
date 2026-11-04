@@ -1,0 +1,309 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import {
+  Search,
+  X,
+  Star,
+  History,
+  ArrowRight,
+  Filter,
+  Loader2,
+} from "lucide-react";
+import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { MOCK_MEDIA, MOCK_GENRES } from "@/data/mockData";
+import { MediaItem } from "@/types";
+
+export default function SearchCommandPalette() {
+  const router = useRouter();
+  const { isSearchOpen, closeSearch } = useCinnoirStore();
+  const [query, setQuery] = useState("");
+  const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
+  const [liveResults, setLiveResults] = useState<MediaItem[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([
+    "Oppenheimer",
+    "Severance",
+    "Christopher Nolan",
+    "Psychological Thriller",
+  ]);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Keyboard shortcut listener (Cmd/Ctrl + K and Escape)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (isSearchOpen) closeSearch();
+        else useCinnoirStore.getState().openSearch();
+      }
+      if (e.key === "Escape" && isSearchOpen) {
+        closeSearch();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSearchOpen, closeSearch]);
+
+  // Focus input when opened
+  useEffect(() => {
+    if (isSearchOpen) {
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 50);
+    } else {
+      setQuery("");
+      setLiveResults([]);
+    }
+  }, [isSearchOpen]);
+
+  // Live debounced TMDB API search
+  useEffect(() => {
+    if (!query.trim()) {
+      setLiveResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/media/search?query=${encodeURIComponent(query.trim())}&type=${filterType}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (data.results && Array.isArray(data.results)) {
+            setLiveResults(data.results);
+          }
+        }
+      } catch (err) {
+        console.error("Search failed:", err);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 280);
+
+    return () => clearTimeout(timer);
+  }, [query, filterType]);
+
+  if (!isSearchOpen) return null;
+
+  // Curated local fallbacks for initial display or when no live results
+  const cleanQuery = query.toLowerCase().trim();
+  const fallbackMedia = MOCK_MEDIA.filter((item) => {
+    if (filterType === "movie" && item.type !== "movie") return false;
+    if (filterType === "tv" && item.type !== "tv") return false;
+    if (!cleanQuery) return true;
+    return (
+      item.title.toLowerCase().includes(cleanQuery) ||
+      item.director?.toLowerCase().includes(cleanQuery) ||
+      item.genres.some((g) => g.toLowerCase().includes(cleanQuery))
+    );
+  });
+
+  const displayMedia = query.trim() && liveResults.length > 0 ? liveResults : fallbackMedia;
+
+  const matchingGenres = MOCK_GENRES.filter((g) =>
+    g.toLowerCase().includes(cleanQuery)
+  );
+
+  const handleSelectItem = (item: MediaItem) => {
+    if (!recentSearches.includes(item.title)) {
+      setRecentSearches((prev) => [item.title, ...prev.slice(0, 4)]);
+    }
+    closeSearch();
+    router.push(`/${item.type}/${item.slug}`);
+  };
+
+  const handleSearchGenre = (genre: string) => {
+    closeSearch();
+    router.push(`/discover?genre=${encodeURIComponent(genre)}`);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-[#09090B]/85 backdrop-blur-xl animate-fade-in">
+      {/* Backdrop click to dismiss */}
+      <div className="absolute inset-0" onClick={closeSearch} aria-hidden="true" />
+
+      {/* Modal Container */}
+      <div className="relative w-full max-w-2xl rounded-2xl bg-[#17171B] border border-white/10 shadow-[0_25px_70px_rgba(0,0,0,0.9)] overflow-hidden z-10 flex flex-col max-h-[80vh]">
+        {/* Input Bar */}
+        <div className="flex items-center gap-3 px-5 py-4 border-b border-white/8 bg-[#09090B]/60">
+          {isSearching ? (
+            <Loader2 className="w-5 h-5 text-[#C5A46D] animate-spin shrink-0" />
+          ) : (
+            <Search className="w-5 h-5 text-[#C5A46D] shrink-0" />
+          )}
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search TMDB by title, director, actor, genre..."
+            className="w-full bg-transparent text-sm text-[#EDEAE3] placeholder-[#77777F] focus:outline-none"
+          />
+          {query && (
+            <button
+              onClick={() => setQuery("")}
+              className="p-1 text-[#77777F] hover:text-[#EDEAE3] transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            onClick={closeSearch}
+            className="text-[11px] font-mono px-2 py-1 rounded bg-[#222228] text-[#77777F] hover:text-[#EDEAE3]"
+          >
+            ESC
+          </button>
+        </div>
+
+        {/* Filters pills */}
+        <div className="flex items-center gap-2 px-5 py-2.5 bg-[#17171B]/80 border-b border-white/5 text-xs overflow-x-auto no-scrollbar">
+          <span className="text-[#77777F] flex items-center gap-1 shrink-0 text-[11px]">
+            <Filter className="w-3 h-3 text-[#C5A46D]" /> Filter:
+          </span>
+          {(["all", "movie", "tv"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setFilterType(t)}
+              className={`px-3 py-1 rounded-full capitalize text-xs tracking-wide transition-all cursor-pointer ${
+                filterType === t
+                  ? "bg-[#C5A46D] text-[#09090B] font-semibold"
+                  : "bg-[#222228] text-[#77777F] hover:text-[#EDEAE3]"
+              }`}
+            >
+              {t === "all" ? "All Formats" : t === "movie" ? "Movies" : "TV Shows"}
+            </button>
+          ))}
+          {query && (
+            <span className="ml-auto text-[10px] font-mono text-[#C5A46D]">
+              TMDB Live Index
+            </span>
+          )}
+        </div>
+
+        {/* Search Results Area */}
+        <div className="overflow-y-auto p-4 space-y-4 flex-1">
+          {/* Recent Searches (if empty query) */}
+          {!query && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#77777F] px-2 font-medium">
+                <span className="flex items-center gap-1.5 uppercase tracking-wider text-[10px]">
+                  <History className="w-3 h-3 text-[#C5A46D]" /> Recent Searches
+                </span>
+                <button
+                  onClick={() => setRecentSearches([])}
+                  className="hover:text-[#EDEAE3] transition-colors text-[10px]"
+                >
+                  Clear
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 px-1">
+                {recentSearches.map((rec) => (
+                  <button
+                    key={rec}
+                    onClick={() => setQuery(rec)}
+                    className="px-3 py-1.5 rounded-lg bg-[#222228]/80 hover:bg-[#222228] text-xs text-[#EDEAE3]/80 hover:text-[#C5A46D] border border-white/5 transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>{rec}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Media Items Results */}
+          {displayMedia.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[10px] uppercase tracking-widest text-[#77777F] px-2 flex items-center justify-between">
+                <span>Results ({displayMedia.length})</span>
+                {query && <span className="text-[10px] text-[#C5A46D]">Real-time TMDB</span>}
+              </div>
+              <div className="space-y-1">
+                {displayMedia.slice(0, 8).map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => handleSelectItem(item)}
+                    className="flex items-center justify-between p-2.5 rounded-xl hover:bg-[#222228] transition-colors cursor-pointer group border border-transparent hover:border-white/5"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="relative w-10 h-14 rounded overflow-hidden bg-[#09090B] shrink-0 border border-white/5">
+                        <Image
+                          src={item.posterUrl}
+                          alt={item.title}
+                          fill
+                          className="object-cover group-hover:scale-105 transition-transform"
+                        />
+                      </div>
+                      <div className="flex flex-col">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors">
+                            {item.title}
+                          </span>
+                          <span className="text-[11px] text-[#77777F]">
+                            ({item.releaseYear})
+                          </span>
+                          <span className="text-[10px] uppercase px-1.5 py-0.2 rounded bg-white/5 text-[#77777F]">
+                            {item.type}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-[#77777F] mt-0.5">
+                          {item.director && <span>Dir. {item.director}</span>}
+                          {item.director && <span>•</span>}
+                          <span className="text-[#C5A46D] flex items-center gap-1">
+                            <Star className="w-3 h-3 fill-[#C5A46D]" /> {item.communityRating}
+                          </span>
+                          <span>•</span>
+                          <span className="truncate max-w-[200px]">{item.genres.join(", ")}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[#77777F] group-hover:text-[#C5A46D] group-hover:translate-x-1 transition-all" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Genre Tags Suggestions */}
+          {query && matchingGenres.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-white/5">
+              <div className="text-[10px] uppercase tracking-widest text-[#77777F] px-2">
+                Explore Genres
+              </div>
+              <div className="flex flex-wrap gap-2 px-1">
+                {matchingGenres.map((genre) => (
+                  <button
+                    key={genre}
+                    onClick={() => handleSearchGenre(genre)}
+                    className="px-3 py-1.5 rounded-lg bg-[#222228] hover:bg-[#C5A46D]/20 hover:text-[#C5A46D] text-xs text-[#EDEAE3] border border-white/5 transition-all cursor-pointer"
+                  >
+                    Explore {genre}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Empty State */}
+          {!isSearching && query && displayMedia.length === 0 && matchingGenres.length === 0 && (
+            <div className="text-center py-12 px-4 space-y-3">
+              <div className="w-12 h-12 rounded-full bg-[#222228] flex items-center justify-center mx-auto text-[#77777F]">
+                <Search className="w-6 h-6" />
+              </div>
+              <p className="text-sm font-medium text-[#EDEAE3]">No cinema matches found</p>
+              <p className="text-xs text-[#77777F] max-w-sm mx-auto">
+                No titles or directors matched "{query}". Try searching for another film, creator, or actor.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
