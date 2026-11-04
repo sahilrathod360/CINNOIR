@@ -103,9 +103,9 @@ export default function StarRatingWidget({
           )}
 
           {communityRating !== undefined && (
-            <span className="text-[#77777F] ml-auto text-[11px]">
-              Avg: <strong className="text-[#EDEAE3]">{communityRating.toFixed(1)}</strong>
-              {communityVotesCount ? ` (${(communityVotesCount / 1000).toFixed(0)}k votes)` : ""}
+            <span className="text-[#77777F] ml-auto text-[11px] font-mono">
+              TMDB: <strong className="text-[#EDEAE3]">{communityRating.toFixed(1)}</strong>/5.0
+              {communityVotesCount ? ` (${communityVotesCount > 1000 ? (communityVotesCount / 1000).toFixed(0) + 'k' : communityVotesCount} votes)` : ""}
             </span>
           )}
         </div>

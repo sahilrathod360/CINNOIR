@@ -21,6 +21,8 @@ import {
   X,
   Trash2,
   Edit3,
+  ChevronUp,
+  ChevronDown,
   BarChart2,
   PieChart,
   Clock,
@@ -76,15 +78,18 @@ export default function ProfileClient({
   const [editIsPrivate, setEditIsPrivate] = useState(userProfile.isPrivate);
   const [editAvatarUrl, setEditAvatarUrl] = useState(userProfile.avatarUrl);
   const [editFavoriteMovieIds, setEditFavoriteMovieIds] = useState<string[]>(
-    userProfile.favoriteMovieIds || userProfile.favoriteMediaIds.filter((id) => MOCK_MEDIA.find((m) => m.id === id)?.type === "movie")
+    userProfile.favoriteMovieIds || userProfile.favoriteMediaIds.filter((id) => (mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id))?.type === "movie")
   );
   const [editFavoriteTVIds, setEditFavoriteTVIds] = useState<string[]>(
-    userProfile.favoriteTVIds || userProfile.favoriteMediaIds.filter((id) => MOCK_MEDIA.find((m) => m.id === id)?.type === "tv")
+    userProfile.favoriteTVIds || userProfile.favoriteMediaIds.filter((id) => (mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id))?.type === "tv")
   );
-  const [favoriteSearchType, setFavoriteSearchType] = useState<"movie" | "tv">("movie");
-  const [favoriteSearch, setFavoriteSearch] = useState("");
-  const [favoriteResults, setFavoriteResults] = useState<MediaItem[]>([]);
-  const [isSearchingFavorites, setIsSearchingFavorites] = useState(false);
+  const [movieSearch, setMovieSearch] = useState("");
+  const [movieResults, setMovieResults] = useState<MediaItem[]>([]);
+  const [isSearchingMovies, setIsSearchingMovies] = useState(false);
+
+  const [tvSearch, setTvSearch] = useState("");
+  const [tvResults, setTvResults] = useState<MediaItem[]>([]);
+  const [isSearchingTv, setIsSearchingTv] = useState(false);
 
   // Custom List Creator Modal State
   const [isCreateListOpen, setIsCreateListOpen] = useState(false);
@@ -122,7 +127,7 @@ export default function ProfileClient({
   const ratedItems = useMemo(() => {
     return Object.entries(userRatings)
       .map(([mediaId, rec]) => {
-        const item = MOCK_MEDIA.find((m) => m.id === mediaId);
+        const item = mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
         return item
           ? {
               media: item,
@@ -132,7 +137,7 @@ export default function ProfileClient({
           : null;
       })
       .filter(Boolean) as { media: MediaItem; rating: StarRatingValue; ratedAt: string }[];
-  }, [userRatings]);
+  }, [userRatings, mediaCatalog]);
 
   // 3. Rating Analytics Calculations (1-5 stars)
   const ratingDistribution = useMemo(() => {
@@ -194,44 +199,132 @@ export default function ProfileClient({
     setIsEditingProfile(false);
   };
 
+  // Hydrate any missing rated media or favorites from TMDB on load
   useEffect(() => {
-    if (!favoriteSearch.trim() || !isEditingProfile) {
-      setFavoriteResults([]);
+    const allIds = [
+      ...Object.keys(userRatings),
+      ...(userProfile.favoriteMovieIds || []),
+      ...(userProfile.favoriteTVIds || []),
+    ];
+    allIds.forEach(async (id) => {
+      if (!mediaCatalog[id] && !MOCK_MEDIA.some((m) => m.id === id)) {
+        try {
+          if (id.includes("tv")) {
+            const rawId = id.replace("tmdb-tv-", "").replace("tv-", "");
+            const res = await fetch(`/api/media/tv-details/${rawId}`);
+            if (res.ok) {
+              const data = await res.json();
+              if (data.show) cacheMedia(data.show);
+            }
+          } else {
+            const rawId = id.replace("tmdb-movie-", "").replace("m-", "");
+            const res = await fetch(`/api/media/movie-details/${rawId}`);
+            if (res.ok) {
+              const data = await res.json();
+              if (data.movie) cacheMedia(data.movie);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }, [userRatings, userProfile.favoriteMovieIds, userProfile.favoriteTVIds, mediaCatalog, cacheMedia]);
+
+  // Debounced TMDB Movie Search for Top 5 Movies
+  useEffect(() => {
+    if (!movieSearch.trim() || !isEditingProfile) {
+      setMovieResults([]);
       return;
     }
     const timer = window.setTimeout(async () => {
-      setIsSearchingFavorites(true);
+      setIsSearchingMovies(true);
       try {
         const response = await fetch(
-          `/api/media/search?query=${encodeURIComponent(favoriteSearch.trim())}&type=${favoriteSearchType}`
+          `/api/media/search?query=${encodeURIComponent(movieSearch.trim())}&type=movie`
         );
-        if (!response.ok) throw new Error(`Favorite search failed with ${response.status}`);
-        const data = await response.json();
-        const results = Array.isArray(data.results) ? data.results : [];
-        results.forEach((item: MediaItem) => cacheMedia(item));
-        setFavoriteResults(results);
+        if (response.ok) {
+          const data = await response.json();
+          const results = Array.isArray(data.results) ? data.results : [];
+          results.forEach((item: MediaItem) => cacheMedia(item));
+          setMovieResults(results);
+        }
       } catch (error) {
-        console.error("Unable to search TMDB favorites:", error);
-        setFavoriteResults([]);
+        console.error("Unable to search TMDB movies:", error);
       } finally {
-        setIsSearchingFavorites(false);
+        setIsSearchingMovies(false);
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [favoriteSearch, favoriteSearchType, isEditingProfile, cacheMedia]);
+  }, [movieSearch, isEditingProfile, cacheMedia]);
+
+  // Debounced TMDB TV Search for Top 5 TV Shows
+  useEffect(() => {
+    if (!tvSearch.trim() || !isEditingProfile) {
+      setTvResults([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setIsSearchingTv(true);
+      try {
+        const response = await fetch(
+          `/api/media/search?query=${encodeURIComponent(tvSearch.trim())}&type=tv`
+        );
+        if (response.ok) {
+          const data = await response.json();
+          const results = Array.isArray(data.results) ? data.results : [];
+          results.forEach((item: MediaItem) => cacheMedia(item));
+          setTvResults(results);
+        }
+      } catch (error) {
+        console.error("Unable to search TMDB TV shows:", error);
+      } finally {
+        setIsSearchingTv(false);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [tvSearch, isEditingProfile, cacheMedia]);
 
   const favoriteMedia = (ids: string[]) =>
     ids
       .map((id) => mediaCatalog[id] || MOCK_MEDIA.find((item) => item.id === id))
       .filter((item): item is MediaItem => Boolean(item));
 
-  const toggleFavorite = (item: MediaItem) => {
-    const setter = item.type === "movie" ? setEditFavoriteMovieIds : setEditFavoriteTVIds;
-    const current = item.type === "movie" ? editFavoriteMovieIds : editFavoriteTVIds;
-    if (current.includes(item.id)) {
-      setter(current.filter((id) => id !== item.id));
-    } else if (current.length < 5) {
-      setter([...current, item.id]);
+  const moveFavorite = (type: "movie" | "tv", index: number, direction: "up" | "down") => {
+    const list = type === "movie" ? [...editFavoriteMovieIds] : [...editFavoriteTVIds];
+    const targetIndex = direction === "up" ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= list.length) return;
+    const temp = list[index];
+    list[index] = list[targetIndex];
+    list[targetIndex] = temp;
+    if (type === "movie") setEditFavoriteMovieIds(list);
+    else setEditFavoriteTVIds(list);
+  };
+
+  const removeFavorite = (type: "movie" | "tv", id: string) => {
+    if (type === "movie") {
+      setEditFavoriteMovieIds(editFavoriteMovieIds.filter((item) => item !== id));
+    } else {
+      setEditFavoriteTVIds(editFavoriteTVIds.filter((item) => item !== id));
+    }
+  };
+
+  const addFavorite = (item: MediaItem) => {
+    cacheMedia(item);
+    if (item.type === "movie") {
+      if (editFavoriteMovieIds.includes(item.id)) return;
+      if (editFavoriteMovieIds.length < 5) {
+        setEditFavoriteMovieIds([...editFavoriteMovieIds, item.id]);
+        setMovieSearch("");
+        setMovieResults([]);
+      }
+    } else {
+      if (editFavoriteTVIds.includes(item.id)) return;
+      if (editFavoriteTVIds.length < 5) {
+        setEditFavoriteTVIds([...editFavoriteTVIds, item.id]);
+        setTvSearch("");
+        setTvResults([]);
+      }
     }
   };
 
@@ -262,7 +355,7 @@ export default function ProfileClient({
   };
 
   return (
-    <div className="w-full min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
+    <div className="w-full min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10 relative z-1">
       {/* 1. HERO PROFILE CARD */}
       <div className="p-6 sm:p-10 rounded-3xl bg-gradient-to-br from-[#17171B] via-[#141418] to-[#09090B] border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.8)] relative overflow-hidden">
         <div className="absolute top-0 right-0 w-80 h-80 bg-[#C5A46D]/10 rounded-full blur-[100px] pointer-events-none" />
@@ -363,40 +456,126 @@ export default function ProfileClient({
         )}
       </div>
 
-      <section className="space-y-4">
+      {/* TOP FIVE CINEMATIC FAVOURITES */}
+      <section className="space-y-8">
         <div>
-          <p className="text-[11px] uppercase tracking-[0.25em] text-[#C5A46D] font-mono">
-            MY CINEMATIC FAVOURITES
-          </p>
-          <h2 className="font-cinzel text-2xl font-bold text-[#EDEAE3] mt-1">
-            Personal Top Fives
-          </h2>
-        </div>
-        {([
-          ["FAVOURITE MOVIES", userProfile.favoriteMovieIds || []],
-          ["FAVOURITE TV SHOWS", userProfile.favoriteTVIds || []],
-        ] as const).map(([label, ids]) => (
-          <div key={label} className="space-y-3">
-            <h3 className="text-xs uppercase tracking-widest text-[#77777F] font-mono">{label}</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-              {favoriteMedia([...ids]).map((item, index) => (
-                <Link href={`/${item.type}/${item.slug}`} key={item.id} className="group space-y-2">
-                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#17171B] border border-white/10">
-                    <MediaImage src={item.posterUrl} alt={item.title} title={item.title} type={item.type} className="object-cover group-hover:scale-105 transition-transform" />
-                    <span className="absolute top-2 left-2 w-6 h-6 rounded-full bg-[#09090B]/85 text-[#C5A46D] text-xs font-mono flex items-center justify-center">{index + 1}</span>
-                  </div>
-                  <p className="text-xs text-[#EDEAE3] line-clamp-1 group-hover:text-[#C5A46D]">{item.title}</p>
-                  <p className="text-[10px] text-[#77777F]">{item.releaseYear}</p>
-                </Link>
-              ))}
-              {ids.length === 0 && (
-                <p className="col-span-full p-6 rounded-xl bg-[#17171B]/50 border border-white/5 text-xs text-[#77777F]">
-                  No favourites selected yet.
-                </p>
-              )}
-            </div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/30 text-[#C5A46D] text-[10px] font-semibold tracking-widest uppercase mb-2">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>DEFINITIVE SELECTIONS</span>
           </div>
-        ))}
+          <h2 className="font-cinzel text-2xl sm:text-3xl font-bold text-[#EDEAE3]">
+            My Top Five Favourites
+          </h2>
+          <p className="text-xs text-[#77777F] mt-1">
+            Hand-curated, ranked personal canons representing peak cinematic and television storytelling.
+          </p>
+        </div>
+
+        {/* 1. TOP 5 MOVIES */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-white/8">
+            <h3 className="font-cinzel text-sm sm:text-base font-bold text-[#EDEAE3] flex items-center gap-2 tracking-wide uppercase">
+              <Film className="w-4 h-4 text-[#C5A46D]" />
+              <span>MY TOP 5 MOVIES</span>
+            </h3>
+            <span className="text-[11px] font-mono text-[#77777F]">
+              {(userProfile.favoriteMovieIds || []).length} / 5 Selected
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+            {favoriteMedia(userProfile.favoriteMovieIds || []).map((item, index) => (
+              <Link
+                href={`/movie/${item.slug}`}
+                key={item.id}
+                className="group space-y-2 p-2.5 rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-all shadow-md"
+              >
+                <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#09090B]">
+                  <MediaImage
+                    src={item.posterUrl}
+                    alt={item.title}
+                    title={item.title}
+                    type="movie"
+                    className="object-cover group-hover:scale-105 transition-transform"
+                  />
+                  <span className="absolute top-2 left-2 w-7 h-7 rounded-full bg-[#09090B]/90 border border-[#C5A46D]/50 text-[#C5A46D] text-xs font-cinzel font-bold flex items-center justify-center shadow-lg">
+                    {index + 1}
+                  </span>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-[#EDEAE3] truncate group-hover:text-[#C5A46D] transition-colors">
+                    {item.title}
+                  </p>
+                  <p className="text-[10px] font-mono text-[#77777F] mt-0.5">
+                    {item.releaseYear} • Movie
+                  </p>
+                </div>
+              </Link>
+            ))}
+
+            {(!userProfile.favoriteMovieIds || userProfile.favoriteMovieIds.length === 0) && (
+              <div className="col-span-full p-8 rounded-2xl bg-[#17171B]/40 border border-white/5 text-center space-y-2">
+                <Film className="w-8 h-8 text-[#77777F] mx-auto opacity-50" />
+                <p className="text-xs text-[#77777F]">
+                  No favourite movies selected yet. Click "Edit Profile" to curate your top 5 movies.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 2. TOP 5 TV SHOWS */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-white/8">
+            <h3 className="font-cinzel text-sm sm:text-base font-bold text-[#EDEAE3] flex items-center gap-2 tracking-wide uppercase">
+              <Tv className="w-4 h-4 text-[#C5A46D]" />
+              <span>MY TOP 5 TV SHOWS</span>
+            </h3>
+            <span className="text-[11px] font-mono text-[#77777F]">
+              {(userProfile.favoriteTVIds || []).length} / 5 Selected
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+            {favoriteMedia(userProfile.favoriteTVIds || []).map((item, index) => (
+              <Link
+                href={`/tv/${item.slug}`}
+                key={item.id}
+                className="group space-y-2 p-2.5 rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-all shadow-md"
+              >
+                <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#09090B]">
+                  <MediaImage
+                    src={item.posterUrl}
+                    alt={item.title}
+                    title={item.title}
+                    type="tv"
+                    className="object-cover group-hover:scale-105 transition-transform"
+                  />
+                  <span className="absolute top-2 left-2 w-7 h-7 rounded-full bg-[#09090B]/90 border border-[#C5A46D]/50 text-[#C5A46D] text-xs font-cinzel font-bold flex items-center justify-center shadow-lg">
+                    {index + 1}
+                  </span>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-[#EDEAE3] truncate group-hover:text-[#C5A46D] transition-colors">
+                    {item.title}
+                  </p>
+                  <p className="text-[10px] font-mono text-[#77777F] mt-0.5">
+                    {item.releaseYear} • TV Series
+                  </p>
+                </div>
+              </Link>
+            ))}
+
+            {(!userProfile.favoriteTVIds || userProfile.favoriteTVIds.length === 0) && (
+              <div className="col-span-full p-8 rounded-2xl bg-[#17171B]/40 border border-white/5 text-center space-y-2">
+                <Tv className="w-8 h-8 text-[#77777F] mx-auto opacity-50" />
+                <p className="text-xs text-[#77777F]">
+                  No favourite TV shows selected yet. Click "Edit Profile" to curate your top 5 TV shows.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* 2. PROFILE EDIT FORM DRAWER (WHEN ACTIVE) */}
@@ -513,68 +692,292 @@ export default function ProfileClient({
               })}
             </div>
 
-            <div className="space-y-4 pt-4 border-t border-white/5">
+            {/* TOP 5 MOVIES & TOP 5 TV SHOWS CURATION DESK */}
+            <div className="space-y-6 pt-5 border-t border-white/8">
               <div>
-                <label className="text-[11px] font-mono uppercase tracking-wider text-[#77777F] block">
-                  My Cinematic Favourites
-                </label>
-                <p className="text-[11px] text-[#77777F] mt-1">Choose up to five movies and five TV shows. Rankings follow the order shown.</p>
+                <h4 className="font-cinzel text-sm sm:text-base font-bold text-[#EDEAE3] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#C5A46D]" />
+                  <span>CURATE YOUR PERSONAL TOP FIVES</span>
+                </h4>
+                <p className="text-xs text-[#77777F] mt-1">
+                  Select, order, and rank your definitive 5 favourite movies and 5 favourite TV shows using real TMDB search.
+                </p>
               </div>
-              <div className="flex gap-2">
-                {(["movie", "tv"] as const).map((type) => (
-                  <button
-                    type="button"
-                    key={type}
-                    onClick={() => setFavoriteSearchType(type)}
-                    className={`px-3 py-1.5 rounded-lg text-xs ${favoriteSearchType === type ? "bg-[#C5A46D] text-[#09090B]" : "bg-[#09090B] text-[#77777F] border border-white/10"}`}
-                  >
-                    {type === "movie" ? "Favourite Movies" : "Favourite TV Shows"}
-                  </button>
-                ))}
-              </div>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
-                <input
-                  value={favoriteSearch}
-                  onChange={(event) => setFavoriteSearch(event.target.value)}
-                  placeholder={`Search TMDB ${favoriteSearchType === "movie" ? "movies" : "TV shows"}...`}
-                  className="w-full pl-9 pr-10 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
-                />
-                {isSearchingFavorites && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#C5A46D] animate-spin" />}
-              </div>
-              {favoriteResults.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {favoriteResults.map((item) => {
-                    const selectedIds = item.type === "movie" ? editFavoriteMovieIds : editFavoriteTVIds;
-                    const selected = selectedIds.includes(item.id);
+
+              {/* 1. SECTION: MY TOP 5 MOVIES */}
+              <div className="p-4 rounded-2xl bg-[#09090B] border border-white/8 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Film className="w-4 h-4 text-[#C5A46D]" />
+                    <span className="font-cinzel text-xs font-bold text-[#EDEAE3] uppercase tracking-wider">
+                      MY TOP 5 MOVIES
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono text-[#C5A46D]">
+                    {editFavoriteMovieIds.length} / 5 Selected
+                  </span>
+                </div>
+
+                {/* Ranked Movies List */}
+                <div className="space-y-2">
+                  {editFavoriteMovieIds.map((id, index) => {
+                    const item = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+                    if (!item) return null;
                     return (
-                      <button type="button" key={item.id} onClick={() => toggleFavorite(item)} className={`text-left rounded-xl overflow-hidden border ${selected ? "border-[#C5A46D]" : "border-white/10"} bg-[#09090B]`}>
-                        <div className="relative aspect-[2/3]">
-                          <MediaImage src={item.posterUrl} alt={item.title} title={item.title} type={item.type} className="object-cover" />
+                      <div
+                        key={id}
+                        className="p-2.5 rounded-xl bg-[#17171B] border border-white/5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-6 h-6 rounded-full bg-[#09090B] border border-[#C5A46D]/40 text-[#C5A46D] font-cinzel font-bold text-xs flex items-center justify-center shrink-0">
+                            {index + 1}
+                          </span>
+                          <div className="relative w-8 h-12 rounded overflow-hidden shrink-0 bg-[#09090B]">
+                            <MediaImage
+                              src={item.posterUrl}
+                              alt={item.title}
+                              title={item.title}
+                              type="movie"
+                              className="object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#EDEAE3] truncate">{item.title}</p>
+                            <p className="text-[10px] text-[#77777F]">{item.releaseYear}</p>
+                          </div>
                         </div>
-                        <div className="p-2">
-                          <p className="text-xs text-[#EDEAE3] line-clamp-1">{item.title}</p>
-                          <p className="text-[10px] text-[#77777F]">{item.releaseYear} {selected ? "• Selected" : ""}</p>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => moveFavorite("movie", index, "up")}
+                            disabled={index === 0}
+                            className="p-1.5 rounded-lg bg-[#09090B] text-[#77777F] hover:text-[#C5A46D] disabled:opacity-30 disabled:cursor-not-allowed"
+                            title="Move Up"
+                          >
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveFavorite("movie", index, "down")}
+                            disabled={index === editFavoriteMovieIds.length - 1}
+                            className="p-1.5 rounded-lg bg-[#09090B] text-[#77777F] hover:text-[#C5A46D] disabled:opacity-30 disabled:cursor-not-allowed"
+                            title="Move Down"
+                          >
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFavorite("movie", id)}
+                            className="p-1.5 rounded-lg bg-[#09090B] hover:bg-[#722D35]/30 text-[#77777F] hover:text-[#9C323D] transition-colors ml-1"
+                            title="Remove Selection"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
+
+                  {editFavoriteMovieIds.length === 0 && (
+                    <p className="p-3 text-center text-xs text-[#77777F] italic">
+                      No movies selected. Search below to add your top 5 movies.
+                    </p>
+                  )}
                 </div>
-              )}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {[...editFavoriteMovieIds, ...editFavoriteTVIds].map((id, index) => {
-                  const item = mediaCatalog[id] || MOCK_MEDIA.find((media) => media.id === id);
-                  if (!item) return null;
-                  return (
-                    <div key={id} className="flex items-center gap-2 rounded-lg bg-[#09090B] border border-white/5 p-2 text-[10px] text-[#EDEAE3]">
-                      <span className="text-[#C5A46D] font-mono">{index + 1}</span>
-                      <span className="truncate">{item.title}</span>
-                      <button type="button" onClick={() => toggleFavorite(item)} className="ml-auto text-[#77777F] hover:text-[#EDEAE3]" aria-label={`Remove ${item.title}`}>
-                        <X className="w-3 h-3" />
-                      </button>
+
+                {/* Movie Search Bar */}
+                {editFavoriteMovieIds.length < 5 && (
+                  <div className="space-y-2 pt-2">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+                      <input
+                        value={movieSearch}
+                        onChange={(e) => setMovieSearch(e.target.value)}
+                        placeholder="Search TMDB to add a favourite movie..."
+                        className="w-full pl-9 pr-10 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]"
+                      />
+                      {isSearchingMovies && (
+                        <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#C5A46D] animate-spin" />
+                      )}
                     </div>
-                  );
-                })}
+
+                    {movieResults.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto p-1">
+                        {movieResults.map((item) => {
+                          const isAlreadySelected = editFavoriteMovieIds.includes(item.id);
+                          return (
+                            <button
+                              type="button"
+                              key={item.id}
+                              onClick={() => addFavorite(item)}
+                              disabled={isAlreadySelected}
+                              className={`text-left p-2 rounded-xl border transition-all ${
+                                isAlreadySelected
+                                  ? "border-[#C5A46D]/40 bg-[#C5A46D]/10 opacity-60"
+                                  : "border-white/10 bg-[#17171B] hover:border-[#C5A46D]"
+                              }`}
+                            >
+                              <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#09090B]">
+                                <MediaImage
+                                  src={item.posterUrl}
+                                  alt={item.title}
+                                  title={item.title}
+                                  type="movie"
+                                  className="object-cover"
+                                />
+                              </div>
+                              <p className="text-[11px] font-semibold text-[#EDEAE3] truncate mt-1.5">
+                                {item.title}
+                              </p>
+                              <p className="text-[9px] text-[#77777F]">
+                                {item.releaseYear} {isAlreadySelected ? "• Selected" : "• + Add"}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. SECTION: MY TOP 5 TV SHOWS */}
+              <div className="p-4 rounded-2xl bg-[#09090B] border border-white/8 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Tv className="w-4 h-4 text-[#C5A46D]" />
+                    <span className="font-cinzel text-xs font-bold text-[#EDEAE3] uppercase tracking-wider">
+                      MY TOP 5 TV SHOWS
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono text-[#C5A46D]">
+                    {editFavoriteTVIds.length} / 5 Selected
+                  </span>
+                </div>
+
+                {/* Ranked TV Shows List */}
+                <div className="space-y-2">
+                  {editFavoriteTVIds.map((id, index) => {
+                    const item = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+                    if (!item) return null;
+                    return (
+                      <div
+                        key={id}
+                        className="p-2.5 rounded-xl bg-[#17171B] border border-white/5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-6 h-6 rounded-full bg-[#09090B] border border-[#C5A46D]/40 text-[#C5A46D] font-cinzel font-bold text-xs flex items-center justify-center shrink-0">
+                            {index + 1}
+                          </span>
+                          <div className="relative w-8 h-12 rounded overflow-hidden shrink-0 bg-[#09090B]">
+                            <MediaImage
+                              src={item.posterUrl}
+                              alt={item.title}
+                              title={item.title}
+                              type="tv"
+                              className="object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#EDEAE3] truncate">{item.title}</p>
+                            <p className="text-[10px] text-[#77777F]">{item.releaseYear}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => moveFavorite("tv", index, "up")}
+                            disabled={index === 0}
+                            className="p-1.5 rounded-lg bg-[#09090B] text-[#77777F] hover:text-[#C5A46D] disabled:opacity-30 disabled:cursor-not-allowed"
+                            title="Move Up"
+                          >
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveFavorite("tv", index, "down")}
+                            disabled={index === editFavoriteTVIds.length - 1}
+                            className="p-1.5 rounded-lg bg-[#09090B] text-[#77777F] hover:text-[#C5A46D] disabled:opacity-30 disabled:cursor-not-allowed"
+                            title="Move Down"
+                          >
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFavorite("tv", id)}
+                            className="p-1.5 rounded-lg bg-[#09090B] hover:bg-[#722D35]/30 text-[#77777F] hover:text-[#9C323D] transition-colors ml-1"
+                            title="Remove Selection"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {editFavoriteTVIds.length === 0 && (
+                    <p className="p-3 text-center text-xs text-[#77777F] italic">
+                      No TV series selected. Search below to add your top 5 TV shows.
+                    </p>
+                  )}
+                </div>
+
+                {/* TV Search Bar */}
+                {editFavoriteTVIds.length < 5 && (
+                  <div className="space-y-2 pt-2">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+                      <input
+                        value={tvSearch}
+                        onChange={(e) => setTvSearch(e.target.value)}
+                        placeholder="Search TMDB to add a favourite TV show..."
+                        className="w-full pl-9 pr-10 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]"
+                      />
+                      {isSearchingTv && (
+                        <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#C5A46D] animate-spin" />
+                      )}
+                    </div>
+
+                    {tvResults.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-56 overflow-y-auto p-1">
+                        {tvResults.map((item) => {
+                          const isAlreadySelected = editFavoriteTVIds.includes(item.id);
+                          return (
+                            <button
+                              type="button"
+                              key={item.id}
+                              onClick={() => addFavorite(item)}
+                              disabled={isAlreadySelected}
+                              className={`text-left p-2 rounded-xl border transition-all ${
+                                isAlreadySelected
+                                  ? "border-[#C5A46D]/40 bg-[#C5A46D]/10 opacity-60"
+                                  : "border-white/10 bg-[#17171B] hover:border-[#C5A46D]"
+                              }`}
+                            >
+                              <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#09090B]">
+                                <MediaImage
+                                  src={item.posterUrl}
+                                  alt={item.title}
+                                  title={item.title}
+                                  type="tv"
+                                  className="object-cover"
+                                />
+                              </div>
+                              <p className="text-[11px] font-semibold text-[#EDEAE3] truncate mt-1.5">
+                                {item.title}
+                              </p>
+                              <p className="text-[9px] text-[#77777F]">
+                                {item.releaseYear} {isAlreadySelected ? "• Selected" : "• + Add"}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1123,7 +1526,7 @@ export default function ProfileClient({
                 Include Titles from Catalog
               </label>
               <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
-                {MOCK_MEDIA.map((item) => {
+                {Object.values(mediaCatalog).concat(MOCK_MEDIA.filter((m) => !mediaCatalog[m.id])).map((item) => {
                   const isSelected = selectedMediaForList.includes(item.id);
                   return (
                     <div

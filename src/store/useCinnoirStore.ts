@@ -671,7 +671,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         get().showToast(watched ? "Season marked as watched" : "Season unwatched", undefined, "gold");
       },
 
-      // Predict next unwatched episode
+      // Predict next unwatched episode strictly in sequential order
       getNextUnwatchedEpisode: (mediaId) => {
         const show = get().mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
         if (!show || !show.seasons || show.seasons.length === 0) return null;
@@ -679,8 +679,10 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         const record = get().trackedShows[mediaId];
         const watchedSet = new Set(record?.watchedEpisodeIds || []);
 
-        for (const season of show.seasons) {
-          for (const ep of season.episodes) {
+        const sortedSeasons = [...show.seasons].sort((a, b) => a.seasonNumber - b.seasonNumber);
+        for (const season of sortedSeasons) {
+          const sortedEpisodes = [...season.episodes].sort((a, b) => a.episodeNumber - b.episodeNumber);
+          for (const ep of sortedEpisodes) {
             if (!watchedSet.has(ep.id)) {
               return {
                 showId: show.id,

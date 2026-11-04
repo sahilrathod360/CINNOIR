@@ -103,10 +103,11 @@ function DiscoverContent() {
           }
         } else {
           const genreMap: Record<string, number> = {
-            Action: 28, Drama: 18, Crime: 80, Thriller: 53,
-            "Science Fiction": 878, Mystery: 9648, Horror: 27,
-            Comedy: 35, Animation: 16, "Psychological Thriller": 53,
-            "Neo-Noir": 80,
+            Action: 28, Adventure: 12, Animation: 16, Comedy: 35, Crime: 80,
+            Documentary: 99, Drama: 18, Family: 10751, Fantasy: 14, History: 36,
+            Horror: 27, Music: 10402, Mystery: 9648, Romance: 10749,
+            "Science Fiction": 878, "TV Movie": 10770, Thriller: 53, War: 10752,
+            Western: 37, "Psychological Thriller": 53, "Neo-Noir": 80,
           };
           const sortMap: Record<string, string> = {
             rating_desc: "vote_average.desc",
@@ -117,11 +118,9 @@ function DiscoverContent() {
           const typeParam =
             presetCategory === "popular_tv"
               ? "tv"
-              : presetCategory === "popular_movies" || presetCategory === "upcoming"
+              : presetCategory === "popular_movies"
                 ? "movie"
-                : typeFilter === "tv"
-                  ? "tv"
-                  : "movie";
+                : typeFilter;
           const res = await fetch(
             `/api/media/category?category=${encodeURIComponent(presetCategory)}&type=${typeParam}&page=${requestPage}` +
               `&sortBy=${encodeURIComponent(sortMap[sortBy] || "popularity.desc")}` +
@@ -155,7 +154,7 @@ function DiscoverContent() {
       }
     }
 
-    const timer = setTimeout(loadData, 250);
+    const timer = setTimeout(loadData, 200);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -172,6 +171,28 @@ function DiscoverContent() {
     maxRuntime,
     page,
   ]);
+
+  // Handle format selector with category auto-sync
+  const handleTypeSelect = (type: "all" | "movie" | "tv") => {
+    setTypeFilter(type);
+    if (type === "movie" && presetCategory === "popular_tv") {
+      setPresetCategory("popular_movies");
+    } else if (type === "tv" && presetCategory === "popular_movies") {
+      setPresetCategory("popular_tv");
+    }
+    setPage(1);
+  };
+
+  // Handle preset category selection with format auto-sync
+  const handlePresetSelect = (id: string) => {
+    setPresetCategory(id);
+    if (id === "popular_movies") {
+      setTypeFilter("movie");
+    } else if (id === "popular_tv") {
+      setTypeFilter("tv");
+    }
+    setPage(1);
+  };
 
   // Reset all filters
   const resetFilters = () => {
@@ -193,7 +214,7 @@ function DiscoverContent() {
   const displayedMedia = liveMedia;
 
   return (
-    <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8">
+    <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8 relative z-1">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/8 pb-8">
         <div>
@@ -216,7 +237,7 @@ function DiscoverContent() {
           {(["all", "movie", "tv"] as const).map((type) => (
             <button
               key={type}
-              onClick={() => setTypeFilter(type)}
+              onClick={() => handleTypeSelect(type)}
               className={`px-4 py-2 rounded-lg text-xs font-medium tracking-wide uppercase transition-all cursor-pointer ${
                 typeFilter === type
                   ? "bg-[#C5A46D] text-[#09090B] font-semibold shadow-[0_0_15px_rgba(197,164,109,0.3)]"
@@ -234,7 +255,7 @@ function DiscoverContent() {
         {DISCOVERY_PRESETS.map((preset) => (
           <button
             key={preset.id}
-            onClick={() => setPresetCategory(preset.id)}
+            onClick={() => handlePresetSelect(preset.id)}
             className={`px-4 py-2 rounded-xl text-xs whitespace-nowrap transition-all border cursor-pointer ${
               presetCategory === preset.id
                 ? "bg-[#EDEAE3] text-[#09090B] font-semibold border-[#EDEAE3]"

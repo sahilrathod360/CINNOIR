@@ -787,43 +787,73 @@ export const MediaDataService = {
       );
 
       if (data) {
-        // Fetch Season 1 episodes to enrich episode tracking
+        // Fetch Season 1 and Season 2 episodes to enrich episode tracking
         let detailedSeasons: TVSeason[] = [];
         if (data.seasons && data.seasons.length > 0) {
-          const firstRegularSeason = data.seasons.find((s) => s.season_number === 1) || data.seasons[0];
-          const season1Details = await fetchFromTMDB<TMDBSeasonDTO>(
-            `/tv/${tmdbId}/season/${firstRegularSeason.season_number}`,
-            {},
-            3600
-          );
+          const regularSeasons = data.seasons.filter((s) => s.season_number > 0);
+          const firstSeason = regularSeasons.find((s) => s.season_number === 1) || regularSeasons[0];
+          const secondSeason = regularSeasons.find((s) => s.season_number === 2);
 
-          detailedSeasons = data.seasons
-            .filter((s) => s.season_number > 0)
-            .map((s) => {
-              const episodes: TVEpisode[] =
-                s.season_number === firstRegularSeason.season_number && season1Details?.episodes
-                  ? season1Details.episodes.map((ep) => ({
-                      id: `tmdb-ep-${ep.id}`,
-                      episodeNumber: ep.episode_number,
-                      seasonNumber: ep.season_number,
-                      title: ep.name || `Episode ${ep.episode_number}`,
-                      synopsis: ep.overview || `An essential episode in Season ${ep.season_number}.`,
-                      runtimeMinutes: ep.runtime || 50,
-                      stillUrl: tmdbImage(ep.still_path || data.backdrop_path, "w780"),
-                      airDate: ep.air_date || "",
-                      rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
-                    }))
-                  : [];
+          const [season1Details, season2Details] = await Promise.all([
+            firstSeason
+              ? fetchFromTMDB<TMDBSeasonDTO>(`/tv/${tmdbId}/season/${firstSeason.season_number}`, {}, 3600)
+              : null,
+            secondSeason
+              ? fetchFromTMDB<TMDBSeasonDTO>(`/tv/${tmdbId}/season/2`, {}, 3600)
+              : null,
+          ]);
 
-              return {
+          detailedSeasons = regularSeasons.map((s) => {
+            let episodes: TVEpisode[] = [];
+
+            if (s.season_number === firstSeason?.season_number && season1Details?.episodes) {
+              episodes = season1Details.episodes.map((ep) => ({
+                id: `tmdb-ep-${data.id}-s${ep.season_number}-e${ep.episode_number}`,
+                episodeNumber: ep.episode_number,
+                seasonNumber: ep.season_number,
+                title: ep.name || `Episode ${ep.episode_number}`,
+                synopsis: ep.overview || `An essential episode in Season ${ep.season_number}.`,
+                runtimeMinutes: ep.runtime || 50,
+                stillUrl: tmdbImage(ep.still_path || data.backdrop_path, "w780"),
+                airDate: ep.air_date || "",
+                rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
+              }));
+            } else if (s.season_number === 2 && season2Details?.episodes) {
+              episodes = season2Details.episodes.map((ep) => ({
+                id: `tmdb-ep-${data.id}-s2-e${ep.episode_number}`,
+                episodeNumber: ep.episode_number,
+                seasonNumber: 2,
+                title: ep.name || `Episode ${ep.episode_number}`,
+                synopsis: ep.overview || `An essential episode in Season 2.`,
+                runtimeMinutes: ep.runtime || 50,
+                stillUrl: tmdbImage(ep.still_path || data.backdrop_path, "w780"),
+                airDate: ep.air_date || "",
+                rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
+              }));
+            } else {
+              const count = Math.max(1, s.episode_count || 8);
+              episodes = Array.from({ length: count }, (_, i) => ({
+                id: `tmdb-ep-${data.id}-s${s.season_number}-e${i + 1}`,
+                episodeNumber: i + 1,
                 seasonNumber: s.season_number,
-                title: s.name,
-                overview: s.overview || `Season ${s.season_number} of ${data.name}`,
-                episodeCount: s.episode_count,
-                posterUrl: tmdbImage(s.poster_path, "w500"),
-                episodes,
-              };
-            });
+                title: `Episode ${i + 1}`,
+                synopsis: `Episode ${i + 1} of Season ${s.season_number}.`,
+                runtimeMinutes: 50,
+                stillUrl: tmdbImage(s.poster_path || data.backdrop_path, "w780"),
+                airDate: "",
+                rating: 4.5,
+              }));
+            }
+
+            return {
+              seasonNumber: s.season_number,
+              title: s.name,
+              overview: s.overview || `Season ${s.season_number} of ${data.name}`,
+              episodeCount: s.episode_count || episodes.length,
+              posterUrl: tmdbImage(s.poster_path, "w500"),
+              episodes,
+            };
+          });
         }
 
         const show = normalizeTMDBTV(data, { seasons: detailedSeasons });
@@ -1037,12 +1067,13 @@ export const MediaDataService = {
   },
 
   /**
-   * Category-specific discovery. Each preset maps to one TMDB collection
-   * endpoint; hidden gems deliberately exclude high-volume mainstream titles.
+   * Category-specific discovery. Each preset maps to its dedicated TMDB endpoint.
+   * When custom filters (genre, language, rating, runtime) are active, requests route through
+   * /discover/movie and /discover/tv so that TMDB actually executes the filtering.
    */
   async getDiscoverCategory(
     category: string,
-    type: "movie" | "tv",
+    type: "movie" | "tv" | "all" = "all",
     page: number = 1,
     options: {
       genreId?: number;
@@ -1058,74 +1089,217 @@ export const MediaDataService = {
     totalPages: number;
     totalResults: number;
   }> {
-    const isTV = type === "tv";
-    const endpointByCategory: Record<string, string> = {
-      trending: `/trending/${type}/week`,
-      popular_movies: "/movie/popular",
-      popular_tv: "/tv/popular",
-      upcoming: "/movie/upcoming",
-      top_rated: `/${type}/top_rated`,
-      hidden_gems: isTV ? "/discover/tv" : "/discover/movie",
-      all: isTV ? "/discover/tv" : "/discover/movie",
+    // Determine strict media type for dedicated presets
+    let effectiveType: "movie" | "tv" | "all" = type;
+    if (category === "popular_movies") effectiveType = "movie";
+    if (category === "popular_tv") effectiveType = "tv";
+
+    const hasCustomFilters = Boolean(
+      options.genreId ||
+      (options.language && options.language !== "All Languages") ||
+      (options.originCountry && options.originCountry !== "All Countries") ||
+      (options.minRating && options.minRating > 0) ||
+      (options.maxRuntime && options.maxRuntime < 360) ||
+      (options.sortBy && options.sortBy !== "popularity.desc")
+    );
+
+    const today = new Date().toISOString().split("T")[0];
+
+    // Helper to build discovery parameters for /discover/movie or /discover/tv
+    const buildDiscoverParams = (targetType: "movie" | "tv") => {
+      const isTV = targetType === "tv";
+      const params: Record<string, string | number | boolean> = { page };
+
+      // Set base sorting based on category or options
+      if (category === "hidden_gems") {
+        params.sort_by = "vote_average.desc";
+        params["vote_count.gte"] = isTV ? 50 : 80;
+        params["vote_count.lte"] = isTV ? 1500 : 2500;
+        params["vote_average.gte"] = 7.0;
+      } else if (category === "top_rated") {
+        params.sort_by = options.sortBy || "vote_average.desc";
+        params["vote_count.gte"] = isTV ? 100 : 250;
+      } else if (category === "upcoming") {
+        if (isTV) {
+          params.sort_by = options.sortBy || "first_air_date.desc";
+        } else {
+          params.sort_by = options.sortBy || "primary_release_date.asc";
+          params["primary_release_date.gte"] = today;
+        }
+      } else {
+        params.sort_by = options.sortBy || "popularity.desc";
+      }
+
+      if (options.genreId) params.with_genres = options.genreId;
+
+      if (options.language && options.language !== "All Languages") {
+        const languageCodes: Record<string, string> = {
+          English: "en",
+          Hindi: "hi",
+          Korean: "ko",
+          German: "de",
+          French: "fr",
+          Japanese: "ja",
+          Spanish: "es",
+        };
+        if (languageCodes[options.language]) {
+          params.with_original_language = languageCodes[options.language];
+        }
+      }
+
+      if (options.originCountry && options.originCountry !== "All Countries") {
+        const countryCodes: Record<string, string> = {
+          "United States": "US",
+          India: "IN",
+          "South Korea": "KR",
+          Germany: "DE",
+          France: "FR",
+          Japan: "JP",
+          "United Kingdom": "GB",
+        };
+        if (countryCodes[options.originCountry]) {
+          params.with_origin_country = countryCodes[options.originCountry];
+        }
+      }
+
+      if (options.minRating && options.minRating > 0) {
+        params["vote_average.gte"] = options.minRating * 2;
+      }
+
+      if (!isTV && options.maxRuntime && options.maxRuntime < 360) {
+        params["with_runtime.lte"] = options.maxRuntime;
+      }
+
+      return params;
     };
-    const endpoint = endpointByCategory[category] || endpointByCategory.all;
-    const params: Record<string, string | number | boolean> = { page };
 
-    if (category === "hidden_gems") {
-      params.sort_by = "vote_average.desc";
-      params["vote_count.gte"] = 100;
-      params["vote_average.gte"] = 6.5;
-      params["vote_average.lte"] = 8.8;
-    } else if (category === "all") {
-      params.sort_by = options.sortBy || "popularity.desc";
-    }
-    if (category !== "hidden_gems" && category !== "all" && options.sortBy) {
-      params.sort_by = options.sortBy;
-    }
-    if (options.genreId) params.with_genres = options.genreId;
-    if (options.language && options.language !== "All Languages") {
-      const languageCodes: Record<string, string> = {
-        English: "en", Hindi: "hi", Korean: "ko", German: "de",
-        French: "fr", Japanese: "ja", Spanish: "es",
-      };
-      if (languageCodes[options.language]) params.with_original_language = languageCodes[options.language];
-    }
-    if (options.originCountry && options.originCountry !== "All Countries") {
-      const countryCodes: Record<string, string> = {
-        "United States": "US", India: "IN", "South Korea": "KR",
-        Germany: "DE", France: "FR", Japan: "JP", "United Kingdom": "GB",
-      };
-      if (countryCodes[options.originCountry]) params.with_origin_country = countryCodes[options.originCountry];
-    }
-    if (options.minRating && options.minRating > 0) params["vote_average.gte"] = options.minRating * 2;
-    if (!isTV && options.maxRuntime && options.maxRuntime < 360) params["with_runtime.lte"] = options.maxRuntime;
+    // 1. Fetching single type: "movie"
+    if (effectiveType === "movie") {
+      let endpoint = "/discover/movie";
+      let params = buildDiscoverParams("movie");
 
-    if (isTV) {
+      if (!hasCustomFilters) {
+        if (category === "trending") endpoint = "/trending/movie/week";
+        else if (category === "popular_movies") endpoint = "/movie/popular";
+        else if (category === "upcoming") endpoint = "/movie/upcoming";
+        else if (category === "top_rated") endpoint = "/movie/top_rated";
+        else if (category === "hidden_gems") {
+          endpoint = "/discover/movie";
+          params = buildDiscoverParams("movie");
+        } else {
+          endpoint = "/discover/movie";
+          params = { page, sort_by: "popularity.desc" };
+        }
+      }
+
+      const data = await fetchFromTMDB<{
+        page?: number;
+        total_pages?: number;
+        total_results?: number;
+        results: TMDBMovieDTO[];
+      }>(endpoint, params);
+
+      return {
+        results: (data?.results || []).map((item) => normalizeTMDBMovie(item)),
+        page: data?.page || page,
+        totalPages: Math.min(data?.total_pages || 1, 500),
+        totalResults: data?.total_results || 0,
+      };
+    }
+
+    // 2. Fetching single type: "tv"
+    if (effectiveType === "tv") {
+      let endpoint = "/discover/tv";
+      let params = buildDiscoverParams("tv");
+
+      if (!hasCustomFilters) {
+        if (category === "trending") endpoint = "/trending/tv/week";
+        else if (category === "popular_tv") endpoint = "/tv/popular";
+        else if (category === "upcoming") endpoint = "/tv/on_the_air";
+        else if (category === "top_rated") endpoint = "/tv/top_rated";
+        else if (category === "hidden_gems") {
+          endpoint = "/discover/tv";
+          params = buildDiscoverParams("tv");
+        } else {
+          endpoint = "/discover/tv";
+          params = { page, sort_by: "popularity.desc" };
+        }
+      }
+
       const data = await fetchFromTMDB<{
         page?: number;
         total_pages?: number;
         total_results?: number;
         results: TMDBTVShowDTO[];
       }>(endpoint, params);
+
       return {
         results: (data?.results || []).map((item) => normalizeTMDBTV(item)),
         page: data?.page || page,
-        totalPages: data?.total_pages || 0,
+        totalPages: Math.min(data?.total_pages || 1, 500),
         totalResults: data?.total_results || 0,
       };
     }
 
-    const data = await fetchFromTMDB<{
-      page?: number;
-      total_pages?: number;
-      total_results?: number;
-      results: TMDBMovieDTO[];
-    }>(endpoint, params);
+    // 3. Dual format ("all"): Concurrently query both movies & TV, then interleave
+    let movieEndpoint = "/discover/movie";
+    let tvEndpoint = "/discover/tv";
+    let movieParams = buildDiscoverParams("movie");
+    let tvParams = buildDiscoverParams("tv");
+
+    if (!hasCustomFilters) {
+      if (category === "trending") {
+        movieEndpoint = "/trending/movie/week";
+        tvEndpoint = "/trending/tv/week";
+        movieParams = { page };
+        tvParams = { page };
+      } else if (category === "upcoming") {
+        movieEndpoint = "/movie/upcoming";
+        tvEndpoint = "/tv/on_the_air";
+        movieParams = { page };
+        tvParams = { page };
+      } else if (category === "top_rated") {
+        movieEndpoint = "/movie/top_rated";
+        tvEndpoint = "/tv/top_rated";
+        movieParams = { page };
+        tvParams = { page };
+      }
+    }
+
+    const [movieData, tvData] = await Promise.all([
+      fetchFromTMDB<{
+        page?: number;
+        total_pages?: number;
+        total_results?: number;
+        results: TMDBMovieDTO[];
+      }>(movieEndpoint, movieParams),
+      fetchFromTMDB<{
+        page?: number;
+        total_pages?: number;
+        total_results?: number;
+        results: TMDBTVShowDTO[];
+      }>(tvEndpoint, tvParams),
+    ]);
+
+    const movies = (movieData?.results || []).map((item) => normalizeTMDBMovie(item));
+    const tvs = (tvData?.results || []).map((item) => normalizeTMDBTV(item));
+
+    // Interleave movie and TV results 1-to-1
+    const interleaved: MediaItem[] = [];
+    const maxLen = Math.max(movies.length, tvs.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < movies.length) interleaved.push(movies[i]);
+      if (i < tvs.length) interleaved.push(tvs[i]);
+    }
+
+    const totalPages = Math.min(Math.max(movieData?.total_pages || 0, tvData?.total_pages || 0, 1), 500);
+    const totalResults = (movieData?.total_results || 0) + (tvData?.total_results || 0);
+
     return {
-      results: (data?.results || []).map((item) => normalizeTMDBMovie(item)),
-      page: data?.page || page,
-      totalPages: data?.total_pages || 0,
-      totalResults: data?.total_results || 0,
+      results: interleaved,
+      page,
+      totalPages,
+      totalResults,
     };
   },
 };

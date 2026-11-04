@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import MediaImage from "@/components/media/MediaImage";
 import {
   Search,
   X,
@@ -18,7 +19,7 @@ import { MediaItem } from "@/types";
 
 export default function SearchCommandPalette() {
   const router = useRouter();
-  const { isSearchOpen, closeSearch } = useCinnoirStore();
+  const { isSearchOpen, closeSearch, cacheMedia } = useCinnoirStore();
   const [query, setQuery] = useState("");
   const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
   const [liveResults, setLiveResults] = useState<MediaItem[]>([]);
@@ -112,6 +113,7 @@ export default function SearchCommandPalette() {
   );
 
   const handleSelectItem = (item: MediaItem) => {
+    cacheMedia(item);
     if (!recentSearches.includes(item.title)) {
       setRecentSearches((prev) => [item.title, ...prev.slice(0, 4)]);
     }
@@ -233,9 +235,11 @@ export default function SearchCommandPalette() {
                   >
                     <div className="flex items-center gap-3">
                       <div className="relative w-10 h-14 rounded overflow-hidden bg-[#09090B] shrink-0 border border-white/5">
-                        <Image
+                        <MediaImage
                           src={item.posterUrl}
                           alt={item.title}
+                          title={item.title}
+                          type={item.type}
                           fill
                           className="object-cover group-hover:scale-105 transition-transform"
                         />

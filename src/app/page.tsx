@@ -16,21 +16,27 @@ import { MediaDataService } from "@/services/tmdb";
 import { MOCK_MEDIA } from "@/data/mockData";
 
 export default async function HomePage() {
-  // Fetch real dynamic TMDB entertainment datasets concurrently
+  // Fetch distinct dynamic TMDB entertainment datasets concurrently
   const [
     trendingMovies,
     trendingTV,
     upcomingMovies,
     upcomingEpisodes,
     popularMovies,
+    popularTV,
     topRatedMovies,
+    hiddenGemsResult,
+    internationalResult,
   ] = await Promise.all([
     MediaDataService.getTrendingMovies(12),
     MediaDataService.getTrendingTV(12),
     MediaDataService.getUpcomingTheatrical(6),
     MediaDataService.getUpcomingTVEpisodes(),
     MediaDataService.getPopularMovies(12),
+    MediaDataService.getPopularTV(12),
     MediaDataService.getTopRatedMovies(12),
+    MediaDataService.getDiscoverCategory("hidden_gems", "all", 1),
+    MediaDataService.getDiscoverCategory("all", "movie", 1, { originCountry: "India" }),
   ]);
 
   // Curator spotlight combining trending films & prestigious TV
@@ -39,11 +45,12 @@ export default async function HomePage() {
     ...trendingTV.filter((t) => !!t.backdropUrl).slice(0, 2),
   ];
 
-  // Hidden gems from high-rated titles
-  const hiddenGems = MOCK_MEDIA.filter((m) => m.isHiddenGem);
+  // Hidden gems from genuine TMDB discovery query
+  const hiddenGems = hiddenGemsResult?.results?.slice(0, 12) || MOCK_MEDIA.filter((m) => m.isHiddenGem);
+  const internationalCinema = internationalResult?.results?.slice(0, 12) || [];
 
   return (
-    <div className="flex flex-col w-full pb-20 space-y-4">
+    <div className="flex flex-col w-full pb-20 space-y-4 relative z-1">
       {/* 1. Cinematic Living 3D Hero */}
       <Cinematic3DHero />
 
@@ -74,15 +81,24 @@ export default async function HomePage() {
       {/* 6. Upcoming TV Episodes Broadcast Lineup */}
       <HomeUpcomingTVEpisodes items={upcomingEpisodes} />
 
-      {/* 7. Popular This Week */}
+      {/* 7. Popular Movies */}
       <MediaHorizontalRow
-        title="Popular This Week Across The Network"
+        title="Popular Movies Across The Network"
         subtitle="Titles experiencing high community velocity, ratings, and active discussions"
         items={popularMovies}
-        viewAllLink="/discover?filter=popular_movies"
+        viewAllLink="/discover?type=movie&filter=popular_movies"
       />
 
-      {/* 8. Top-Rated Entertainment */}
+      {/* 8. Popular Television Series */}
+      <MediaHorizontalRow
+        title="Popular Television Series"
+        subtitle="Binge-worthy shows dominating community conversations worldwide"
+        items={popularTV}
+        badge="Must Watch"
+        viewAllLink="/discover?type=tv&filter=popular_tv"
+      />
+
+      {/* 9. Top-Rated Masterworks */}
       <MediaHorizontalRow
         title="Pantheon of Masterworks (4.8+)"
         subtitle="The highest tier of cinematic acclaim rated by our global community"
@@ -91,16 +107,27 @@ export default async function HomePage() {
         viewAllLink="/discover?filter=top_rated"
       />
 
-      {/* 9. Hidden Gems & Cult Curations */}
+      {/* 10. Hidden Gems & Cult Curations */}
       <MediaHorizontalRow
         title="Hidden Gems & Cult Curations"
         subtitle="Sublime cinematic achievements dwelling just beyond the mainstream radar"
-        items={hiddenGems.length > 0 ? hiddenGems : topRatedMovies.slice(4, 10)}
+        items={hiddenGems}
         badge="Curator Choice"
         viewAllLink="/discover?filter=hidden_gems"
       />
 
-      {/* 10. Explore Genres */}
+      {/* 11. International Cinema Showcase */}
+      {internationalCinema.length > 0 && (
+        <MediaHorizontalRow
+          title="Spotlight: Indian & World Cinema"
+          subtitle="Celebrated regional cinema, rich indie storytelling, and international auteur visions"
+          items={internationalCinema}
+          badge="World Cinema"
+          viewAllLink="/discover?originCountry=India"
+        />
+      )}
+
+      {/* 12. Explore Genres */}
       <GenreGridSection />
 
       {/* 11. Community Reviews */}

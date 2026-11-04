@@ -8,11 +8,10 @@ export default function CinematicLivingBackground() {
   const mountRef = useRef<HTMLDivElement>(null);
   const { userSettings } = useCinnoirStore();
 
-  const reduceMotion = userSettings.accessibility.reduceMotion;
-  const animIntensity = userSettings.appearance.animationIntensity;
+  const reduceMotion = userSettings?.accessibility?.reduceMotion;
+  const animIntensity = userSettings?.appearance?.animationIntensity || "cinematic";
 
   useEffect(() => {
-    // Check user preference or device support
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const motionDisabled = prefersReduced || reduceMotion || animIntensity === "off";
 
@@ -22,8 +21,10 @@ export default function CinematicLivingBackground() {
     let scene: THREE.Scene;
     let camera: THREE.PerspectiveCamera;
     let renderer: THREE.WebGLRenderer;
-    let particlesMesh: THREE.Points;
-    let lightSweep: THREE.Mesh;
+    let mainParticles: THREE.Points;
+    let foreDustMotes: THREE.Points;
+    let projectorCone: THREE.Mesh;
+    let projectorCone2: THREE.Mesh;
     let animationFrameId: number;
     let mouseX = 0;
     let mouseY = 0;
@@ -39,43 +40,66 @@ export default function CinematicLivingBackground() {
         0.1,
         1000
       );
-      camera.position.z = 8;
+      camera.position.z = 10;
 
       renderer = new THREE.WebGLRenderer({
         alpha: true,
-        antialias: false, // Performance optimization
+        antialias: false,
         powerPreference: "high-performance",
       });
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       currentMount.appendChild(renderer.domElement);
 
-      // Multi-depth cinematic celluloid dust particles
-      const particleCount = animIntensity === "subtle" ? 280 : 550;
-      const positions = new Float32Array(particleCount * 3);
-      const scales = new Float32Array(particleCount);
-      const colors = new Float32Array(particleCount * 3);
+      // Create glowing radial circular particle texture
+      const createParticleTexture = (size = 32) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          const center = size / 2;
+          const gradient = ctx.createRadialGradient(center, center, 0, center, center, center);
+          gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
+          gradient.addColorStop(0.2, "rgba(237, 234, 227, 0.85)");
+          gradient.addColorStop(0.5, "rgba(197, 164, 109, 0.4)");
+          gradient.addColorStop(0.8, "rgba(114, 45, 53, 0.1)");
+          gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = gradient;
+          ctx.beginPath();
+          ctx.arc(center, center, center, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        return new THREE.CanvasTexture(canvas);
+      };
+
+      const particleTexture = createParticleTexture(32);
+
+      // 1. MIDGROUND CELLULOID PARTICLES
+      const count = animIntensity === "subtle" ? 350 : 750;
+      const positions = new Float32Array(count * 3);
+      const scales = new Float32Array(count);
+      const colors = new Float32Array(count * 3);
 
       const ivoryColor = new THREE.Color("#EDEAE3");
-      const silverColor = new THREE.Color("#77777F");
+      const silverColor = new THREE.Color("#888892");
       const champagneGold = new THREE.Color("#C5A46D");
-      const burgundyAccent = new THREE.Color("#722D35");
+      const burgundyAccent = new THREE.Color("#8B323D");
 
-      for (let i = 0; i < particleCount; i++) {
-        positions[i * 3] = (Math.random() - 0.5) * 32;
-        positions[i * 3 + 1] = (Math.random() - 0.5) * 22;
-        positions[i * 3 + 2] = (Math.random() - 0.5) * 18;
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 36;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 26;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 22;
 
-        scales[i] = Math.random() * 2.0 + 0.3;
+        scales[i] = Math.random() * 0.4 + 0.35;
 
-        // Controlled cinematic balance: mostly ivory/silver with subtle gold & burgundy
         const mix = Math.random();
         const pColor =
-          mix > 0.7
+          mix > 0.65
             ? silverColor
-            : mix > 0.35
+            : mix > 0.3
             ? ivoryColor
-            : mix > 0.12
+            : mix > 0.1
             ? champagneGold
             : burgundyAccent;
 
@@ -84,64 +108,89 @@ export default function CinematicLivingBackground() {
         colors[i * 3 + 2] = pColor.b;
       }
 
-      const particleGeom = new THREE.BufferGeometry();
-      particleGeom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      particleGeom.setAttribute("scale", new THREE.BufferAttribute(scales, 1));
-      particleGeom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geom.setAttribute("scale", new THREE.BufferAttribute(scales, 1));
+      geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
 
-      // Circular particle texture
-      const canvas = document.createElement("canvas");
-      canvas.width = 16;
-      canvas.height = 16;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        const gradient = ctx.createRadialGradient(8, 8, 0, 8, 8, 8);
-        gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
-        gradient.addColorStop(0.3, "rgba(255, 255, 255, 0.7)");
-        gradient.addColorStop(1, "rgba(255, 255, 255, 0)");
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(8, 8, 8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      const particleTexture = new THREE.CanvasTexture(canvas);
-
-      const particleMat = new THREE.PointsMaterial({
-        size: 0.12,
+      const mat = new THREE.PointsMaterial({
+        size: 0.55,
         map: particleTexture,
         transparent: true,
         vertexColors: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        opacity: 0.7,
+        opacity: 0.85,
       });
 
-      particlesMesh = new THREE.Points(particleGeom, particleMat);
-      scene.add(particlesMesh);
+      mainParticles = new THREE.Points(geom, mat);
+      scene.add(mainParticles);
 
-      const distantParticles = particlesMesh.clone();
-      distantParticles.scale.setScalar(1.8);
-      distantParticles.position.z = -4;
-      (distantParticles.material as THREE.PointsMaterial).opacity = 0.3;
-      scene.add(distantParticles);
+      // 2. FOREGROUND FLOATING LUMINOUS DUST MOTES
+      const foreCount = 60;
+      const forePos = new Float32Array(foreCount * 3);
+      const foreColors = new Float32Array(foreCount * 3);
 
-      // Subtle atmospheric volumetric light sweep in the backdrop
-      const lightGeom = new THREE.PlaneGeometry(16, 16);
-      const lightMat = new THREE.MeshBasicMaterial({
+      for (let i = 0; i < foreCount; i++) {
+        forePos[i * 3] = (Math.random() - 0.5) * 24;
+        forePos[i * 3 + 1] = (Math.random() - 0.5) * 16;
+        forePos[i * 3 + 2] = (Math.random() - 0.5) * 8 + 2;
+
+        const pColor = Math.random() > 0.4 ? champagneGold : ivoryColor;
+        foreColors[i * 3] = pColor.r;
+        foreColors[i * 3 + 1] = pColor.g;
+        foreColors[i * 3 + 2] = pColor.b;
+      }
+
+      const foreGeom = new THREE.BufferGeometry();
+      foreGeom.setAttribute("position", new THREE.BufferAttribute(forePos, 3));
+      foreGeom.setAttribute("color", new THREE.BufferAttribute(foreColors, 3));
+
+      const foreMat = new THREE.PointsMaterial({
+        size: 0.85,
+        map: particleTexture,
+        transparent: true,
+        vertexColors: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.9,
+      });
+
+      foreDustMotes = new THREE.Points(foreGeom, foreMat);
+      scene.add(foreDustMotes);
+
+      // 3. VOLUMETRIC 35MM PROJECTOR LIGHT BEAM CONES
+      const coneGeom = new THREE.ConeGeometry(8, 22, 32, 1, true);
+      const coneMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color("#C5A46D"),
         transparent: true,
-        opacity: 0.025,
+        opacity: 0.055,
+        side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      lightSweep = new THREE.Mesh(lightGeom, lightMat);
-      lightSweep.position.set(-2, 3, -5);
-      scene.add(lightSweep);
+      projectorCone = new THREE.Mesh(coneGeom, coneMat);
+      projectorCone.rotation.x = Math.PI / 2 + 0.25;
+      projectorCone.position.set(-6, 8, -8);
+      scene.add(projectorCone);
+
+      const coneMat2 = new THREE.MeshBasicMaterial({
+        color: new THREE.Color("#722D35"),
+        transparent: true,
+        opacity: 0.035,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      projectorCone2 = new THREE.Mesh(coneGeom, coneMat2);
+      projectorCone2.rotation.x = Math.PI / 2 - 0.2;
+      projectorCone2.position.set(6, -6, -10);
+      scene.add(projectorCone2);
 
       // Mouse Parallax listener
       const handleMouseMove = (e: MouseEvent) => {
-        targetMouseX = (e.clientX / window.innerWidth - 0.5) * 1.5;
-        targetMouseY = (e.clientY / window.innerHeight - 0.5) * 1.5;
+        targetMouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+        targetMouseY = (e.clientY / window.innerHeight - 0.5) * 2;
       };
 
       // Resize listener
@@ -161,28 +210,37 @@ export default function CinematicLivingBackground() {
       document.addEventListener("visibilitychange", handleVisibilityChange);
 
       // Animation loop
-      const timer = new THREE.Timer();
-      timer.connect(document);
+      let clock = new THREE.Clock();
 
       const renderFrame = () => {
-        if (!motionDisabled) animationFrameId = requestAnimationFrame(renderFrame);
+        if (!motionDisabled) {
+          animationFrameId = requestAnimationFrame(renderFrame);
+        }
 
         if (!isVisible) return;
 
-        timer.update();
-        const elapsedTime = timer.getElapsed();
+        const elapsedTime = clock.getElapsedTime();
 
         // Smooth mouse lerping
         mouseX += (targetMouseX - mouseX) * 0.04;
         mouseY += (targetMouseY - mouseY) * 0.04;
 
-        // Subtle drifting rotation
-        particlesMesh.rotation.y = elapsedTime * 0.015 + mouseX * 0.2;
-        particlesMesh.rotation.x = elapsedTime * 0.008 + mouseY * 0.2;
+        // Subtle drifting rotation and mouse parallax
+        mainParticles.rotation.y = elapsedTime * 0.015 + mouseX * 0.15;
+        mainParticles.rotation.x = elapsedTime * 0.008 + mouseY * 0.12;
 
-        // Light sweep breathing pulsation
-        lightSweep.rotation.z = Math.sin(elapsedTime * 0.15) * 0.1;
-        lightSweep.position.x = -2 + Math.sin(elapsedTime * 0.2) * 1.5;
+        foreDustMotes.rotation.y = -elapsedTime * 0.025 + mouseX * 0.25;
+        foreDustMotes.rotation.x = elapsedTime * 0.015 + mouseY * 0.2;
+
+        // Projector light beam sweep
+        projectorCone.rotation.z = Math.sin(elapsedTime * 0.2) * 0.1 + mouseX * 0.08;
+        projectorCone.position.x = -6 + Math.sin(elapsedTime * 0.15) * 1.5;
+
+        projectorCone2.rotation.z = -Math.cos(elapsedTime * 0.18) * 0.08 - mouseX * 0.06;
+
+        camera.position.x += (mouseX * 0.3 - camera.position.x) * 0.02;
+        camera.position.y += (-mouseY * 0.3 - camera.position.y) * 0.02;
+        camera.lookAt(0, 0, 0);
 
         renderer.render(scene, camera);
       };
@@ -193,16 +251,19 @@ export default function CinematicLivingBackground() {
         window.removeEventListener("mousemove", handleMouseMove);
         window.removeEventListener("resize", handleResize);
         document.removeEventListener("visibilitychange", handleVisibilityChange);
-        timer.disconnect();
         cancelAnimationFrame(animationFrameId);
 
         if (currentMount && renderer.domElement) {
           currentMount.removeChild(renderer.domElement);
         }
-        particleGeom.dispose();
-        particleMat.dispose();
+        geom.dispose();
+        mat.dispose();
+        foreGeom.dispose();
+        foreMat.dispose();
+        coneGeom.dispose();
+        coneMat.dispose();
+        coneMat2.dispose();
         particleTexture.dispose();
-        (distantParticles.material as THREE.PointsMaterial).dispose();
         renderer.dispose();
       };
     } catch (error) {
@@ -218,13 +279,13 @@ export default function CinematicLivingBackground() {
       {/* Three.js Living Canvas Container */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Deep Multi-Depth Vignette and Atmospheric Scrims */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#09090B]/30 via-transparent to-[#09090B]/90" />
-      <div className="absolute top-0 right-1/4 w-[600px] h-[600px] bg-[#C5A46D]/[0.025] rounded-full blur-[140px]" />
-      <div className="absolute bottom-1/4 left-10 w-[500px] h-[500px] bg-[#722D35]/[0.02] rounded-full blur-[120px]" />
+      {/* Atmospheric Volumetric Scrims */}
+      <div className="absolute inset-0 bg-gradient-to-b from-[#09090B]/40 via-transparent to-[#09090B]/80 pointer-events-none" />
+      <div className="absolute top-0 right-1/4 w-[500px] h-[500px] bg-[#C5A46D]/[0.03] rounded-full blur-[140px] pointer-events-none" />
+      <div className="absolute bottom-1/4 left-10 w-[450px] h-[450px] bg-[#722D35]/[0.025] rounded-full blur-[120px] pointer-events-none" />
 
       {/* Celluloid Film Grain Texture */}
-      <div className="film-grain opacity-40" />
+      <div className="film-grain opacity-30 pointer-events-none" />
     </div>
   );
 }

@@ -71,6 +71,96 @@ export default function NoirTrackerPage() {
   const [modalQuery, setModalQuery] = useState("");
   const [modalResults, setModalResults] = useState<MediaItem[]>([]);
   const [isSearchingModal, setIsSearchingModal] = useState(false);
+  const [trackingId, setTrackingId] = useState<string | null>(null);
+
+  // Automatically hydrate full details for tracked shows and movies on page load
+  useEffect(() => {
+    Object.keys(trackedShows).forEach(async (id) => {
+      const existing = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+      if (!existing || !existing.seasons || existing.seasons.length === 0) {
+        try {
+          const rawId = existing?.tmdbId || id.replace("tmdb-tv-", "").replace("tv-", "");
+          const res = await fetch(`/api/media/tv-details/${rawId}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.show) {
+              cacheMedia(data.show);
+            }
+          }
+        } catch (err) {
+          console.warn("Failed hydrating tracked show:", id, err);
+        }
+      }
+    });
+
+    Object.keys(trackedMovies).forEach(async (id) => {
+      const existing = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+      if (!existing || !existing.releaseDate) {
+        try {
+          const rawId = existing?.tmdbId || id.replace("tmdb-movie-", "").replace("m-", "");
+          const res = await fetch(`/api/media/movie-details/${rawId}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.movie) {
+              cacheMedia(data.movie);
+            }
+          }
+        } catch (err) {
+          console.warn("Failed hydrating tracked movie:", id, err);
+        }
+      }
+    });
+  }, [trackedShows, trackedMovies, mediaCatalog, cacheMedia]);
+
+  const handleTrackItem = async (item: MediaItem) => {
+    setTrackingId(item.id);
+    try {
+      if (item.type === "tv") {
+        const rawId = item.tmdbId || item.id.replace("tmdb-tv-", "").replace("tv-", "");
+        const res = await fetch(`/api/media/tv-details/${rawId}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.show) {
+            cacheMedia(data.show);
+            trackShow(data.show.id);
+          } else {
+            cacheMedia(item);
+            trackShow(item.id);
+          }
+        } else {
+          cacheMedia(item);
+          trackShow(item.id);
+        }
+      } else {
+        const rawId = item.tmdbId || item.id.replace("tmdb-movie-", "").replace("m-", "");
+        const res = await fetch(`/api/media/movie-details/${rawId}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.movie) {
+            cacheMedia(data.movie);
+            trackMovie(data.movie.id, data.movie.releaseDate, data.movie.releaseType, data.movie.country);
+          } else {
+            cacheMedia(item);
+            trackMovie(item.id, item.releaseDate, item.releaseType, item.country);
+          }
+        } else {
+          cacheMedia(item);
+          trackMovie(item.id, item.releaseDate, item.releaseType, item.country);
+        }
+      }
+    } catch {
+      cacheMedia(item);
+      if (item.type === "movie") {
+        trackMovie(item.id, item.releaseDate, item.releaseType, item.country);
+      } else {
+        trackShow(item.id);
+      }
+    } finally {
+      setTrackingId(null);
+      setAddTrackerModalOpen(false);
+      setModalQuery("");
+    }
+  };
 
   // Fetch real broadcast episodes schedule from TMDB via homepage data or proxy
   useEffect(() => {
@@ -169,7 +259,7 @@ export default function NoirTrackerPage() {
   }, [trackedShows]);
 
   return (
-    <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
+    <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10 relative z-1">
       {/* 1. TOP HERO HEADER */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-white/8">
         <div>
@@ -827,24 +917,21 @@ export default function NoirTrackerPage() {
                     </div>
 
                     {isTracked ? (
-                      <span className="text-[11px] font-mono text-[#C5A46D] px-2.5 py-1 rounded bg-[#C5A46D]/15">
-                        Tracked
+                      <span className="text-[11px] font-mono text-[#C5A46D] px-2.5 py-1 rounded bg-[#C5A46D]/15 flex items-center gap-1">
+                        <Check className="w-3 h-3 text-[#C5A46D]" />
+                        <span>Tracked</span>
                       </span>
                     ) : (
                       <button
-                        onClick={() => {
-                          cacheMedia(item);
-                          if (item.type === "movie") {
-                            trackMovie(item.id, item.releaseDate, item.releaseType, item.country);
-                          } else {
-                            trackShow(item.id);
-                          }
-                          setAddTrackerModalOpen(false);
-                          setModalQuery("");
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] font-semibold text-xs transition-colors cursor-pointer"
+                        onClick={() => handleTrackItem(item)}
+                        disabled={trackingId === item.id}
+                        className="px-3 py-1.5 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                       >
-                        + Track
+                        {trackingId === item.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <span>+ Track</span>
+                        )}
                       </button>
                     )}
                   </div>

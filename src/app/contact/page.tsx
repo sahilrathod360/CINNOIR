@@ -20,7 +20,7 @@ export default function ContactPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#EDEAE3] pt-28 pb-20 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-transparent text-[#EDEAE3] pt-28 pb-20 px-4 sm:px-6 lg:px-8 relative z-1">
       <div className="max-w-4xl mx-auto space-y-12">
         {/* Back Link */}
         <Link

@@ -86,7 +86,7 @@ export default function MovieDetailClient({
   };
 
   return (
-    <div className="w-full min-h-screen bg-[#09090B] pb-24 text-[#EDEAE3]">
+    <div className="w-full min-h-screen bg-transparent pb-24 text-[#EDEAE3] relative z-1">
       {/* 1. CINEMATIC FULL-WIDTH HERO BACKDROP */}
       <div className="relative w-full h-[65vh] sm:h-[75vh] overflow-hidden bg-[#09090B]">
         <Image

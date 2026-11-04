@@ -71,7 +71,7 @@ export async function GET(
 
   if (endpoint === "category") {
     const category = searchParams.get("category") || "all";
-    const type = (searchParams.get("type") as "movie" | "tv") || "movie";
+    const type = (searchParams.get("type") as "movie" | "tv" | "all") || "all";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const results = await MediaDataService.getDiscoverCategory(category, type, page, {
       genreId: searchParams.get("genreId") ? parseInt(searchParams.get("genreId")!, 10) : undefined,
@@ -90,6 +90,24 @@ export async function GET(
       source: "tmdb_live",
       results,
     });
+  }
+
+  if (endpoint.startsWith("tv-details/")) {
+    const id = endpoint.replace("tv-details/", "");
+    const details = await MediaDataService.getTVDetails(id);
+    if (details?.show) {
+      return NextResponse.json({ source: "tmdb_live", show: details.show, related: details.related });
+    }
+    return NextResponse.json({ source: "error", message: "TV show not found" }, { status: 404 });
+  }
+
+  if (endpoint.startsWith("movie-details/")) {
+    const id = endpoint.replace("movie-details/", "");
+    const details = await MediaDataService.getMovieDetails(id);
+    if (details?.movie) {
+      return NextResponse.json({ source: "tmdb_live", movie: details.movie, related: details.related });
+    }
+    return NextResponse.json({ source: "error", message: "Movie not found" }, { status: 404 });
   }
 
   // Generic TMDB proxy fallback
