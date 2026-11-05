@@ -112,9 +112,6 @@ export default function MovieDetailClient({
           </button>
         )}
       </div>
-      <div className="mx-auto mt-8 max-w-7xl px-4 sm:px-6 lg:px-8">
-        <WatchProviderPanel mediaId={movie.tmdbId} type="movie" imdbId={movie.imdbId} title={movie.title} />
-      </div>
 
       {/* 2. LAYERED MOVIE HEADER & DETAILS */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-44 sm:-mt-56 relative z-30">
@@ -399,9 +396,14 @@ export default function MovieDetailClient({
             </div>
           </div>
         </div>
+
+        {/* 3. WHERE TO WATCH / STREAMING AVAILABILITY */}
+        <div className="mt-12 pt-8 border-t border-white/8">
+          <WatchProviderPanel mediaId={movie.tmdbId} type="movie" imdbId={movie.imdbId} title={movie.title} />
+        </div>
       </div>
 
-      {/* 3. COMMUNITY REVIEWS SECTION */}
+      {/* 4. COMMUNITY REVIEWS SECTION */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-12 border-t border-white/8 space-y-6">
         <div className="flex items-center justify-between">
           <div>

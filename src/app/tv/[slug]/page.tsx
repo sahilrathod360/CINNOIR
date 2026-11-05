@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { MediaDataService } from "@/services/tmdb";
 import TVDetailClient from "./TVDetailClient";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export default async function TVDetailPage({
   params,

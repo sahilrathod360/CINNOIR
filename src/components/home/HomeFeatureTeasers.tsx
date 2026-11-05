@@ -13,12 +13,16 @@ import {
 } from "lucide-react";
 import { MOCK_THIS_OR_THAT_MATCHUPS } from "@/data/mockData";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 
 export default function HomeFeatureTeasers() {
+  const isHydrated = useHydrated();
   const { thisOrThatVotes, recordThisOrThatVote } = useCinnoirStore();
   const sampleMatch = MOCK_THIS_OR_THAT_MATCHUPS[0];
 
-  const currentVote = thisOrThatVotes.find((v) => v.matchupId === sampleMatch.id);
+  const currentVote = isHydrated
+    ? thisOrThatVotes.find((v) => v.matchupId === sampleMatch.id)
+    : undefined;
 
   return (
     <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-16">

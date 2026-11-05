@@ -20,6 +20,35 @@ const REGION_OPTIONS = [
   { code: "AU", label: "Australia" },
 ];
 
+// Client-side cache to eliminate duplicate network requests for the same media & country
+const clientWatchmodeCache = new Map<string, StreamingAvailability>();
+
+function ProviderLogo({ logoUrl, name }: { logoUrl?: string; name: string }) {
+  const [hasError, setHasError] = useState(false);
+
+  if (!logoUrl || hasError) {
+    return (
+      <div className="w-7 h-7 rounded-lg bg-[#222228] text-[#EDEAE3] flex items-center justify-center text-[10px] font-bold shrink-0">
+        {name.charAt(0)}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-7 h-7 rounded-lg overflow-hidden shrink-0 bg-[#17171B] border border-white/5">
+      <img
+        src={logoUrl}
+        alt={name}
+        width={28}
+        height={28}
+        loading="lazy"
+        className="w-full h-full object-cover"
+        onError={() => setHasError(true)}
+      />
+    </div>
+  );
+}
+
 export default function WatchProviderPanel({ mediaId, type, imdbId, title }: WatchProviderPanelProps) {
   const [country, setCountry] = useState("IN");
   const [availability, setAvailability] = useState<StreamingAvailability | null>(null);
@@ -27,7 +56,16 @@ export default function WatchProviderPanel({ mediaId, type, imdbId, title }: Wat
   const [error, setError] = useState("");
 
   useEffect(() => {
-    let cancelled = false;
+    const cacheKey = `${mediaId}-${type}-${country}`;
+    const cached = clientWatchmodeCache.get(cacheKey);
+    if (cached) {
+      setAvailability(cached);
+      setIsLoading(false);
+      setError("");
+      return;
+    }
+
+    const controller = new AbortController();
     setIsLoading(true);
     setError("");
 
@@ -39,20 +77,23 @@ export default function WatchProviderPanel({ mediaId, type, imdbId, title }: Wat
         });
         if (imdbId) queryParams.set("imdbId", imdbId);
 
-        const res = await fetch(`/api/media/watch-providers/${mediaId}?${queryParams.toString()}`);
+        const res = await fetch(`/api/media/watch-providers/${mediaId}?${queryParams.toString()}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) {
           throw new Error(`Failed to load streaming data (${res.status})`);
         }
         const data: StreamingAvailability = await res.json();
-        if (!cancelled) {
+        clientWatchmodeCache.set(cacheKey, data);
+        if (!controller.signal.aborted) {
           setAvailability(data);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setError(err instanceof Error ? err.message : "Provider data unavailable");
         }
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setIsLoading(false);
         }
       }
@@ -63,7 +104,7 @@ export default function WatchProviderPanel({ mediaId, type, imdbId, title }: Wat
     }
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [country, mediaId, type, imdbId]);
 
@@ -154,21 +195,7 @@ export default function WatchProviderPanel({ mediaId, type, imdbId, title }: Wat
                     const content = (
                       <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-white/8 bg-[#09090B]/80 hover:bg-[#09090B] hover:border-white/20 transition-all">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          {provider.logoUrl ? (
-                            <div className="relative w-7 h-7 rounded-lg overflow-hidden shrink-0 bg-[#17171B] border border-white/5">
-                              <Image
-                                src={provider.logoUrl}
-                                alt={provider.name}
-                                fill
-                                sizes="28px"
-                                className="object-cover"
-                              />
-                            </div>
-                          ) : (
-                            <div className="w-7 h-7 rounded-lg bg-[#222228] text-[#EDEAE3] flex items-center justify-center text-[10px] font-bold shrink-0">
-                              {provider.name.charAt(0)}
-                            </div>
-                          )}
+                          <ProviderLogo logoUrl={provider.logoUrl} name={provider.name} />
 
                           <div className="min-w-0">
                             <span className="text-xs font-semibold text-[#EDEAE3] block truncate">

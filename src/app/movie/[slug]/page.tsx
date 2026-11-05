@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { MediaDataService } from "@/services/tmdb";
 import MovieDetailClient from "./MovieDetailClient";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export default async function MovieDetailPage({
   params,

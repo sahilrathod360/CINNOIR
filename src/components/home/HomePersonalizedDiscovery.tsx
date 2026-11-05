@@ -1,21 +1,51 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
-import { Sparkles, Star, Compass, ArrowRight } from "lucide-react";
-import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { ArrowRight } from "lucide-react";
+import {
+  useCinnoirStore,
+  INITIAL_USER_PROFILE,
+  INITIAL_USER_RATINGS,
+  INITIAL_WATCHLIST,
+} from "@/store/useCinnoirStore";
 import { MOCK_MEDIA } from "@/data/mockData";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
+import { useHydrated } from "@/hooks/useHydrated";
 
 export default function HomePersonalizedDiscovery() {
-  const { calculateLiveTasteProfile } = useCinnoirStore();
-  const profile = calculateLiveTasteProfile();
+  const isHydrated = useHydrated();
+  const store = useCinnoirStore();
 
-  // Recommendations filtered by user's top genre or psychological thrillers
-  const topGenreName = profile?.topGenres[0]?.name || "Psychological Thriller";
-  const recommendedItems = MOCK_MEDIA.filter(
-    (m) => m.genres.includes(topGenreName) || m.genres.includes("Mystery")
-  ).slice(0, 4);
+  const userRatings = isHydrated ? store.userRatings : INITIAL_USER_RATINGS;
+  const watchlist = isHydrated ? store.watchlist : INITIAL_WATCHLIST;
+  const userProfile = isHydrated ? store.userProfile : INITIAL_USER_PROFILE;
+  const mediaCatalog = isHydrated
+    ? store.mediaCatalog
+    : Object.fromEntries(MOCK_MEDIA.map((m) => [m.id, m]));
+  const profile = store.calculateLiveTasteProfile();
+
+  const ratedIds = new Set(Object.keys(userRatings));
+  const watchlistIds = new Set(Object.keys(watchlist));
+  const preferredGenres = new Set([
+    ...userProfile.favoriteGenres,
+    ...(profile?.topGenres.slice(0, 3).map((genre) => genre.name) || []),
+  ]);
+  const recommendedItems = Object.values(mediaCatalog)
+    .filter((media) => !ratedIds.has(media.id) && !watchlistIds.has(media.id))
+    .map((media) => {
+      const genreMatches = media.genres.filter((genre) => preferredGenres.has(genre)).length;
+      const ratingScore = media.communityRating / 5;
+      return {
+        media,
+        score: genreMatches * 3 + ratingScore,
+        reason:
+          genreMatches > 0
+            ? `Matches ${media.genres.filter((genre) => preferredGenres.has(genre)).slice(0, 2).join(" and ")}`
+            : "A highly rated title from your available catalogue",
+      };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4);
 
   return (
     <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-6">
@@ -31,7 +61,9 @@ export default function HomePersonalizedDiscovery() {
             RECOMMENDED FOR YOUR ARCHETYPE
           </h2>
           <p className="text-xs text-[#77777F] mt-1">
-            Curated selections aligned with <strong className="text-[#C5A46D]">{profile?.archetype.title || "The Psychological Explorer"}</strong> narrative mechanics.
+            {profile
+              ? <>Curated from your actual ratings, favourites, and available catalogue.</>
+              : <>Rate or save titles to unlock recommendations based on your real activity.</>}
           </p>
         </div>
 
@@ -45,9 +77,19 @@ export default function HomePersonalizedDiscovery() {
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
-        {recommendedItems.map((item) => (
-          <MediaPosterCard key={item.id} media={item} />
+        {recommendedItems.map(({ media, reason }) => (
+          <div key={media.id} className="space-y-2">
+            <MediaPosterCard media={media} />
+            <p className="px-1 text-[10px] leading-relaxed text-[#77777F]">
+              <span className="text-[#C5A46D]">Why this matches:</span> {reason}
+            </p>
+          </div>
         ))}
+        {recommendedItems.length === 0 && (
+          <div className="col-span-full rounded-2xl border border-white/8 bg-[#17171B]/60 p-8 text-center text-xs text-[#77777F]">
+            No unreviewed recommendations are available yet. Explore a title, rate it, or add it to your watchlist to build your signal.
+          </div>
+        )}
       </div>
     </section>
   );

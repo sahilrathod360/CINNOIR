@@ -25,6 +25,7 @@ const DISCOVERY_PRESETS = [
 const LANGUAGES = ["All Languages", "English", "Hindi", "Korean", "German", "French", "Japanese", "Spanish"];
 const COUNTRIES = ["All Countries", "United States", "India", "South Korea", "Germany", "France", "Japan", "United Kingdom"];
 const SORT_OPTIONS = [
+  { id: "popularity_desc", label: "Most Popular" },
   { id: "rating_desc", label: "Highest Community Rating" },
   { id: "year_desc", label: "Release Year (Newest)" },
   { id: "year_asc", label: "Release Year (Oldest)" },
@@ -50,7 +51,7 @@ function DiscoverContent() {
   const [selectedCountry, setSelectedCountry] = useState<string>("All Countries");
   const [minRating, setMinRating] = useState<number>(0);
   const [maxRuntime, setMaxRuntime] = useState<number>(360);
-  const [sortBy, setSortBy] = useState<string>("rating_desc");
+  const [sortBy, setSortBy] = useState<string>("popularity_desc");
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   // Live TMDB state
@@ -110,6 +111,7 @@ function DiscoverContent() {
             Western: 37, "Psychological Thriller": 53, "Neo-Noir": 80,
           };
           const sortMap: Record<string, string> = {
+            popularity_desc: "popularity.desc",
             rating_desc: "vote_average.desc",
             year_desc: typeFilter === "tv" ? "first_air_date.desc" : "primary_release_date.desc",
             year_asc: typeFilter === "tv" ? "first_air_date.asc" : "primary_release_date.asc",
@@ -205,7 +207,7 @@ function DiscoverContent() {
     setSelectedCountry("All Countries");
     setMinRating(0);
     setMaxRuntime(360);
-    setSortBy("rating_desc");
+    setSortBy("popularity_desc");
     setPage(1);
     setTotalPages(0);
     setTotalResults(0);

@@ -11,7 +11,6 @@ import {
   TrackedShowRecord,
   TrackedShowStatus,
   NextUnwatchedEpisode,
-  TVEpisode,
   UserProfile,
   NotificationItem,
   UserSettings,
@@ -34,6 +33,10 @@ export interface StoredWatchlistItem {
   mediaId: string;
   status: WatchlistStatus;
   addedAt: string;
+  priority: 1 | 2 | 3;
+  note?: string;
+  category?: string;
+  mood?: string;
 }
 
 export interface ThisOrThatVoteRecord {
@@ -53,6 +56,7 @@ interface ToastMessage {
 interface CinnoirStoreState {
   mediaCatalog: Record<string, MediaItem>;
   cacheMedia: (media: MediaItem) => void;
+  cacheMultipleMedia: (mediaList: MediaItem[]) => void;
   // Ratings
   userRatings: Record<string, StoredRating>;
   setRating: (mediaId: string, rating: StarRatingValue) => void;
@@ -61,6 +65,10 @@ interface CinnoirStoreState {
   // Watchlist
   watchlist: Record<string, StoredWatchlistItem>;
   setWatchlistStatus: (mediaId: string, status: WatchlistStatus | null) => void;
+  updateWatchlistMeta: (
+    mediaId: string,
+    meta: Partial<Pick<StoredWatchlistItem, "priority" | "note" | "category" | "mood">>
+  ) => void;
 
   // Reviews
   reviews: UserReview[];
@@ -153,29 +161,89 @@ interface CinnoirStoreState {
   calculateLiveTasteProfile: () => TasteProfile | null;
 }
 
+type PersistedCinnoirState = Partial<
+  Pick<
+    CinnoirStoreState,
+    | "userProfile"
+    | "mediaCatalog"
+    | "userSettings"
+    | "notifications"
+    | "userRatings"
+    | "watchlist"
+    | "reviews"
+    | "customLists"
+    | "thisOrThatVotes"
+    | "trackedMovies"
+    | "trackedShows"
+  >
+>;
+
+export const INITIAL_USER_PROFILE: UserProfile = {
+  username: "sahilrathod",
+  displayName: "Sahil Rathod",
+  bio: "Senior product architect and cinephile. Dedicated to deep character studies, atmospheric neo-noir, and philosophical science fiction.",
+  avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
+  location: "Mumbai, India",
+  favoriteGenres: ["Psychological Thriller", "Science Fiction", "Crime", "Mystery"],
+  favoriteMediaIds: [],
+  favoriteMovieIds: [],
+  favoriteTVIds: [],
+  isPrivate: false,
+  joinedDate: "October 2026",
+};
+
+export const INITIAL_USER_RATINGS: Record<string, StoredRating> = {
+  "m-1": { mediaId: "m-1", rating: 5, ratedAt: "2026-10-15T12:00:00Z" },
+  "tv-1": { mediaId: "tv-1", rating: 5, ratedAt: "2026-10-16T15:30:00Z" },
+  "m-4": { mediaId: "m-4", rating: 4, ratedAt: "2026-10-18T18:20:00Z" },
+};
+
+export const INITIAL_WATCHLIST: Record<string, StoredWatchlistItem> = {
+  "m-2": { mediaId: "m-2", status: "watched", addedAt: "2026-09-01T10:00:00Z", priority: 2 },
+  "m-3": { mediaId: "m-3", status: "want_to_watch", addedAt: "2026-09-12T14:00:00Z", priority: 3 },
+  "tv-2": { mediaId: "tv-2", status: "watching", addedAt: "2026-10-05T09:00:00Z", priority: 1 },
+  "m-8": { mediaId: "m-8", status: "want_to_watch", addedAt: "2026-10-20T11:00:00Z", priority: 2 },
+};
+
 export const useCinnoirStore = create<CinnoirStoreState>()(
   persist(
     (set, get) => ({
       // Real Profile State
-      userProfile: {
-        username: "sahilrathod",
-        displayName: "Sahil Rathod",
-        bio: "Senior product architect and cinephile. Dedicated to deep character studies, atmospheric neo-noir, and philosophical science fiction.",
-        avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
-        location: "Mumbai, India",
-        favoriteGenres: ["Psychological Thriller", "Science Fiction", "Crime", "Mystery"],
-        favoriteMediaIds: [],
-        favoriteMovieIds: [],
-        favoriteTVIds: [],
-        isPrivate: false,
-        joinedDate: "October 2026",
-      },
+      userProfile: { ...INITIAL_USER_PROFILE },
 
       mediaCatalog: Object.fromEntries(MOCK_MEDIA.map((media) => [media.id, media])),
       cacheMedia: (media) => {
         set((state) => ({
-          mediaCatalog: { ...state.mediaCatalog, [media.id]: media },
+          mediaCatalog: (() => {
+            const nextCatalog = { ...state.mediaCatalog, [media.id]: media };
+            const protectedIds = new Set([
+              ...Object.keys(state.userRatings),
+              ...Object.keys(state.watchlist),
+              ...Object.keys(state.trackedMovies),
+              ...Object.keys(state.trackedShows),
+              ...state.userProfile.favoriteMediaIds,
+              ...state.userProfile.favoriteMovieIds,
+              ...state.userProfile.favoriteTVIds,
+            ]);
+            const entries = Object.entries(nextCatalog);
+            if (entries.length <= 250) return nextCatalog;
+            const retained = entries.filter(([id]) => protectedIds.has(id) || id === media.id).slice(-250);
+            return Object.fromEntries(retained);
+          })(),
         }));
+      },
+
+      cacheMultipleMedia: (mediaList) => {
+        if (!mediaList || mediaList.length === 0) return;
+        set((state) => {
+          const nextCatalog = { ...state.mediaCatalog };
+          for (const media of mediaList) {
+            if (media && media.id) {
+              nextCatalog[media.id] = media;
+            }
+          }
+          return { mediaCatalog: nextCatalog };
+        });
       },
 
       updateProfile: (data) => {
@@ -314,11 +382,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       toggleNotifications: () => set((state) => ({ isNotificationsOpen: !state.isNotificationsOpen })),
 
       // Seeded with initial user ratings
-      userRatings: {
-        "m-1": { mediaId: "m-1", rating: 5, ratedAt: "2026-10-15T12:00:00Z" },
-        "tv-1": { mediaId: "tv-1", rating: 5, ratedAt: "2026-10-16T15:30:00Z" },
-        "m-4": { mediaId: "m-4", rating: 4, ratedAt: "2026-10-18T18:20:00Z" },
-      },
+      userRatings: { ...INITIAL_USER_RATINGS },
 
       setRating: (mediaId, rating) => {
         set((state) => ({
@@ -356,12 +420,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         get().showToast("Rating removed", undefined, "default");
       },
 
-      watchlist: {
-        "m-2": { mediaId: "m-2", status: "watched", addedAt: "2026-09-01T10:00:00Z" },
-        "m-3": { mediaId: "m-3", status: "want_to_watch", addedAt: "2026-09-12T14:00:00Z" },
-        "tv-2": { mediaId: "tv-2", status: "watching", addedAt: "2026-10-05T09:00:00Z" },
-        "m-8": { mediaId: "m-8", status: "want_to_watch", addedAt: "2026-10-20T11:00:00Z" },
-      },
+      watchlist: { ...INITIAL_WATCHLIST },
 
       setWatchlistStatus: (mediaId, status) => {
         const media = MOCK_MEDIA.find((m) => m.id === mediaId);
@@ -382,6 +441,10 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               mediaId,
               status,
               addedAt: new Date().toISOString(),
+              priority: state.watchlist[mediaId]?.priority || 2,
+              note: state.watchlist[mediaId]?.note,
+              category: state.watchlist[mediaId]?.category,
+              mood: state.watchlist[mediaId]?.mood,
             },
           },
         }));
@@ -393,6 +456,19 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           dropped: "Marked as Dropped",
         };
         get().showToast(statusLabels[status], media?.title, "gold");
+      },
+
+      updateWatchlistMeta: (mediaId, meta) => {
+        set((state) => {
+          const current = state.watchlist[mediaId];
+          if (!current) return state;
+          return {
+            watchlist: {
+              ...state.watchlist,
+              [mediaId]: { ...current, ...meta },
+            },
+          };
+        });
       },
 
       reviews: MOCK_REVIEWS,
@@ -904,6 +980,35 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
     }),
     {
       name: "cinnoir-user-store-v3",
+      version: 5,
+      migrate: (persistedState, version) => {
+        const state = persistedState as PersistedCinnoirState;
+        if (version < 4 && state.userProfile) {
+          const legacyFavorites = state.userProfile.favoriteMediaIds || [];
+          state.userProfile = {
+            ...state.userProfile,
+            favoriteMovieIds: state.userProfile.favoriteMovieIds?.slice(0, 5) || [],
+            favoriteTVIds: state.userProfile.favoriteTVIds?.slice(0, 5) || [],
+            favoriteMediaIds: legacyFavorites,
+          };
+        }
+        // Always ensure baseline catalog is preserved so recommendations never fail
+        const baselineCatalog = Object.fromEntries(MOCK_MEDIA.map((m) => [m.id, m]));
+        state.mediaCatalog = {
+          ...baselineCatalog,
+          ...(state.mediaCatalog || {}),
+        };
+        return state;
+      },
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          const baselineCatalog = Object.fromEntries(MOCK_MEDIA.map((m) => [m.id, m]));
+          state.mediaCatalog = {
+            ...baselineCatalog,
+            ...(state.mediaCatalog || {}),
+          };
+        }
+      },
       partialize: (state) => ({
         userProfile: state.userProfile,
         mediaCatalog: state.mediaCatalog,
@@ -916,7 +1021,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         thisOrThatVotes: state.thisOrThatVotes,
         trackedMovies: state.trackedMovies,
         trackedShows: state.trackedShows,
-      }),
+      }) as PersistedCinnoirState,
     }
   )
 );

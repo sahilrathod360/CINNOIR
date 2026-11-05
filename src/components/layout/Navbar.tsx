@@ -7,19 +7,13 @@ import {
   Search,
   Bell,
   Settings,
-  Bookmark,
-  Sparkles,
-  Film,
-  Tv,
-  User,
   Menu,
   X,
-  Compass,
-  Calendar,
-  Flame,
   ChevronRight,
+  Bookmark,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -32,17 +26,20 @@ export default function Navbar() {
     userProfile,
   } = useCinnoirStore();
 
+  const isHydrated = useHydrated();
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const watchlistCount = Object.keys(watchlist).length;
-  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
+  const watchlistCount = isHydrated ? Object.keys(watchlist).length : 4;
+  const unreadNotificationsCount = isHydrated
+    ? notifications.filter((n) => !n.read).length
+    : 2;
 
   useEffect(() => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 15);
     };
-    window.addEventListener("scroll", handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
@@ -51,17 +48,62 @@ export default function Navbar() {
     setMobileMenuOpen(false);
   }, [pathname]);
 
-  const navLinks = [
+  // Lock body scroll when mobile drawer is open
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [mobileMenuOpen]);
+
+  // Close mobile drawer on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && mobileMenuOpen) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileMenuOpen]);
+
+  // Center desktop navigation links (strictly 6 items, single row)
+  const centerNavLinks = [
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
     { href: "/taste-analysis", label: "Taste Analysis" },
-    { href: "/this-or-that", label: "This or That" },
+    { href: "/moods", label: "Moods" },
+    { href: "/calendar", label: "Calendar" },
+  ];
+
+  // Mobile drawer links
+  const mobileNavLinks = [
+    { href: "/", label: "Home" },
+    { href: "/discover", label: "Discover" },
+    { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
+    { href: "/taste-analysis", label: "Taste Analysis" },
+    { href: "/moods", label: "Moods" },
+    { href: "/calendar", label: "Calendar" },
+    { href: "/this-or-that", label: "This or That", isVs: true },
     { href: "/watchlist", label: "Watchlist", count: watchlistCount },
   ];
 
   return (
     <>
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 bg-black/75 backdrop-blur-sm z-30 lg:hidden transition-opacity"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       <header
         className={`sticky top-0 z-40 w-full transition-all duration-300 ${
           isScrolled
@@ -69,25 +111,25 @@ export default function Navbar() {
             : "bg-[#09090B]/60 backdrop-blur-md border-b border-white/5"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 sm:h-20 flex items-center justify-between gap-3 sm:gap-4">
-          {/* Logo & Brand Wordmark */}
-          <Link href="/" className="group flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <div className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-lg bg-gradient-to-br from-[#17171B] to-[#09090B] border border-[#C5A46D]/40 flex items-center justify-center shadow-[0_0_15px_rgba(197,164,109,0.15)] group-hover:border-[#C5A46D] transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-4 xl:px-8 h-18 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 xl:gap-6">
+          {/* LEFT: Logo & Brand Wordmark */}
+          <Link href="/" className="group flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg bg-gradient-to-br from-[#17171B] to-[#09090B] border border-[#C5A46D]/40 flex items-center justify-center shadow-[0_0_15px_rgba(197,164,109,0.15)] group-hover:border-[#C5A46D] transition-colors">
               <span className="font-cinzel text-base sm:text-lg font-bold text-[#C5A46D]">C</span>
             </div>
             <div className="flex flex-col">
-              <span className="font-cinzel text-xl sm:text-2xl font-bold tracking-[0.2em] text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors">
+              <span className="font-cinzel text-lg sm:text-xl xl:text-2xl font-bold tracking-[0.16em] text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors leading-none">
                 CINNOIR
               </span>
-              <span className="text-[8px] uppercase tracking-[0.3em] text-[#77777F] -mt-1 font-medium hidden sm:block">
+              <span className="text-[7.5px] xl:text-[8px] uppercase tracking-[0.25em] text-[#77777F] font-medium hidden sm:block mt-0.5">
                 Cinema Noir
               </span>
             </div>
           </Link>
 
-          {/* Desktop Navigation (Proportioned, no overlapping or wrapping) */}
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5">
-            {navLinks.map((link) => {
+          {/* CENTER: Desktop Navigation (Single-row, strictly 6 items, perfectly proportioned) */}
+          <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 shrink" aria-label="Main Navigation">
+            {centerNavLinks.map((link) => {
               const isActive =
                 link.href === "/"
                   ? pathname === "/"
@@ -97,9 +139,10 @@ export default function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`relative px-3 py-1.5 xl:px-3.5 xl:py-2 rounded-lg text-[12.5px] xl:text-[13px] tracking-wide transition-all duration-200 flex items-center gap-1.5 ${
+                  prefetch={true}
+                  className={`relative px-2.5 py-1.5 xl:px-3.5 xl:py-2 rounded-lg text-[12px] xl:text-[13px] tracking-normal xl:tracking-wide whitespace-nowrap transition-all duration-200 flex items-center gap-1.5 ${
                     isActive
-                      ? "text-[#C5A46D] font-semibold bg-[#17171B]/90 border border-[#C5A46D]/30 shadow-[0_0_15px_rgba(197,164,109,0.1)]"
+                      ? "text-[#C5A46D] font-semibold bg-[#17171B]/90 border border-[#C5A46D]/30 shadow-[0_0_12px_rgba(197,164,109,0.1)]"
                       : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.04]"
                   }`}
                 >
@@ -107,109 +150,173 @@ export default function Navbar() {
                   {link.isLive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] animate-pulse" />
                   )}
-                  {typeof link.count === "number" && link.count > 0 && (
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#C5A46D]/20 text-[#C5A46D] border border-[#C5A46D]/30 font-mono font-semibold">
-                      {link.count}
-                    </span>
-                  )}
                 </Link>
               );
             })}
           </nav>
 
-          {/* Right Action Controls */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            {/* Global Search Trigger */}
+          {/* RIGHT: Desktop Actions & Profile (Always visible on a single row) */}
+          <div className="hidden lg:flex items-center gap-1.5 xl:gap-2.5 shrink-0">
+            {/* 1. This or That (Compact VS Icon Button with gold accent) */}
+            <Link
+              href="/this-or-that"
+              prefetch={true}
+              title="This or That (Cinema Showdown)"
+              aria-label="This or That (Cinema Showdown)"
+              className={`w-8 h-8 xl:w-8.5 xl:h-8.5 rounded-lg border flex items-center justify-center transition-all duration-200 cursor-pointer ${
+                pathname === "/this-or-that"
+                  ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] shadow-[0_0_12px_rgba(197,164,109,0.3)]"
+                  : "bg-[#17171B]/70 border-white/8 hover:border-[#C5A46D]/50 text-[#C5A46D] hover:bg-[#17171B]"
+              }`}
+            >
+              <span className="font-cinzel font-black text-[11px] xl:text-xs tracking-tight leading-none select-none">
+                VS
+              </span>
+            </Link>
+
+            {/* 2. Watchlist (With count badge) */}
+            <Link
+              href="/watchlist"
+              prefetch={true}
+              title={`Watchlist & Library (${watchlistCount} titles)`}
+              aria-label={`Watchlist & Library (${watchlistCount} titles)`}
+              className={`relative w-8 h-8 xl:w-8.5 xl:h-8.5 rounded-lg border flex items-center justify-center transition-all duration-200 cursor-pointer ${
+                pathname === "/watchlist"
+                  ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#C5A46D]"
+                  : "bg-[#17171B]/70 border-white/8 hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3]"
+              }`}
+            >
+              <Bookmark className="w-3.5 h-3.5 xl:w-4 xl:h-4" />
+              {watchlistCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[15px] h-3.5 xl:min-w-[16px] xl:h-4 px-1 rounded-full bg-[#C5A46D] text-[#09090B] font-mono text-[8.5px] xl:text-[9px] font-bold flex items-center justify-center shadow-md">
+                  {watchlistCount}
+                </span>
+              )}
+            </Link>
+
+            {/* 3. Profile Avatar & Name Link (Visible, responsive avatar-to-full) */}
+            <Link
+              href="/profile"
+              prefetch={true}
+              title={`Curator Profile (${userProfile.displayName || "Curator"})`}
+              aria-label={`Curator Profile (${userProfile.displayName || "Curator"})`}
+              className={`flex items-center justify-center gap-1.5 rounded-lg border transition-all duration-200 cursor-pointer ${
+                pathname.startsWith("/profile")
+                  ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#EDEAE3] shadow-[0_0_12px_rgba(197,164,109,0.15)]"
+                  : "bg-[#17171B]/70 border-white/8 hover:border-[#C5A46D]/40 text-[#EDEAE3]/80 hover:text-[#EDEAE3]"
+              } w-8 h-8 xl:w-auto xl:pl-1.5 xl:pr-2.5 xl:py-1`}
+            >
+              <div className="w-5.5 h-5.5 xl:w-6 xl:h-6 rounded-full bg-gradient-to-br from-[#222228] to-[#141418] border border-[#C5A46D]/70 flex items-center justify-center text-[10.5px] xl:text-[11px] font-cinzel font-bold text-[#C5A46D] shrink-0">
+                {userProfile.displayName ? userProfile.displayName.charAt(0).toUpperCase() : "S"}
+              </div>
+              <span className="text-xs font-semibold max-w-[80px] truncate hidden xl:inline">
+                {userProfile.displayName ? userProfile.displayName.split(" ")[0] : "Profile"}
+              </span>
+            </Link>
+
+            {/* 4. Global Search Trigger */}
             <button
               onClick={openSearch}
-              className="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg border border-white/10 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] transition-all duration-200 text-xs cursor-pointer"
-              title="Search films, series, actors (Ctrl + K)"
+              className="w-8 h-8 xl:w-8.5 xl:h-8.5 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center transition-all duration-200 cursor-pointer"
+              title="Search cinema (Ctrl + K)"
+              aria-label="Search cinema"
             >
-              <Search className="w-3.5 h-3.5 text-[#C5A46D]" />
-              <span className="hidden md:inline font-sans text-xs">Search...</span>
-              <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[9px] uppercase font-mono bg-[#09090B] border border-white/10 rounded text-[#77777F]">
-                ⌘K
-              </kbd>
+              <Search className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#C5A46D]" />
             </button>
 
-            {/* Notifications Center Trigger */}
+            {/* 5. Notifications Trigger */}
             <button
               onClick={openNotifications}
-              className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center transition-colors relative cursor-pointer"
-              aria-label="Open notifications"
+              className="relative w-8 h-8 xl:w-8.5 xl:h-8.5 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center transition-colors cursor-pointer"
+              title="Notifications"
+              aria-label="Notifications"
             >
-              <Bell className="w-4 h-4" />
+              <Bell className="w-3.5 h-3.5 xl:w-4 xl:h-4" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#C5A46D] text-[#09090B] font-mono text-[9px] font-bold flex items-center justify-center shadow-md animate-pulse">
+                <span className="absolute -top-1 -right-1 min-w-[15px] h-3.5 xl:min-w-[16px] xl:h-4 px-1 rounded-full bg-[#C5A46D] text-[#09090B] font-mono text-[8.5px] xl:text-[9px] font-bold flex items-center justify-center shadow-md animate-pulse">
                   {unreadNotificationsCount}
                 </span>
               )}
             </button>
 
-            {/* Settings Drawer Trigger */}
+            {/* 6. Settings Modal Trigger */}
             <button
               onClick={openSettings}
-              className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center transition-colors cursor-pointer"
-              aria-label="Platform preferences"
+              className="w-8 h-8 xl:w-8.5 xl:h-8.5 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center transition-colors cursor-pointer"
+              title="Preferences & Settings"
+              aria-label="Preferences & Settings"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-3.5 h-3.5 xl:w-4 xl:h-4" />
+            </button>
+          </div>
+
+          {/* MOBILE RIGHT CONTROLS (<1024px): Search, Notifications, Hamburger */}
+          <div className="flex lg:hidden items-center gap-1.5 sm:gap-2">
+            <button
+              onClick={openSearch}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-white/8 bg-[#17171B] text-[#C5A46D] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+              aria-label="Search cinema"
+            >
+              <Search className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </button>
 
-            {/* Profile Avatar Link */}
-            <Link
-              href="/profile"
-              className={`hidden sm:flex items-center gap-2 pl-2 pr-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
-                pathname.startsWith("/profile")
-                  ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#EDEAE3]"
-                  : "bg-[#17171B]/60 border-white/8 hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3]"
-              }`}
+            <button
+              onClick={openNotifications}
+              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-white/8 bg-[#17171B] text-[#EDEAE3] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+              aria-label="Notifications"
             >
-              <div className="w-6 h-6 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D]/50 flex items-center justify-center text-[10px] font-cinzel font-bold text-[#C5A46D]">
-                {userProfile.displayName ? userProfile.displayName.charAt(0) : "S"}
-              </div>
-              <span className="text-xs font-medium max-w-[90px] truncate hidden lg:inline">
-                {userProfile.displayName || "Profile"}
-              </span>
-            </Link>
+              <Bell className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[15px] h-3.5 px-1 rounded-full bg-[#C5A46D] text-[#09090B] font-mono text-[8px] font-bold flex items-center justify-center">
+                  {unreadNotificationsCount}
+                </span>
+              )}
+            </button>
 
-            {/* Mobile Hamburger Drawer Toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden w-8.5 h-8.5 rounded-lg border border-white/8 bg-[#17171B] text-[#EDEAE3] flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-white/8 bg-[#17171B] text-[#EDEAE3] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
             >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {mobileMenuOpen ? <X className="w-5 h-5 text-[#C5A46D]" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Slide-Out Drawer Menu */}
+        {/* MOBILE SLIDE-OUT DRAWER MENU */}
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-white/10 bg-[#09090B]/98 backdrop-blur-2xl animate-fade-in px-4 py-6 space-y-4 max-h-[85vh] overflow-y-auto">
-            {/* User Quick Card in Mobile Drawer */}
+          <div
+            className="lg:hidden border-t border-white/10 bg-[#09090B]/98 backdrop-blur-2xl px-4 py-5 space-y-4 max-h-[85vh] overflow-y-auto z-40 relative shadow-2xl animate-fade-in"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile Navigation Menu"
+          >
+            {/* Prominent Profile Card in Mobile Drawer */}
             <Link
               href="/profile"
-              className="p-3.5 rounded-xl bg-[#17171B] border border-white/10 flex items-center justify-between"
+              onClick={() => setMobileMenuOpen(false)}
+              className="p-3.5 rounded-xl bg-gradient-to-r from-[#17171B] to-[#141418] border border-[#C5A46D]/30 hover:border-[#C5A46D] flex items-center justify-between transition-all min-h-[56px]"
             >
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center font-cinzel text-base font-bold text-[#C5A46D]">
-                  {userProfile.displayName ? userProfile.displayName.charAt(0) : "S"}
+                <div className="w-10 h-10 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center font-cinzel text-base font-bold text-[#C5A46D] shrink-0">
+                  {userProfile.displayName ? userProfile.displayName.charAt(0).toUpperCase() : "S"}
                 </div>
-                <div>
-                  <span className="font-semibold text-sm text-[#EDEAE3] block">
+                <div className="overflow-hidden">
+                  <span className="font-semibold text-sm text-[#EDEAE3] block truncate">
                     {userProfile.displayName || "Sahil Rathod"}
                   </span>
-                  <span className="text-xs text-[#77777F]">
-                    @{userProfile.username || "sahilrathod"}
+                  <span className="text-xs text-[#C5A46D] font-mono block truncate">
+                    @{userProfile.username || "sahilrathod"} • View Profile
                   </span>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#77777F]" />
+              <ChevronRight className="w-4 h-4 text-[#C5A46D] shrink-0" />
             </Link>
 
             {/* Mobile Navigation Links */}
-            <div className="space-y-1">
-              {navLinks.map((link) => {
+            <nav className="space-y-1" aria-label="Mobile Menu Links">
+              {mobileNavLinks.map((link) => {
                 const isActive =
                   link.href === "/"
                     ? pathname === "/"
@@ -219,13 +326,26 @@ export default function Navbar() {
                   <Link
                     key={link.href}
                     href={link.href}
-                    className={`flex items-center justify-between p-3 rounded-xl text-sm transition-all ${
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center justify-between p-3.5 rounded-xl text-sm transition-all min-h-[46px] ${
                       isActive
-                        ? "bg-[#C5A46D] text-[#09090B] font-semibold"
+                        ? "bg-[#C5A46D] text-[#09090B] font-semibold shadow-[0_0_15px_rgba(197,164,109,0.2)]"
                         : "text-[#EDEAE3]/80 hover:bg-white/5 hover:text-[#EDEAE3]"
                     }`}
                   >
-                    <span>{link.label}</span>
+                    <div className="flex items-center gap-2.5">
+                      {link.isVs ? (
+                        <span className="px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D] font-cinzel font-bold text-[10px] tracking-tight">
+                          VS
+                        </span>
+                      ) : null}
+                      <span>{link.label}</span>
+                      {link.isLive && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D] font-mono font-bold">
+                          LIVE
+                        </span>
+                      )}
+                    </div>
                     {typeof link.count === "number" && link.count > 0 && (
                       <span
                         className={`text-xs px-2 py-0.5 rounded-full font-mono ${
@@ -240,18 +360,18 @@ export default function Navbar() {
                   </Link>
                 );
               })}
-            </div>
+            </nav>
 
-            {/* Preferences & Quick Actions in Mobile Drawer */}
+            {/* Preferences & Quick Actions */}
             <div className="pt-3 border-t border-white/8 grid grid-cols-2 gap-2">
               <button
                 onClick={() => {
                   setMobileMenuOpen(false);
                   openSettings();
                 }}
-                className="p-3 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2"
+                className="p-3.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 min-h-[46px] cursor-pointer hover:border-white/20 transition-all active:scale-[0.98]"
               >
-                <Settings className="w-3.5 h-3.5 text-[#C5A46D]" />
+                <Settings className="w-4 h-4 text-[#C5A46D]" />
                 <span>Preferences</span>
               </button>
 
@@ -260,9 +380,9 @@ export default function Navbar() {
                   setMobileMenuOpen(false);
                   openNotifications();
                 }}
-                className="p-3 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2"
+                className="p-3.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 min-h-[46px] cursor-pointer hover:border-white/20 transition-all active:scale-[0.98]"
               >
-                <Bell className="w-3.5 h-3.5 text-[#C5A46D]" />
+                <Bell className="w-4 h-4 text-[#C5A46D]" />
                 <span>Alerts ({unreadNotificationsCount})</span>
               </button>
             </div>

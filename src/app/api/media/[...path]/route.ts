@@ -96,11 +96,26 @@ export async function GET(
 
   if (endpoint.startsWith("tv-details/")) {
     const id = endpoint.replace("tv-details/", "");
-    const details = await MediaDataService.getTVDetails(id);
+    const full = searchParams.get("full") === "true";
+    const details = await MediaDataService.getTVDetails(id, full);
     if (details?.show) {
       return NextResponse.json({ source: "tmdb_live", show: details.show, related: details.related });
     }
     return NextResponse.json({ source: "error", message: "TV show not found" }, { status: 404 });
+  }
+
+  if (endpoint.startsWith("tv-season/")) {
+    const parts = endpoint.replace("tv-season/", "").split("/");
+    const tvId = parseInt(parts[0], 10);
+    const seasonNum = parseInt(parts[1], 10) || 1;
+    if (isNaN(tvId)) {
+      return NextResponse.json({ source: "error", message: "Invalid TV show ID" }, { status: 400 });
+    }
+    const season = await MediaDataService.getTVSeason(tvId, seasonNum);
+    if (season) {
+      return NextResponse.json({ source: "tmdb_live", season });
+    }
+    return NextResponse.json({ source: "error", message: "Season not found" }, { status: 404 });
   }
 
   if (endpoint.startsWith("movie-details/")) {

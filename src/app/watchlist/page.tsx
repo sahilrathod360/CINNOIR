@@ -2,21 +2,14 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
   Bookmark,
-  Film,
-  Tv,
   Star,
   Search,
-  Filter,
   Trash2,
-  SlidersHorizontal,
-  ArrowRight,
   Compass,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { MOCK_MEDIA } from "@/data/mockData";
 import { WatchlistStatus, MediaType, MediaItem } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 
@@ -28,31 +21,41 @@ const STATUS_TABS: { id: WatchlistStatus | "all"; label: string }[] = [
   { id: "dropped", label: "Dropped" },
 ];
 
+type WatchlistSort = "added_desc" | "rating_desc" | "title_asc";
+
 export default function WatchlistPage() {
-  const { watchlist, setWatchlistStatus } = useCinnoirStore();
+  const { watchlist, setWatchlistStatus, updateWatchlistMeta, mediaCatalog } = useCinnoirStore();
 
   const [activeTab, setActiveTab] = useState<WatchlistStatus | "all">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | MediaType>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<"added_desc" | "rating_desc" | "title_asc">("added_desc");
+  const [sortBy, setSortBy] = useState<WatchlistSort>("added_desc");
 
   // Collect media items present in watchlist
   const watchlistEntries = useMemo(() => {
-    const entries: { media: MediaItem; status: WatchlistStatus; addedAt: string }[] = [];
+    const entries: {
+      media: MediaItem;
+      status: WatchlistStatus;
+      addedAt: string;
+      priority: 1 | 2 | 3;
+      note: string;
+    }[] = [];
 
     Object.entries(watchlist).forEach(([mediaId, item]) => {
-      const media = MOCK_MEDIA.find((m) => m.id === mediaId);
+      const media = mediaCatalog[mediaId];
       if (media) {
         entries.push({
           media,
           status: item.status,
           addedAt: item.addedAt,
+          priority: item.priority || 2,
+          note: item.note || "",
         });
       }
     });
 
     return entries;
-  }, [watchlist]);
+  }, [watchlist, mediaCatalog]);
 
   // Filter & Sort
   const filteredEntries = useMemo(() => {
@@ -82,7 +85,7 @@ export default function WatchlistPage() {
         if (sortBy === "title_asc") {
           return a.media.title.localeCompare(b.media.title);
         }
-        return 0;
+        return (a.priority || 2) - (b.priority || 2);
       });
   }, [watchlistEntries, activeTab, typeFilter, searchQuery, sortBy]);
 
@@ -193,7 +196,7 @@ export default function WatchlistPage() {
           <span className="text-[#77777F] shrink-0">Sort By:</span>
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
+            onChange={(e) => setSortBy(e.target.value as WatchlistSort)}
             className="px-3 py-2 rounded-lg bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer"
           >
             <option value="added_desc">Date Added (Newest)</option>
@@ -211,17 +214,34 @@ export default function WatchlistPage() {
               <MediaPosterCard media={media} />
 
               {/* Status Switcher Quick Ribbon below card */}
-              <div className="mt-2 flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#17171B] border border-white/5 text-[10px]">
-                <span className="text-[#C5A46D] capitalize font-medium">
-                  {status.replace(/_/g, " ")}
-                </span>
-                <button
-                  onClick={() => setWatchlistStatus(media.id, null)}
-                  className="text-[#77777F] hover:text-[#9C323D] transition-colors p-0.5"
-                  title="Remove from watchlist"
+              <div className="mt-2 space-y-2 rounded-lg border border-white/5 bg-[#17171B] p-2 text-[10px]">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium capitalize text-[#C5A46D]">{status.replace(/_/g, " ")}</span>
+                  <button
+                    onClick={() => setWatchlistStatus(media.id, null)}
+                    className="p-0.5 text-[#77777F] transition-colors hover:text-[#9C323D]"
+                    title="Remove from watchlist"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <select
+                  aria-label={`Priority for ${media.title}`}
+                  value={watchlist[media.id]?.priority || 2}
+                  onChange={(event) => updateWatchlistMeta(media.id, { priority: Number(event.target.value) as 1 | 2 | 3 })}
+                  className="w-full rounded bg-[#09090B] px-2 py-1 text-[#EDEAE3]"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                  <option value="1">Priority: High</option>
+                  <option value="2">Priority: Normal</option>
+                  <option value="3">Priority: Low</option>
+                </select>
+                <input
+                  aria-label={`Note for ${media.title}`}
+                  value={watchlist[media.id]?.note || ""}
+                  onChange={(event) => updateWatchlistMeta(media.id, { note: event.target.value })}
+                  placeholder="Personal note..."
+                  className="w-full rounded bg-[#09090B] px-2 py-1 text-[#EDEAE3] placeholder:text-[#77777F]"
+                />
               </div>
             </div>
           ))}

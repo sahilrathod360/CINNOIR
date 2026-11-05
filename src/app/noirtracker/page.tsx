@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -30,6 +30,7 @@ import { MOCK_MEDIA } from "@/data/mockData";
 import { MediaItem, TVSeason, TVEpisode, TrackedShowStatus } from "@/types";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
 import MediaImage from "@/components/media/MediaImage";
+import { formatReleaseDate } from "@/lib/dateUtils";
 
 type NoirTab = "overview" | "tv_tracker" | "movie_countdown" | "schedule" | "archive";
 type EpisodeScheduleItem = {
@@ -74,7 +75,7 @@ export default function NoirTrackerPage() {
   const [trackingId, setTrackingId] = useState<string | null>(null);
 
   // Upcoming content tracking control
-  const [trackUpcomingOnly, setTrackUpcomingOnly] = useState<boolean>(true);
+  const [trackUpcomingOnly, setTrackUpcomingOnly] = useState<boolean>(false);
   const [upcomingSuggestions, setUpcomingSuggestions] = useState<MediaItem[]>([]);
   const [isLoadingUpcomingSuggestions, setIsLoadingUpcomingSuggestions] = useState<boolean>(false);
   const [onlyUpcomingMovies, setOnlyUpcomingMovies] = useState<boolean>(true);
@@ -103,11 +104,17 @@ export default function NoirTrackerPage() {
     }
   }, [addTrackerModalOpen, upcomingSuggestions.length]);
 
-  // Automatically hydrate full details for tracked shows and movies on page load
+  // Automatically hydrate full details for tracked shows and movies on page load (at most once per ID)
+  const hydratedRef = useRef<Set<string>>(new Set());
+  const trackedShowKeys = Object.keys(trackedShows).sort().join(",");
+  const trackedMovieKeys = Object.keys(trackedMovies).sort().join(",");
+
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {
+      if (hydratedRef.current.has(`tv-${id}`)) return;
       const existing = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
       if (!existing || !existing.seasons || existing.seasons.length === 0) {
+        hydratedRef.current.add(`tv-${id}`);
         try {
           const rawId = existing?.tmdbId || id.replace("tmdb-tv-", "").replace("tv-", "");
           const res = await fetch(`/api/media/tv-details/${rawId}`);
@@ -124,8 +131,10 @@ export default function NoirTrackerPage() {
     });
 
     Object.keys(trackedMovies).forEach(async (id) => {
+      if (hydratedRef.current.has(`movie-${id}`)) return;
       const existing = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
       if (!existing || !existing.releaseDate) {
+        hydratedRef.current.add(`movie-${id}`);
         try {
           const rawId = existing?.tmdbId || id.replace("tmdb-movie-", "").replace("m-", "");
           const res = await fetch(`/api/media/movie-details/${rawId}`);
@@ -140,13 +149,9 @@ export default function NoirTrackerPage() {
         }
       }
     });
-  }, [trackedShows, trackedMovies, mediaCatalog, cacheMedia]);
+  }, [trackedShowKeys, trackedMovieKeys]);
 
   const handleTrackItem = async (item: MediaItem) => {
-    if (trackUpcomingOnly && !isItemUpcoming(item)) {
-      alert("NOIRTRACKER 'Upcoming Only' mode is active. Only unreleased cinema and pending series premieres can be tracked.");
-      return;
-    }
     setTrackingId(item.id);
     try {
       if (item.type === "tv") {
@@ -625,20 +630,33 @@ export default function NoirTrackerPage() {
                   <div className="p-6 bg-[#09090B]/60 space-y-6 animate-fade-in">
                     {media.seasons.map((season) => {
                       const seasonEpIds = season.episodes.map((e) => e.id);
-                      const allSeasonWatched = seasonEpIds.every((id) => watchedSet.has(id));
+                      const allSeasonWatched = seasonEpIds.length > 0 && seasonEpIds.every((id) => watchedSet.has(id));
+                      const seasonWatchedCount = seasonEpIds.filter((id) => watchedSet.has(id)).length;
+                      const seasonPercentage = seasonEpIds.length > 0 ? Math.round((seasonWatchedCount / seasonEpIds.length) * 100) : 0;
 
                       return (
                         <div key={season.seasonNumber} className="space-y-3">
-                          <div className="flex items-center justify-between pb-2 border-b border-white/5">
-                            <span className="font-cinzel text-sm font-bold text-[#EDEAE3]">
-                              {season.title} ({season.episodes.length} Episodes)
-                            </span>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-white/5 gap-2">
+                            <div className="flex items-center gap-3">
+                              <span className="font-cinzel text-sm font-bold text-[#EDEAE3]">
+                                {season.title}
+                              </span>
+                              <span className="text-xs font-mono text-[#C5A46D]">
+                                {seasonWatchedCount}/{season.episodes.length} Watched ({seasonPercentage}%)
+                              </span>
+                              <div className="hidden sm:block w-24 h-1.5 rounded-full bg-[#09090B] overflow-hidden">
+                                <div
+                                  className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D] transition-all duration-300"
+                                  style={{ width: `${seasonPercentage}%` }}
+                                />
+                              </div>
+                            </div>
 
                             <button
                               onClick={() =>
                                 markSeasonWatched(media.id, seasonEpIds, !allSeasonWatched)
                               }
-                              className="text-xs text-[#C5A46D] hover:underline font-mono"
+                              className="text-xs text-[#C5A46D] hover:underline font-mono cursor-pointer"
                             >
                               {allSeasonWatched ? "Mark Season Unwatched" : "Mark Whole Season Watched"}
                             </button>
@@ -763,11 +781,7 @@ export default function NoirTrackerPage() {
                       {media.title}
                     </h4>
                     <p className="text-xs text-[#77777F]">
-                      Release Date: {new Date(record.releaseDate).toLocaleDateString(undefined, {
-                        month: "long",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
+                      Release Date: {formatReleaseDate(record.releaseDate)}
                     </p>
                     <p className="text-[11px] text-[#77777F] line-clamp-2">
                       {media.synopsis}
@@ -1093,11 +1107,14 @@ export default function NoirTrackerPage() {
                         </span>
                       ) : isRestrictedByUpcomingMode ? (
                         <button
-                          disabled
-                          title="Disable 'Track Upcoming Content Only' mode to track past releases"
-                          className="px-2.5 py-1.5 rounded-lg bg-white/5 text-[#77777F] font-mono text-[10px] cursor-not-allowed shrink-0 border border-white/5"
+                          onClick={() => {
+                            setTrackUpcomingOnly(false);
+                            handleTrackItem(item);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] font-mono text-[10px] cursor-pointer shrink-0 border border-white/5 transition-all"
+                          title="Click to track this title"
                         >
-                          Past Content
+                          + Track
                         </button>
                       ) : (
                         <button

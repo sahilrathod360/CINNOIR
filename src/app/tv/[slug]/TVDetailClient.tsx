@@ -109,63 +109,64 @@ export default function TVDetailClient({
   const showReviews = reviews.filter((r) => r.mediaId === show.id);
 
   // Generate realistic seasons and episodes if not explicitly nested
-  const seasons: TVSeason[] = show.seasons || [
-    {
-      seasonNumber: 1,
-      title: "Season 1",
-      overview: `The inaugural season introducing the core conflicts and central mysteries of ${show.title}.`,
-      episodeCount: 8,
-      episodes: [
-        {
-          id: `${show.id}-s1e1`,
-          episodeNumber: 1,
-          seasonNumber: 1,
-          title: "Pilot / The Genesis",
-          synopsis: "An unexpected event destabilizes the status quo and sets off a sequence of irreversible decisions.",
-          runtimeMinutes: 58,
-          stillUrl: show.backdropUrl,
-          airDate: `${show.releaseYear}-01-15`,
-          rating: 4.7,
-        },
-        {
-          id: `${show.id}-s1e2`,
-          episodeNumber: 2,
-          seasonNumber: 1,
-          title: "Shadows in the Architecture",
-          synopsis: "Alliances are tested as concealed motives begin to surface among the principal figures.",
-          runtimeMinutes: 54,
-          stillUrl: show.backdropUrl,
-          airDate: `${show.releaseYear}-01-22`,
-          rating: 4.8,
-        },
-        {
-          id: `${show.id}-s1e3`,
-          episodeNumber: 3,
-          seasonNumber: 1,
-          title: "The Descent",
-          synopsis: "A confrontation reveals the depth of the conspiracy and forces an unthinkable compromise.",
-          runtimeMinutes: 52,
-          stillUrl: show.backdropUrl,
-          airDate: `${show.releaseYear}-01-29`,
-          rating: 4.85,
-        },
-        {
-          id: `${show.id}-s1e8`,
-          episodeNumber: 8,
-          seasonNumber: 1,
-          title: "Season Finale: The Reckoning",
-          synopsis: "The climax brings revelations that shatter the foundational beliefs of every surviving character.",
-          runtimeMinutes: 64,
-          stillUrl: show.backdropUrl,
-          airDate: `${show.releaseYear}-03-05`,
-          rating: 4.95,
-        },
-      ],
-    },
-  ];
+  const defaultFallbackSeason: TVSeason = {
+    seasonNumber: 1,
+    title: "Season 1",
+    overview: `The inaugural season introducing the core conflicts and central mysteries of ${show.title}.`,
+    episodeCount: 8,
+    episodes: [
+      {
+        id: `${show.id}-s1e1`,
+        episodeNumber: 1,
+        seasonNumber: 1,
+        title: "Pilot / The Genesis",
+        synopsis: "An unexpected event destabilizes the status quo and sets off a sequence of irreversible decisions.",
+        runtimeMinutes: 58,
+        stillUrl: show.backdropUrl,
+        airDate: `${show.releaseYear}-01-15`,
+        rating: 4.7,
+      },
+      {
+        id: `${show.id}-s1e2`,
+        episodeNumber: 2,
+        seasonNumber: 1,
+        title: "Shadows in the Architecture",
+        synopsis: "Alliances are tested as concealed motives begin to surface among the principal figures.",
+        runtimeMinutes: 54,
+        stillUrl: show.backdropUrl,
+        airDate: `${show.releaseYear}-01-22`,
+        rating: 4.8,
+      },
+      {
+        id: `${show.id}-s1e3`,
+        episodeNumber: 3,
+        seasonNumber: 1,
+        title: "The Descent",
+        synopsis: "A confrontation reveals the depth of the conspiracy and forces an unthinkable compromise.",
+        runtimeMinutes: 52,
+        stillUrl: show.backdropUrl,
+        airDate: `${show.releaseYear}-01-29`,
+        rating: 4.85,
+      },
+      {
+        id: `${show.id}-s1e8`,
+        episodeNumber: 8,
+        seasonNumber: 1,
+        title: "Season Finale: The Reckoning",
+        synopsis: "The climax brings revelations that shatter the foundational beliefs of every surviving character.",
+        runtimeMinutes: 64,
+        stillUrl: show.backdropUrl,
+        airDate: `${show.releaseYear}-03-05`,
+        rating: 4.95,
+      },
+    ],
+  };
+
+  const seasons: TVSeason[] =
+    show.seasons && show.seasons.length > 0 ? show.seasons : [defaultFallbackSeason];
 
   const activeSeason =
-    seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0];
+    seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0] || defaultFallbackSeason;
 
   const handleStatusChange = (status: WatchlistStatus) => {
     if (currentStatus === status) {
@@ -221,9 +222,6 @@ export default function TVDetailClient({
             <span>Watch Trailer</span>
           </button>
         )}
-      </div>
-      <div className="mx-auto mt-8 max-w-7xl px-4 sm:px-6 lg:px-8">
-        <WatchProviderPanel mediaId={show.tmdbId} type="tv" imdbId={show.imdbId} title={show.title} />
       </div>
 
       {/* 2. LAYERED TV SHOW HEADER */}
@@ -507,6 +505,11 @@ export default function TVDetailClient({
             </div>
           </div>
         </div>
+
+        {/* WHERE TO WATCH / STREAMING AVAILABILITY */}
+        <div className="mt-12 pt-8 border-t border-white/8">
+          <WatchProviderPanel mediaId={show.tmdbId} type="tv" imdbId={show.imdbId} title={show.title} />
+        </div>
       </div>
 
       {/* 3. SEASONS AND EPISODES BROWSER */}
@@ -540,11 +543,11 @@ export default function TVDetailClient({
         </div>
 
         {/* Season Overview */}
-        <p className="text-xs text-[#77777F] italic">{activeSeason.overview}</p>
+        <p className="text-xs text-[#77777F] italic">{activeSeason?.overview || ""}</p>
 
         {/* Episodes List Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {activeSeason.episodes.map((ep) => {
+          {(activeSeason?.episodes || []).map((ep) => {
             const currentSeasonEpisodes = tvmazeEpisodes[selectedSeasonNumber] || [];
             const tvmazeEp = currentSeasonEpisodes.find((t) => t.number === ep.episodeNumber);
             const airTime = tvmazeEp?.airtime;

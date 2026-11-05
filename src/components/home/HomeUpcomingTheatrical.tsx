@@ -6,6 +6,7 @@ import { Calendar, Film, ArrowRight } from "lucide-react";
 import { MOCK_MEDIA } from "@/data/mockData";
 import { MediaItem } from "@/types";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
+import { formatReleaseDate } from "@/lib/dateUtils";
 
 interface HomeUpcomingTheatricalProps {
   items?: MediaItem[];
@@ -68,11 +69,7 @@ export default function HomeUpcomingTheatrical({ items }: HomeUpcomingTheatrical
                   {movie.title}
                 </h3>
                 <div className="text-xs text-[#77777F]">
-                  Release Date: {new Date(movie.releaseDate).toLocaleDateString(undefined, {
-                    month: "long",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  Release Date: {formatReleaseDate(movie.releaseDate)}
                 </div>
                 <p className="text-xs text-[#EDEAE3]/80 line-clamp-2 leading-relaxed">
                   {movie.synopsis}

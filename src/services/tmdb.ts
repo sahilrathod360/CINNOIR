@@ -250,11 +250,24 @@ export function extractYouTubeTrailer(
 
 // --- Server-safe TMDB HTTP Request Handler ---
 
+// High-performance in-memory cache and request deduplication to eliminate duplicate network round-trips
+interface TMDBMemoryCacheEntry<T> {
+  data: T;
+  timestamp: number;
+  ttl: number;
+}
+const tmdbMemoryCache = new Map<string, TMDBMemoryCacheEntry<unknown>>();
+const tmdbInFlightRequests = new Map<string, Promise<unknown>>();
+const slugToTmdbIdCache = new Map<string, number>();
+const movieDetailsCache = new Map<string, { movie: MediaItem; related: MediaItem[] }>();
+const tvDetailsCache = new Map<string, { show: MediaItem; related: MediaItem[] }>();
+const seasonEpisodesCache = new Map<string, TVSeason>();
+
 /**
  * Universal Server-safe TMDB API fetcher
  * Prioritizes TMDB_READ_ACCESS_TOKEN (v4 Bearer auth).
  * Falls back to TMDB_API_KEY (v3 query param auth).
- * Handles rate limits, timeouts, and network failures with fallback.
+ * Includes in-memory caching and in-flight request deduplication.
  */
 export async function fetchFromTMDB<T>(
   endpoint: string,
@@ -281,8 +294,21 @@ export async function fetchFromTMDB<T>(
   }
 
   const queryString = query.toString();
-  const url = `https://api.themoviedb.org/3${endpoint}${queryString ? `?${queryString}` : ""}`;
+  const cacheKey = `${endpoint}?${queryString}`;
 
+  // 1. In-memory Cache Check
+  const cached = tmdbMemoryCache.get(cacheKey);
+  const now = Date.now();
+  if (cached && now - cached.timestamp < cached.ttl) {
+    return cached.data as T;
+  }
+
+  // 2. In-flight Request Deduplication
+  if (tmdbInFlightRequests.has(cacheKey)) {
+    return tmdbInFlightRequests.get(cacheKey) as Promise<T | null>;
+  }
+
+  const url = `https://api.themoviedb.org/3${endpoint}${queryString ? `?${queryString}` : ""}`;
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
@@ -291,46 +317,59 @@ export async function fetchFromTMDB<T>(
     headers["Authorization"] = `Bearer ${readAccessToken.trim()}`;
   }
 
-  const maxAttempts = 3;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000);
+  const executeFetch = async (): Promise<T | null> => {
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6_000);
 
-    try {
-      const res = await fetch(url, {
-        next: { revalidate: revalidateSeconds },
-        headers,
-        signal: controller.signal,
-      });
+      try {
+        const res = await fetch(url, {
+          next: { revalidate: revalidateSeconds },
+          headers,
+          signal: controller.signal,
+        });
 
-      if (res.ok) {
-        return (await res.json()) as T;
-      }
-
-      const retryable = res.status === 408 || res.status === 425 || res.status === 429 || res.status >= 500;
-      if (!retryable || attempt === maxAttempts - 1) {
-        if (res.status === 401) {
-          console.warn(`[TMDB] 401 Unauthorized for ${endpoint}. Verify TMDB credentials in .env.local.`);
-        } else if (res.status === 429) {
-          console.warn(`[TMDB] 429 Rate Limit encountered for ${endpoint}.`);
-        } else if (res.status !== 404) {
-          console.warn(`[TMDB] Request failed with HTTP ${res.status} for ${endpoint}`);
+        if (res.ok) {
+          const data = (await res.json()) as T;
+          // Cache in memory (minimum 5 mins, up to revalidateSeconds)
+          const ttlMs = Math.max(revalidateSeconds * 1000, 300_000);
+          tmdbMemoryCache.set(cacheKey, { data, timestamp: Date.now(), ttl: ttlMs });
+          return data;
         }
-        return null;
+
+        const retryable = res.status === 408 || res.status === 425 || res.status === 429 || res.status >= 500;
+        if (!retryable || attempt === maxAttempts - 1) {
+          if (res.status === 401) {
+            console.warn(`[TMDB] 401 Unauthorized for ${endpoint}. Verify TMDB credentials in .env.local.`);
+          } else if (res.status === 429) {
+            console.warn(`[TMDB] 429 Rate Limit encountered for ${endpoint}.`);
+          } else if (res.status !== 404) {
+            console.warn(`[TMDB] Request failed with HTTP ${res.status} for ${endpoint}`);
+          }
+          return null;
+        }
+      } catch (error) {
+        if (attempt === maxAttempts - 1) {
+          console.error(`[TMDB] Network error connecting to ${endpoint}:`, error);
+          return null;
+        }
+      } finally {
+        clearTimeout(timeout);
       }
-    } catch (error) {
-      if (attempt === maxAttempts - 1) {
-        console.error(`[TMDB] Network error connecting to ${endpoint}:`, error);
-        return null;
-      }
-    } finally {
-      clearTimeout(timeout);
+
+      await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
-  }
+    return null;
+  };
 
-  return null;
+  const fetchPromise = executeFetch().finally(() => {
+    tmdbInFlightRequests.delete(cacheKey);
+  });
+
+  tmdbInFlightRequests.set(cacheKey, fetchPromise);
+  return fetchPromise;
 }
 
 // --- Normalizers ---
@@ -547,7 +586,26 @@ export function normalizeTMDBTV(
   };
 }
 
-// --- ID Parser Helper ---
+// --- ID Parser Helper & Title Validation ---
+
+export function slugMatchesTitle(slug: string, title?: string, originalTitle?: string): boolean {
+  if (!title && !originalTitle) return false;
+  const tokenize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length > 1);
+
+  const cleanSlug = slug.replace(/^\d+-/, "").replace(/^tmdb-(movie-|tv-)?\d+-?/, "");
+  const slugWords = tokenize(cleanSlug);
+  if (slugWords.length === 0) return true;
+
+  const titleWords = new Set([...tokenize(title || ""), ...tokenize(originalTitle || "")]);
+  const matchCount = slugWords.filter((w) => titleWords.has(w)).length;
+  return matchCount > 0;
+}
 
 export function parseIdFromSlug(slug: string): number | null {
   if (/^\d+$/.test(slug)) {
@@ -562,10 +620,9 @@ export function parseIdFromSlug(slug: string): number | null {
     const parsed = parseInt(raw, 10);
     if (!isNaN(parsed)) return parsed;
   }
-  const trailingMatch = slug.match(/-(\d+)$/);
-  if (trailingMatch) {
-    return parseInt(trailingMatch[1], 10);
-  }
+  // Trailing digits like "-2049" in "blade-runner-2049" or "-1984" in "wonder-woman-1984"
+  // are almost always release years or title components, NOT TMDB IDs.
+  // Real TMDB IDs in cinnoir URLs are either leading ("1423191-resident-evil") or pure numeric ("335984").
   return null;
 }
 
@@ -754,26 +811,42 @@ export const MediaDataService = {
   /**
    * Real Movie Details & Related Movies
    * Fetches full movie record, credits, official trailers, and similar movies.
+   * Includes title validation, memory caching, and slug-to-TMDB canonical matching.
    */
   async getMovieDetails(slugOrId: string): Promise<{ movie: MediaItem; related: MediaItem[] } | null> {
-    let tmdbId = parseIdFromSlug(slugOrId);
+    // 0. Instant Memory Cache
+    const cached = movieDetailsCache.get(slugOrId);
+    if (cached) return cached;
 
-    // If slug is a plain text title, resolve via MOCK_MEDIA or TMDB Search
+    // 1. Check local mock media by exact slug, id, or stringified tmdbId first
+    let tmdbId: number | null = null;
+    const localMatch = MOCK_MEDIA.find(
+      (m) => m.type === "movie" && (m.slug === slugOrId || m.id === slugOrId || String(m.tmdbId) === slugOrId)
+    );
+    if (localMatch?.tmdbId) {
+      tmdbId = localMatch.tmdbId;
+    } else if (slugToTmdbIdCache.has(slugOrId)) {
+      tmdbId = slugToTmdbIdCache.get(slugOrId)!;
+    } else {
+      tmdbId = parseIdFromSlug(slugOrId);
+    }
+
+    // 2. If slug is a plain text title without ID, resolve via TMDB Search
     if (!tmdbId) {
-      const localMatch = MOCK_MEDIA.find((m) => m.type === "movie" && m.slug === slugOrId);
-      if (localMatch?.tmdbId) {
-        tmdbId = localMatch.tmdbId;
-      } else {
-        const searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", {
-          query: slugOrId.replace(/-/g, " "),
-        });
-        if (searchRes?.results?.[0]) {
-          tmdbId = searchRes.results[0].id;
-        }
+      const searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", {
+        query: slugOrId.replace(/^\d+-/, "").replace(/-/g, " "),
+      });
+      if (searchRes?.results && searchRes.results.length > 0) {
+        const matched = searchRes.results.find((r) =>
+          slugMatchesTitle(slugOrId, r.title, r.original_title)
+        ) || searchRes.results[0];
+        tmdbId = matched.id;
+        slugToTmdbIdCache.set(slugOrId, tmdbId);
       }
     }
 
     if (tmdbId) {
+      slugToTmdbIdCache.set(slugOrId, tmdbId);
       const data = await fetchFromTMDB<TMDBMovieDTO>(
         `/movie/${tmdbId}`,
         { append_to_response: "credits,videos,similar,release_dates,external_ids" },
@@ -781,19 +854,45 @@ export const MediaDataService = {
       );
 
       if (data) {
+        // Validation: If candidate ID resulted in a completely mismatched title, search TMDB for the real title
+        const isPureNumeric = /^\d+$/.test(slugOrId) || slugOrId.startsWith("tmdb-");
+        if (!isPureNumeric && !slugMatchesTitle(slugOrId, data.title, data.original_title)) {
+          const searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", {
+            query: slugOrId.replace(/^\d+-/, "").replace(/-/g, " "),
+          });
+          if (searchRes?.results && searchRes.results.length > 0) {
+            const matched = searchRes.results.find((r) =>
+              slugMatchesTitle(slugOrId, r.title, r.original_title)
+            ) || searchRes.results[0];
+            if (matched.id !== tmdbId) {
+              return this.getMovieDetails(String(matched.id));
+            }
+          }
+        }
+
         const movie = normalizeTMDBMovie(data);
         const related = (data.similar?.results || []).slice(0, 6).map((m) => normalizeTMDBMovie(m));
-        return { movie, related };
+        const result = { movie, related };
+
+        // Cache under multiple keys for instant lookup
+        movieDetailsCache.set(slugOrId, result);
+        if (movie.id) movieDetailsCache.set(movie.id, result);
+        if (movie.slug) movieDetailsCache.set(movie.slug, result);
+        if (movie.tmdbId) movieDetailsCache.set(String(movie.tmdbId), result);
+
+        return result;
       }
     }
 
     // Fallback to local mock if offline or not found on TMDB
-    const local = MOCK_MEDIA.find((m) => m.type === "movie" && m.slug === slugOrId);
+    const local = MOCK_MEDIA.find((m) => m.type === "movie" && (m.slug === slugOrId || m.id === slugOrId));
     if (local) {
       const related = MOCK_MEDIA.filter(
         (m) => m.type === "movie" && m.id !== local.id && m.genres.some((g) => local.genres.includes(g))
       ).slice(0, 6);
-      return { movie: local, related };
+      const result = { movie: local, related };
+      movieDetailsCache.set(slugOrId, result);
+      return result;
     }
 
     return null;
@@ -801,26 +900,46 @@ export const MediaDataService = {
 
   /**
    * Real TV Show Details & Related Shows
-   * Fetches full TV record, cast/crew, official trailers, full seasons list, and episodes.
+   * Fetches full TV record, cast/crew, official trailers, seasons list, and season 1 episodes.
+   * Includes title validation, memory caching, and progressive season loading.
    */
-  async getTVDetails(slugOrId: string): Promise<{ show: MediaItem; related: MediaItem[] } | null> {
-    let tmdbId = parseIdFromSlug(slugOrId);
+  async getTVDetails(
+    slugOrId: string,
+    fetchAllSeasons: boolean = false
+  ): Promise<{ show: MediaItem; related: MediaItem[] } | null> {
+    // 0. Instant Memory Cache
+    const cacheKey = `${slugOrId}::full=${fetchAllSeasons}`;
+    const cached = tvDetailsCache.get(cacheKey) || tvDetailsCache.get(slugOrId);
+    if (cached) return cached;
+
+    // 1. Check local mock media by exact slug, id, or stringified tmdbId first
+    let tmdbId: number | null = null;
+    const localMatch = MOCK_MEDIA.find(
+      (m) => m.type === "tv" && (m.slug === slugOrId || m.id === slugOrId || String(m.tmdbId) === slugOrId)
+    );
+    if (localMatch?.tmdbId) {
+      tmdbId = localMatch.tmdbId;
+    } else if (slugToTmdbIdCache.has(slugOrId)) {
+      tmdbId = slugToTmdbIdCache.get(slugOrId)!;
+    } else {
+      tmdbId = parseIdFromSlug(slugOrId);
+    }
 
     if (!tmdbId) {
-      const localMatch = MOCK_MEDIA.find((m) => m.type === "tv" && m.slug === slugOrId);
-      if (localMatch?.tmdbId) {
-        tmdbId = localMatch.tmdbId;
-      } else {
-        const searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
-          query: slugOrId.replace(/-/g, " "),
-        });
-        if (searchRes?.results?.[0]) {
-          tmdbId = searchRes.results[0].id;
-        }
+      const searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
+        query: slugOrId.replace(/^\d+-/, "").replace(/-/g, " "),
+      });
+      if (searchRes?.results && searchRes.results.length > 0) {
+        const matched = searchRes.results.find((r) =>
+          slugMatchesTitle(slugOrId, r.name, r.original_name)
+        ) || searchRes.results[0];
+        tmdbId = matched.id;
+        slugToTmdbIdCache.set(slugOrId, tmdbId);
       }
     }
 
     if (tmdbId) {
+      slugToTmdbIdCache.set(slugOrId, tmdbId);
       const data = await fetchFromTMDB<TMDBTVShowDTO>(
         `/tv/${tmdbId}`,
         { append_to_response: "credits,videos,similar,external_ids" },
@@ -828,44 +947,47 @@ export const MediaDataService = {
       );
 
       if (data) {
-        // Fetch Season 1 and Season 2 episodes to enrich episode tracking
+        // Validation: If candidate ID resulted in a completely mismatched title, search TMDB for the real title
+        const isPureNumeric = /^\d+$/.test(slugOrId) || slugOrId.startsWith("tmdb-");
+        if (!isPureNumeric && !slugMatchesTitle(slugOrId, data.name, data.original_name)) {
+          const searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
+            query: slugOrId.replace(/^\d+-/, "").replace(/-/g, " "),
+          });
+          if (searchRes?.results && searchRes.results.length > 0) {
+            const matched = searchRes.results.find((r) =>
+              slugMatchesTitle(slugOrId, r.name, r.original_name)
+            ) || searchRes.results[0];
+            if (matched.id !== tmdbId) {
+              return this.getTVDetails(String(matched.id), fetchAllSeasons);
+            }
+          }
+        }
+
+        // Optimized Season Loading:
+        // By default, fetch Season 1 immediately for ultra-fast SSR.
+        // If fetchAllSeasons is requested (e.g. for complete tracker workflow), fetch up to 8.
         let detailedSeasons: TVSeason[] = [];
         if (data.seasons && data.seasons.length > 0) {
           const regularSeasons = data.seasons.filter((s) => s.season_number > 0);
-          const firstSeason = regularSeasons.find((s) => s.season_number === 1) || regularSeasons[0];
-          const secondSeason = regularSeasons.find((s) => s.season_number === 2);
+          const seasonsToFetch = fetchAllSeasons ? regularSeasons.slice(0, 8) : regularSeasons.slice(0, 1);
 
-          const [season1Details, season2Details] = await Promise.all([
-            firstSeason
-              ? fetchFromTMDB<TMDBSeasonDTO>(`/tv/${tmdbId}/season/${firstSeason.season_number}`, {}, 3600)
-              : null,
-            secondSeason
-              ? fetchFromTMDB<TMDBSeasonDTO>(`/tv/${tmdbId}/season/2`, {}, 3600)
-              : null,
-          ]);
+          const seasonDetailsList = await Promise.all(
+            seasonsToFetch.map((s) =>
+              fetchFromTMDB<TMDBSeasonDTO>(`/tv/${tmdbId}/season/${s.season_number}`, {}, 3600)
+            )
+          );
 
-          detailedSeasons = regularSeasons.map((s) => {
+          detailedSeasons = regularSeasons.map((s, idx) => {
+            const seasonDetails = idx < seasonDetailsList.length ? seasonDetailsList[idx] : null;
             let episodes: TVEpisode[] = [];
 
-            if (s.season_number === firstSeason?.season_number && season1Details?.episodes) {
-              episodes = season1Details.episodes.map((ep) => ({
+            if (seasonDetails?.episodes && seasonDetails.episodes.length > 0) {
+              episodes = seasonDetails.episodes.map((ep) => ({
                 id: `tmdb-ep-${data.id}-s${ep.season_number}-e${ep.episode_number}`,
                 episodeNumber: ep.episode_number,
                 seasonNumber: ep.season_number,
                 title: ep.name || `Episode ${ep.episode_number}`,
                 synopsis: ep.overview || `An essential episode in Season ${ep.season_number}.`,
-                runtimeMinutes: ep.runtime || 50,
-                stillUrl: tmdbImage(ep.still_path || data.backdrop_path, "w780"),
-                airDate: ep.air_date || "",
-                rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
-              }));
-            } else if (s.season_number === 2 && season2Details?.episodes) {
-              episodes = season2Details.episodes.map((ep) => ({
-                id: `tmdb-ep-${data.id}-s2-e${ep.episode_number}`,
-                episodeNumber: ep.episode_number,
-                seasonNumber: 2,
-                title: ep.name || `Episode ${ep.episode_number}`,
-                synopsis: ep.overview || `An essential episode in Season 2.`,
                 runtimeMinutes: ep.runtime || 50,
                 stillUrl: tmdbImage(ep.still_path || data.backdrop_path, "w780"),
                 airDate: ep.air_date || "",
@@ -899,29 +1021,44 @@ export const MediaDataService = {
 
         const show = normalizeTMDBTV(data, { seasons: detailedSeasons });
         const related = (data.similar?.results || []).slice(0, 6).map((t) => normalizeTMDBTV(t));
-        return { show, related };
+        const result = { show, related };
+
+        // Cache under multiple keys for instant lookup
+        tvDetailsCache.set(cacheKey, result);
+        tvDetailsCache.set(slugOrId, result);
+        if (show.id) tvDetailsCache.set(show.id, result);
+        if (show.slug) tvDetailsCache.set(show.slug, result);
+        if (show.tmdbId) tvDetailsCache.set(String(show.tmdbId), result);
+
+        return result;
       }
     }
 
-    const local = MOCK_MEDIA.find((m) => m.type === "tv" && m.slug === slugOrId);
+    const local = MOCK_MEDIA.find((m) => m.type === "tv" && (m.slug === slugOrId || m.id === slugOrId));
     if (local) {
       const related = MOCK_MEDIA.filter(
         (m) => m.type === "tv" && m.id !== local.id && m.genres.some((g) => local.genres.includes(g))
       ).slice(0, 6);
-      return { show: local, related };
+      const result = { show: local, related };
+      tvDetailsCache.set(slugOrId, result);
+      return result;
     }
 
     return null;
   },
 
   /**
-   * Real Season Episode Details
+   * Real Season Episode Details with In-Memory Caching
    */
   async getTVSeason(tvId: number, seasonNumber: number): Promise<TVSeason | null> {
+    const cacheKey = `${tvId}-s${seasonNumber}`;
+    const cached = seasonEpisodesCache.get(cacheKey);
+    if (cached) return cached;
+
     const data = await fetchFromTMDB<TMDBSeasonDTO>(`/tv/${tvId}/season/${seasonNumber}`);
     if (!data) return null;
 
-    return {
+    const result: TVSeason = {
       seasonNumber: data.season_number,
       title: data.name,
       overview: data.overview || `Season ${data.season_number}`,
@@ -939,6 +1076,8 @@ export const MediaDataService = {
         rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
       })),
     };
+    seasonEpisodesCache.set(cacheKey, result);
+    return result;
   },
 
   /**
@@ -1141,7 +1280,7 @@ export const MediaDataService = {
       (options.originCountry && options.originCountry !== "All Countries") ||
       (options.minRating && options.minRating > 0) ||
       (options.maxRuntime && options.maxRuntime < 360) ||
-      (options.sortBy && options.sortBy !== "popularity.desc")
+      (options.sortBy && options.sortBy !== "popularity.desc" && category !== "trending")
     );
 
     const today = new Date().toISOString().split("T")[0];
@@ -1178,6 +1317,12 @@ export const MediaDataService = {
         params["vote_count.gte"] = 100;
       } else {
         params.sort_by = options.sortBy || "popularity.desc";
+      }
+
+      // Safeguard: When sorting by rating, ALWAYS enforce a minimum vote count
+      // so TMDB returns verified titles instead of obscure 1-vote entries
+      if (typeof params.sort_by === "string" && params.sort_by.includes("vote_average") && !params["vote_count.gte"]) {
+        params["vote_count.gte"] = isTV ? 80 : 150;
       }
 
       if (options.genreId) params.with_genres = options.genreId;
@@ -1274,7 +1419,8 @@ export const MediaDataService = {
         );
       } else if (category === "trending") {
         // Show limited top trending movies (top 16) with verified recognition
-        items = items.filter((m) => (m.tmdbVoteCount || 0) >= 30 && m.posterUrl).slice(0, 16);
+        const filtered = items.filter((m) => (m.tmdbVoteCount || 0) >= 15 && m.posterUrl).slice(0, 16);
+        items = filtered.length > 0 ? filtered : items.filter((m) => m.posterUrl).slice(0, 16);
       }
 
       return {
@@ -1336,7 +1482,8 @@ export const MediaDataService = {
         );
       } else if (category === "trending") {
         // Show limited top trending television series (top 16)
-        items = items.filter((t) => (t.tmdbVoteCount || 0) >= 20 && t.posterUrl).slice(0, 16);
+        const filtered = items.filter((t) => (t.tmdbVoteCount || 0) >= 10 && t.posterUrl).slice(0, 16);
+        items = filtered.length > 0 ? filtered : items.filter((t) => t.posterUrl).slice(0, 16);
       }
 
       return {
@@ -1392,8 +1539,10 @@ export const MediaDataService = {
       movies = movies.filter((m) => (m.tmdbVoteCount || 0) >= 150 && (m.tmdbVoteCount || 0) <= 2500 && m.posterUrl);
       tvs = tvs.filter((t) => (t.tmdbVoteCount || 0) >= 80 && (t.tmdbVoteCount || 0) <= 1500 && t.posterUrl);
     } else if (category === "trending") {
-      movies = movies.filter((m) => (m.tmdbVoteCount || 0) >= 30 && m.posterUrl).slice(0, 8);
-      tvs = tvs.filter((t) => (t.tmdbVoteCount || 0) >= 20 && t.posterUrl).slice(0, 8);
+      const filteredMovies = movies.filter((m) => (m.tmdbVoteCount || 0) >= 15 && m.posterUrl).slice(0, 8);
+      movies = filteredMovies.length > 0 ? filteredMovies : movies.filter((m) => m.posterUrl).slice(0, 8);
+      const filteredTvs = tvs.filter((t) => (t.tmdbVoteCount || 0) >= 10 && t.posterUrl).slice(0, 8);
+      tvs = filteredTvs.length > 0 ? filteredTvs : tvs.filter((t) => t.posterUrl).slice(0, 8);
     }
 
     // Interleave movie and TV results 1-to-1

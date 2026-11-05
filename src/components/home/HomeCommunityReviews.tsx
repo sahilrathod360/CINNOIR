@@ -5,9 +5,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { Star, Heart, AlertTriangle, MessageSquare, ArrowRight } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { MOCK_REVIEWS } from "@/data/mockData";
+import { useHydrated } from "@/hooks/useHydrated";
 
 export default function HomeCommunityReviews() {
+  const isHydrated = useHydrated();
   const { reviews, toggleLikeReview } = useCinnoirStore();
+  const activeReviews = isHydrated ? reviews : MOCK_REVIEWS;
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
 
   const toggleSpoiler = (id: string) => {
@@ -40,7 +44,7 @@ export default function HomeCommunityReviews() {
 
       {/* Reviews Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {reviews.slice(0, 4).map((rev) => {
+        {activeReviews.slice(0, 4).map((rev) => {
           const isRevealed = revealedSpoilers[rev.id];
           return (
             <div

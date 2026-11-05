@@ -3,12 +3,15 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Bookmark, CheckCircle2, ArrowRight, Layers, Clock } from "lucide-react";
-import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useCinnoirStore, INITIAL_WATCHLIST } from "@/store/useCinnoirStore";
 import { MOCK_MEDIA } from "@/data/mockData";
+import { useHydrated } from "@/hooks/useHydrated";
 
 export default function HomeWatchlistShowcase() {
+  const isHydrated = useHydrated();
   const { watchlist } = useCinnoirStore();
-  const watchlistEntries = Object.entries(watchlist).slice(0, 4);
+  const activeWatchlist = isHydrated ? watchlist : INITIAL_WATCHLIST;
+  const watchlistEntries = Object.entries(activeWatchlist).slice(0, 4);
 
   return (
     <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-6">
@@ -32,7 +35,7 @@ export default function HomeWatchlistShowcase() {
               href="/watchlist"
               className="px-6 py-3 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] font-semibold text-xs uppercase tracking-wider transition-all flex items-center gap-2 border border-white/10"
             >
-              <span>View Your Library ({Object.keys(watchlist).length})</span>
+              <span>View Your Library ({Object.keys(activeWatchlist).length})</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

@@ -18,24 +18,45 @@ import {
   Award,
   Layers,
 } from "lucide-react";
-import { MOCK_THIS_OR_THAT_MATCHUPS } from "@/data/mockData";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { ThisOrThatMatchup } from "@/types";
+import { ThisOrThatItem, ThisOrThatMatchup } from "@/types";
 
 export default function ThisOrThatPage() {
-  const { thisOrThatVotes, recordThisOrThatVote, clearThisOrThatHistory } = useCinnoirStore();
+  const { thisOrThatVotes, recordThisOrThatVote, clearThisOrThatHistory, mediaCatalog } = useCinnoirStore();
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedInCurrent, setSelectedInCurrent] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
   const [sessionCompleted, setSessionCompleted] = useState(false);
 
-  // Available matchups filtered by type
-  const availableMatchups = MOCK_THIS_OR_THAT_MATCHUPS.filter((m) => {
-    if (filterType === "movie") return m.itemA.type === "movie" && m.itemB.type === "movie";
-    if (filterType === "tv") return m.itemA.type === "tv" && m.itemB.type === "tv";
-    return true;
-  });
+  const availableMatchups = Object.values(mediaCatalog)
+    .filter((media) => filterType === "all" || media.type === filterType)
+    .sort((a, b) => b.communityRating - a.communityRating)
+    .slice(0, 12)
+    .reduce<ThisOrThatMatchup[]>((matchups, media, index, source) => {
+      const opponent = source[index + 1];
+      if (!opponent) return matchups;
+      const toItem = (item: typeof media): ThisOrThatItem => ({
+        id: item.id,
+        title: item.title,
+        type: item.type,
+        year: item.releaseYear,
+        posterUrl: item.posterUrl,
+        backdropUrl: item.backdropUrl,
+        genres: item.genres,
+        communityRating: item.communityRating,
+        tagline: item.tagline,
+        synopsis: item.synopsis,
+        highlights: [...item.themes, ...item.storytellingPreferences].slice(0, 3),
+      });
+      matchups.push({
+        id: `session-${media.id}-${opponent.id}`,
+        category: media.genres.find((genre) => opponent.genres.includes(genre)) || "Cinematic signal",
+        itemA: toItem(media),
+        itemB: toItem(opponent),
+      });
+      return matchups;
+    }, []);
 
   const currentMatchup: ThisOrThatMatchup | undefined = availableMatchups[currentIndex];
 
@@ -43,6 +64,8 @@ export default function ThisOrThatPage() {
   useEffect(() => {
     if (currentMatchup) {
       const existingVote = thisOrThatVotes.find((v) => v.matchupId === currentMatchup.id);
+      // Sync the active matchup with persisted voting history.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSelectedInCurrent(existingVote ? existingVote.selectedItemId : null);
     }
   }, [currentIndex, currentMatchup, thisOrThatVotes]);
@@ -376,7 +399,7 @@ export default function ThisOrThatPage() {
             </h4>
             <div className="space-y-2">
               {thisOrThatVotes.map((vote, idx) => {
-                const match = MOCK_THIS_OR_THAT_MATCHUPS.find((m) => m.id === vote.matchupId);
+                const match = availableMatchups.find((m) => m.id === vote.matchupId);
                 const winner =
                   match?.itemA.id === vote.selectedItemId
                     ? match.itemA

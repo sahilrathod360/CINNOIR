@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import MediaImage from "@/components/media/MediaImage";
 import { Star, Bookmark, Check, Film, Tv } from "lucide-react";
 import { MediaItem } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 
 interface MediaPosterCardProps {
   media: MediaItem;
@@ -13,14 +15,27 @@ interface MediaPosterCardProps {
 }
 
 export default function MediaPosterCard({ media, priority = false }: MediaPosterCardProps) {
+  const router = useRouter();
+  const isHydrated = useHydrated();
   const { watchlist, setWatchlistStatus, userRatings } = useCinnoirStore();
   const [isHovered, setIsHovered] = useState(false);
 
-  const watchlistItem = watchlist[media.id];
+  const watchlistItem = isHydrated ? watchlist[media.id] : undefined;
   const isBookmarked = !!watchlistItem;
-  const userRating = userRatings[media.id]?.rating;
+  const userRating = isHydrated ? userRatings[media.id]?.rating : undefined;
 
   const targetUrl = `/${media.type}/${media.slug}`;
+
+  const handleMouseEnter = useCallback(() => {
+    setIsHovered(true);
+    try {
+      router.prefetch(targetUrl);
+    } catch {}
+  }, [router, targetUrl]);
+
+  const handleMouseLeave = useCallback(() => {
+    setIsHovered(false);
+  }, []);
 
   const toggleBookmark = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -35,15 +50,15 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
   return (
     <div
       className="group relative flex flex-col rounded-xl overflow-hidden bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/50 transition-all duration-300 hover:shadow-[0_16px_40px_rgba(0,0,0,0.85)] w-full"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       style={{
         transform: isHovered ? "translateY(-4px)" : "none",
         transition: "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease",
       }}
     >
       {/* Poster Image Container (Guaranteed 2:3 aspect ratio) */}
-      <Link href={targetUrl} className="relative aspect-[2/3] w-full block overflow-hidden bg-[#09090B]">
+      <Link href={targetUrl} prefetch={false} className="relative aspect-[2/3] w-full block overflow-hidden bg-[#09090B]">
         <MediaImage
           src={media.posterUrl}
           alt={media.title}

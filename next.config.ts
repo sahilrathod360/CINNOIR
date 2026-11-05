@@ -15,6 +15,14 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "m.media-amazon.com",
       },
+      {
+        protocol: "https",
+        hostname: "cdn.watchmode.com",
+      },
+      {
+        protocol: "https",
+        hostname: "static.tvmaze.com",
+      },
     ],
   },
 };

@@ -126,7 +126,7 @@ export const TVmazeService = {
       // 1. Try IMDb lookup first (most accurate)
       if (params.imdbId) {
         const imdbUrl = `https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(params.imdbId)}`;
-        const res = await fetch(imdbUrl);
+        const res = await fetch(imdbUrl, { signal: AbortSignal.timeout(3500) });
         if (res.ok) {
           rawShow = await res.json();
         }
@@ -135,7 +135,7 @@ export const TVmazeService = {
       // 2. Try TheTVDB lookup if IMDb wasn't found
       if (!rawShow && params.tvdbId) {
         const tvdbUrl = `https://api.tvmaze.com/lookup/shows?thetvdb=${params.tvdbId}`;
-        const res = await fetch(tvdbUrl);
+        const res = await fetch(tvdbUrl, { signal: AbortSignal.timeout(3500) });
         if (res.ok) {
           rawShow = await res.json();
         }
@@ -144,7 +144,7 @@ export const TVmazeService = {
       // 3. Fallback: Search by title if external IDs failed or were absent
       if (!rawShow && params.title) {
         const searchUrl = `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(params.title)}`;
-        const res = await fetch(searchUrl);
+        const res = await fetch(searchUrl, { signal: AbortSignal.timeout(3500) });
         if (res.ok) {
           const candidate: TVmazeRawShow = await res.json();
           // Verify title or year match if candidate returned
@@ -204,7 +204,7 @@ export const TVmazeService = {
 
     try {
       const url = `https://api.tvmaze.com/shows/${tvmazeId}/episodes`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
       if (!res.ok) {
         return [];
       }

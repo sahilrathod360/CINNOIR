@@ -187,15 +187,6 @@ export interface CustomList {
   creatorUsername: string;
 }
 
-export interface MoodboardEntry {
-  id: string;
-  mediaId: string;
-  quote: string;
-  note: string;
-  theme: string;
-  createdAt: string;
-}
-
 export interface ThisOrThatItem {
   id: string;
   title: string;

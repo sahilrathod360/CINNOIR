@@ -16,6 +16,7 @@ import {
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MOCK_MEDIA, MOCK_GENRES } from "@/data/mockData";
 import { MediaItem } from "@/types";
+import { requestJson } from "@/lib/api-client";
 
 export default function SearchCommandPalette() {
   const router = useRouter();
@@ -56,7 +57,10 @@ export default function SearchCommandPalette() {
         inputRef.current?.focus();
       }, 50);
     } else {
+      // Reset transient search state when the modal closes.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setQuery("");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLiveResults([]);
     }
   }, [isSearchOpen]);
@@ -64,31 +68,34 @@ export default function SearchCommandPalette() {
   // Live debounced TMDB API search
   useEffect(() => {
     if (!query.trim()) {
+      // Clear stale results when the external search input becomes empty.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLiveResults([]);
-      setIsSearching(false);
       return;
     }
 
+    // The request lifecycle owns this transient loading state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsSearching(true);
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `/api/media/search?query=${encodeURIComponent(query.trim())}&type=${filterType}`
+        const data = await requestJson<{ results?: MediaItem[] }>(
+          `/api/media/search?query=${encodeURIComponent(query.trim())}&type=${filterType}`,
+          { signal: controller.signal }
         );
-        if (res.ok) {
-          const data = await res.json();
-          if (data.results && Array.isArray(data.results)) {
-            setLiveResults(data.results);
-          }
-        }
+        setLiveResults(Array.isArray(data.results) ? data.results : []);
       } catch (err) {
-        console.error("Search failed:", err);
+        if (!controller.signal.aborted) console.error("Search failed:", err);
       } finally {
-        setIsSearching(false);
+        if (!controller.signal.aborted) setIsSearching(false);
       }
     }, 280);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, filterType]);
 
   if (!isSearchOpen) return null;
@@ -302,7 +309,7 @@ export default function SearchCommandPalette() {
               </div>
               <p className="text-sm font-medium text-[#EDEAE3]">No cinema matches found</p>
               <p className="text-xs text-[#77777F] max-w-sm mx-auto">
-                No titles or directors matched "{query}". Try searching for another film, creator, or actor.
+                No titles or directors matched &quot;{query}&quot;. Try searching for another film, creator, or actor.
               </p>
             </div>
           )}

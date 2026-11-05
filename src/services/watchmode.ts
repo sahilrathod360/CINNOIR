@@ -67,7 +67,7 @@ export const WatchmodeService = {
 
     try {
       const url = `https://api.watchmode.com/v1/sources/?apiKey=${apiKey}&regions=${encodeURIComponent(region)}`;
-      const res = await fetch(url, { next: { revalidate: 86400 } });
+      const res = await fetch(url, { next: { revalidate: 86400 }, signal: AbortSignal.timeout(3500) });
       if (res.ok) {
         const list: WatchmodeProviderMeta[] = await res.json();
         if (Array.isArray(list)) {
@@ -143,8 +143,8 @@ export const WatchmodeService = {
 
       // Primary strategy: Watchmode supports direct tmdb id prefix: "movie-{id}" and "tv-{id}"
       const directId = `${params.type}-${params.tmdbId}`;
-      let sourcesUrl = `https://api.watchmode.com/v1/title/${directId}/sources/?apiKey=${apiKey}&regions=${region}`;
-      let res = await fetch(sourcesUrl);
+      const sourcesUrl = `https://api.watchmode.com/v1/title/${directId}/sources/?apiKey=${apiKey}&regions=${region}`;
+      const res = await fetch(sourcesUrl, { signal: AbortSignal.timeout(3500) });
       let rawSources: WatchmodeRawSource[] | null = null;
 
       if (res.ok) {
@@ -158,13 +158,13 @@ export const WatchmodeService = {
       if ((!rawSources || rawSources.length === 0) && params.imdbId) {
         try {
           const searchUrl = `https://api.watchmode.com/v1/search/?apiKey=${apiKey}&search_field=imdb_id&search_value=${encodeURIComponent(params.imdbId)}`;
-          const searchRes = await fetch(searchUrl);
+          const searchRes = await fetch(searchUrl, { signal: AbortSignal.timeout(3500) });
           if (searchRes.ok) {
             const searchData = await searchRes.json();
             const wmId = searchData.title_results?.[0]?.id;
             if (wmId) {
               const secondaryUrl = `https://api.watchmode.com/v1/title/${wmId}/sources/?apiKey=${apiKey}&regions=${region}`;
-              const secRes = await fetch(secondaryUrl);
+              const secRes = await fetch(secondaryUrl, { signal: AbortSignal.timeout(3500) });
               if (secRes.ok) {
                 const secJson = await secRes.json();
                 if (Array.isArray(secJson)) {

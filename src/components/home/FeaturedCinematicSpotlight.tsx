@@ -18,19 +18,21 @@ import {
 import { MediaItem } from "@/types";
 import { MOCK_MEDIA } from "@/data/mockData";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 
 interface FeaturedCinematicSpotlightProps {
   items?: MediaItem[];
 }
 
 export default function FeaturedCinematicSpotlight({ items }: FeaturedCinematicSpotlightProps) {
+  const isHydrated = useHydrated();
   const { watchlist, setWatchlistStatus } = useCinnoirStore();
   const spotlightItems = items && items.length > 0 ? items.slice(0, 4) : [MOCK_MEDIA[6], MOCK_MEDIA[7], MOCK_MEDIA[1]];
   const [activeIndex, setActiveIndex] = useState(0);
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
 
   const activeMedia = spotlightItems[activeIndex] || spotlightItems[0];
-  const isBookmarked = !!watchlist[activeMedia.id];
+  const isBookmarked = isHydrated ? !!watchlist[activeMedia.id] : false;
 
   const toggleWatchlist = () => {
     if (isBookmarked) {

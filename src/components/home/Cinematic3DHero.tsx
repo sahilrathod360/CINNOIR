@@ -172,11 +172,18 @@ export default function Cinematic3DHero() {
       };
       window.addEventListener("resize", handleResize);
 
-      // Animation Loop
-      const clock = new THREE.Clock();
+      let isVisible = true;
+      let animationFrameId: number | null = null;
+      const startTimestamp = performance.now();
+
       const animate = () => {
+        if (!isVisible) {
+          animationFrameId = null;
+          return;
+        }
+
         animationFrameId = requestAnimationFrame(animate);
-        const elapsed = clock.getElapsedTime();
+        const elapsed = (performance.now() - startTimestamp) * 0.001;
 
         // Smooth mouse dampening
         mouseX += (targetMouseX - mouseX) * 0.04;
@@ -200,13 +207,28 @@ export default function Cinematic3DHero() {
         renderer.render(scene, camera);
       };
 
+      const handleVisibilityChange = () => {
+        isVisible = !document.hidden;
+        if (isVisible && animationFrameId === null) {
+          animate();
+        } else if (!isVisible && animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+      };
+
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+
       animate();
       setIsLoaded(true);
 
       return () => {
         window.removeEventListener("mousemove", handleMouseMove);
         window.removeEventListener("resize", handleResize);
-        cancelAnimationFrame(animationFrameId);
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        if (animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+        }
         if (currentMount && renderer.domElement) {
           currentMount.removeChild(renderer.domElement);
         }

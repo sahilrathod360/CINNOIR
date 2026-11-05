@@ -14,6 +14,13 @@ export default function CinematicLivingBackground() {
   useEffect(() => {
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const motionDisabled = prefersReduced || reduceMotion || animIntensity === "off";
+    const isMobile = window.innerWidth < 768;
+    const isLowPowerDevice =
+      isMobile ||
+      (typeof navigator !== "undefined" &&
+        ((navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4) ||
+          ((navigator as Navigator & { deviceMemory?: number }).deviceMemory !== undefined &&
+            (navigator as Navigator & { deviceMemory?: number }).deviceMemory! <= 4)));
 
     const currentMount = mountRef.current;
     if (!currentMount) return;
@@ -25,31 +32,36 @@ export default function CinematicLivingBackground() {
     let foreDustMotes: THREE.Points;
     let projectorCone: THREE.Mesh;
     let projectorCone2: THREE.Mesh;
-    let animationFrameId: number;
+    let animationFrameId: number | null = null;
     let mouseX = 0;
     let mouseY = 0;
     let targetMouseX = 0;
     let targetMouseY = 0;
     let isVisible = true;
+    let cleanupFn: (() => void) | null = null;
+    const lookAtOrigin = new THREE.Vector3(0, 0, 0);
 
-    try {
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(
-        60,
-        window.innerWidth / window.innerHeight,
-        0.1,
-        1000
-      );
-      camera.position.z = 10;
+    // Defer WebGL setup to allow React DOM and initial page components to paint immediately
+    const initTimer = setTimeout(() => {
+      try {
+        if (!mountRef.current) return;
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(
+          60,
+          window.innerWidth / window.innerHeight,
+          0.1,
+          1000
+        );
+        camera.position.z = 10;
 
-      renderer = new THREE.WebGLRenderer({
-        alpha: true,
-        antialias: false,
-        powerPreference: "high-performance",
-      });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-      currentMount.appendChild(renderer.domElement);
+        renderer = new THREE.WebGLRenderer({
+          alpha: true,
+          antialias: false,
+          powerPreference: "high-performance",
+        });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1 : 1.5));
+        currentMount.appendChild(renderer.domElement);
 
       // Create glowing radial circular particle texture
       const createParticleTexture = (size = 32) => {
@@ -76,7 +88,7 @@ export default function CinematicLivingBackground() {
       const particleTexture = createParticleTexture(32);
 
       // 1. MIDGROUND CELLULOID PARTICLES
-      const count = animIntensity === "subtle" ? 350 : 750;
+      const count = motionDisabled || isLowPowerDevice ? 180 : animIntensity === "subtle" ? 350 : 750;
       const positions = new Float32Array(count * 3);
       const scales = new Float32Array(count);
       const colors = new Float32Array(count * 3);
@@ -127,7 +139,7 @@ export default function CinematicLivingBackground() {
       scene.add(mainParticles);
 
       // 2. FOREGROUND FLOATING LUMINOUS DUST MOTES
-      const foreCount = 60;
+      const foreCount = motionDisabled || isLowPowerDevice ? 24 : 60;
       const forePos = new Float32Array(foreCount * 3);
       const foreColors = new Float32Array(foreCount * 3);
 
@@ -200,26 +212,17 @@ export default function CinematicLivingBackground() {
         renderer.setSize(window.innerWidth, window.innerHeight);
       };
 
-      // Visibility change to pause loop when tab is backgrounded
-      const handleVisibilityChange = () => {
-        isVisible = !document.hidden;
-      };
-
-      window.addEventListener("mousemove", handleMouseMove, { passive: true });
-      window.addEventListener("resize", handleResize);
-      document.addEventListener("visibilitychange", handleVisibilityChange);
-
-      // Animation loop
-      let clock = new THREE.Clock();
+      const startTimestamp = performance.now();
 
       const renderFrame = () => {
-        if (!motionDisabled) {
-          animationFrameId = requestAnimationFrame(renderFrame);
+        if (!isVisible || motionDisabled) {
+          animationFrameId = null;
+          return;
         }
 
-        if (!isVisible) return;
+        animationFrameId = requestAnimationFrame(renderFrame);
 
-        const elapsedTime = clock.getElapsedTime();
+        const elapsedTime = (performance.now() - startTimestamp) * 0.001;
 
         // Smooth mouse lerping
         mouseX += (targetMouseX - mouseX) * 0.04;
@@ -240,36 +243,64 @@ export default function CinematicLivingBackground() {
 
         camera.position.x += (mouseX * 0.3 - camera.position.x) * 0.02;
         camera.position.y += (-mouseY * 0.3 - camera.position.y) * 0.02;
-        camera.lookAt(0, 0, 0);
+        camera.lookAt(lookAtOrigin);
 
         renderer.render(scene, camera);
       };
 
-      renderFrame();
+      // Visibility change to pause loop when tab is backgrounded
+      const handleVisibilityChange = () => {
+        isVisible = !document.hidden;
+        if (isVisible && !motionDisabled && animationFrameId === null) {
+          renderFrame();
+        } else if (!isVisible && animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+      };
 
-      return () => {
+      window.addEventListener("mousemove", handleMouseMove, { passive: true });
+      window.addEventListener("resize", handleResize);
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+
+      if (motionDisabled) {
+        // Render single static frame for reduced motion
+        renderer.render(scene, camera);
+      } else {
+        renderFrame();
+      }
+
+      cleanupFn = () => {
         window.removeEventListener("mousemove", handleMouseMove);
         window.removeEventListener("resize", handleResize);
         document.removeEventListener("visibilitychange", handleVisibilityChange);
-        cancelAnimationFrame(animationFrameId);
+        if (animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+        }
 
-        if (currentMount && renderer.domElement) {
+        if (currentMount && renderer?.domElement && renderer.domElement.parentNode === currentMount) {
           currentMount.removeChild(renderer.domElement);
         }
-        geom.dispose();
-        mat.dispose();
-        foreGeom.dispose();
-        foreMat.dispose();
-        coneGeom.dispose();
-        coneMat.dispose();
-        coneMat2.dispose();
-        particleTexture.dispose();
-        renderer.dispose();
+        geom?.dispose();
+        mat?.dispose();
+        foreGeom?.dispose();
+        foreMat?.dispose();
+        coneGeom?.dispose();
+        coneMat?.dispose();
+        coneMat2?.dispose();
+        particleTexture?.dispose();
+        renderer?.dispose();
       };
     } catch (error) {
       console.error("CINNOIR cinematic background failed to initialize:", error);
     }
-  }, [reduceMotion, animIntensity]);
+  }, 60);
+
+  return () => {
+    clearTimeout(initTimer);
+    if (cleanupFn) cleanupFn();
+  };
+}, [reduceMotion, animIntensity]);
 
   return (
     <div

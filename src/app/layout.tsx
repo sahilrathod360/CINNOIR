@@ -3,11 +3,9 @@ import { Cinzel, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
-import SearchCommandPalette from "@/components/search/SearchCommandPalette";
 import QuickNotificationToast from "@/components/shared/QuickNotificationToast";
-import NotificationDrawer from "@/components/layout/NotificationDrawer";
-import SettingsModal from "@/components/layout/SettingsModal";
 import CinematicLivingBackground from "@/components/layout/CinematicLivingBackground";
+import GlobalModals from "@/components/layout/GlobalModals";
 
 const cinzel = Cinzel({
   variable: "--font-cinzel",
@@ -56,14 +54,8 @@ export default function RootLayout({
         {/* Global Navigation */}
         <Navbar />
 
-        {/* Global Search Modal / Command Palette (Ctrl+K) */}
-        <SearchCommandPalette />
-
-        {/* Real Notification Center Drawer */}
-        <NotificationDrawer />
-
-        {/* Platform Preferences & Settings Modal */}
-        <SettingsModal />
+        {/* Global Modals, Notification Drawer & Search Command Palette */}
+        <GlobalModals />
 
         {/* Global Toast / Feedback */}
         <QuickNotificationToast />

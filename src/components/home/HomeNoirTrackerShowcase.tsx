@@ -15,10 +15,27 @@ import {
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MOCK_MEDIA } from "@/data/mockData";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
+import { useHydrated } from "@/hooks/useHydrated";
+
+const INITIAL_SEVERANCE_PROGRESS = {
+  watchedCount: 13,
+  totalCount: 15,
+  percentage: 87,
+  nextEpisode: {
+    episodeId: "tv-1-s2e5",
+    seasonNumber: 2,
+    episodeNumber: 5,
+    episodeTitle: "The Grim Barbarity of Optics and Design",
+    synopsis: "The severed team faces unprecedented restrictions as internal communications are intercepted.",
+    airDate: "2025-02-14",
+  },
+};
 
 export default function HomeNoirTrackerShowcase() {
-  const { trackedShows, toggleEpisodeWatched, getShowProgress } = useCinnoirStore();
-  const severanceProgress = getShowProgress("tv-1");
+  const isHydrated = useHydrated();
+  const { toggleEpisodeWatched, getShowProgress } = useCinnoirStore();
+  const liveProgress = getShowProgress("tv-1");
+  const severanceProgress = isHydrated ? liveProgress : INITIAL_SEVERANCE_PROGRESS;
   const severanceShow = MOCK_MEDIA.find((m) => m.id === "tv-1");
 
   return (
