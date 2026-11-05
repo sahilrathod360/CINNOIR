@@ -88,6 +88,81 @@ export default function ProfileClient({
 
   // Profile Edit State (Clean, modal handles its own input fields)
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [externalProfile, setExternalProfile] = useState<{
+    id?: string;
+    username?: string;
+    displayName?: string;
+    bio?: string;
+    avatarUrl?: string;
+    location?: string;
+    favoriteGenres?: string[];
+    favoriteMovieIds?: string[];
+    favoriteTVIds?: string[];
+    isPrivate?: boolean;
+    isFollowing?: boolean;
+    stats?: {
+      ratingsCount: number;
+      watchlistCount: number;
+      reviewsCount: number;
+      followersCount: number;
+      followingCount: number;
+    };
+  } | null>(null);
+  const [isFollowing, setIsFollowing] = useState(false);
+
+  useEffect(() => {
+    if (isOwnProfile) {
+      fetch("/api/profiles/me")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.profile) {
+            updateProfile({
+              displayName: data.profile.display_name,
+              username: data.profile.username,
+              bio: data.profile.bio,
+              avatarUrl: data.profile.avatar_url,
+              location: data.profile.location,
+              favoriteGenres: data.profile.favorite_genres || [],
+              favoriteMovieIds: data.profile.favorite_movie_ids || [],
+              favoriteTVIds: data.profile.favorite_tv_ids || [],
+              isPrivate: data.profile.is_private,
+            });
+          }
+        })
+        .catch(() => {});
+    } else if (username) {
+      fetch(`/api/profiles/${encodeURIComponent(username)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.profile) {
+            setExternalProfile(data.profile);
+            setIsFollowing(Boolean(data.profile.isFollowing));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isOwnProfile, username, updateProfile]);
+
+  const handleToggleFollow = async () => {
+    if (!externalProfile?.id) return;
+    const nextFollowing = !isFollowing;
+    setIsFollowing(nextFollowing);
+    try {
+      const res = await fetch("/api/social/follow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUserId: externalProfile.id,
+          action: nextFollowing ? "follow" : "unfollow",
+        }),
+      });
+      if (!res.ok) {
+        setIsFollowing(!nextFollowing);
+      }
+    } catch {
+      setIsFollowing(!nextFollowing);
+    }
+  };
 
   // Custom List Creator Modal State
   const [isCreateListOpen, setIsCreateListOpen] = useState(false);
@@ -344,7 +419,16 @@ export default function ProfileClient({
                 <span>Edit Profile</span>
               </button>
             ) : (
-              <span className="text-xs text-[#77777F] font-mono">Verified Member</span>
+              <button
+                onClick={handleToggleFollow}
+                className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  isFollowing
+                    ? "bg-[#17171B] border border-[#C5A46D]/40 text-[#C5A46D] hover:bg-white/5"
+                    : "bg-[#C5A46D] text-[#09090B] hover:bg-[#DFCA9F] shadow-[0_0_15px_rgba(197,164,109,0.2)]"
+                }`}
+              >
+                <span>{isFollowing ? "Following" : "Follow Curator"}</span>
+              </button>
             )}
           </div>
         </div>
@@ -1058,6 +1142,38 @@ export default function ProfileClient({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL: EDIT PROFILE & PREFERENCES */}
+      {isEditingProfile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
+          <div
+            className="absolute inset-0"
+            onClick={() => setIsEditingProfile(false)}
+            aria-hidden="true"
+          />
+          <div className="relative w-full max-w-2xl z-10 my-8">
+            <EditProfileModal
+              userProfile={userProfile}
+              mediaCatalog={mediaCatalog}
+              onSave={async (updated) => {
+                updateProfile(updated);
+                setIsEditingProfile(false);
+                try {
+                  await fetch("/api/profiles/me", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(updated),
+                  });
+                } catch {
+                  // Optimistic update persists locally
+                }
+              }}
+              onClose={() => setIsEditingProfile(false)}
+              onCacheMedia={cacheMedia}
+            />
+          </div>
         </div>
       )}
     </div>

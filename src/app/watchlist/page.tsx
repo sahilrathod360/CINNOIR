@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import {
   Bookmark,
@@ -9,7 +9,7 @@ import {
   Trash2,
   Compass,
 } from "lucide-react";
-import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useCinnoirStore, StoredWatchlistItem } from "@/store/useCinnoirStore";
 import { WatchlistStatus, MediaType, MediaItem } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 
@@ -24,12 +24,120 @@ const STATUS_TABS: { id: WatchlistStatus | "all"; label: string }[] = [
 type WatchlistSort = "added_desc" | "rating_desc" | "title_asc";
 
 export default function WatchlistPage() {
-  const { watchlist, setWatchlistStatus, updateWatchlistMeta, mediaCatalog } = useCinnoirStore();
+  const {
+    watchlist,
+    setWatchlistStatus,
+    updateWatchlistMeta,
+    mediaCatalog,
+    cacheMedia,
+  } = useCinnoirStore();
 
   const [activeTab, setActiveTab] = useState<WatchlistStatus | "all">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | MediaType>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<WatchlistSort>("added_desc");
+
+  // Fetch Supabase watchlist on mount for authenticated users
+  useEffect(() => {
+    fetch("/api/user/watchlist")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(async (data) => {
+        if (data?.items && Array.isArray(data.items)) {
+          for (const item of data.items) {
+            const rawStatus = item.status;
+            const mappedStatus: WatchlistStatus =
+              rawStatus === "plan_to_watch"
+                ? "want_to_watch"
+                : rawStatus === "completed"
+                ? "watched"
+                : (rawStatus as WatchlistStatus);
+
+            setWatchlistStatus(item.media_id, mappedStatus);
+            if (item.priority || item.note) {
+              updateWatchlistMeta(item.media_id, {
+                priority: (item.priority as 1 | 2 | 3) || 2,
+                note: item.note || undefined,
+              });
+            }
+
+            // Hydrate media details if not currently cached
+            if (!mediaCatalog[item.media_id]) {
+              const isTv = item.media_id.includes("tv");
+              const rawId = item.media_id
+                .replace(/^tmdb-(movie|tv)-/, "")
+                .replace(/^[mtv]-/, "");
+              const endpoint = isTv
+                ? `/api/media/tv-details/${rawId}`
+                : `/api/media/movie-details/${rawId}`;
+              fetch(endpoint)
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                  const media = d?.movie || d?.show;
+                  if (media) cacheMedia(media);
+                })
+                .catch(() => {});
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  }, [setWatchlistStatus, updateWatchlistMeta, mediaCatalog, cacheMedia]);
+
+  const handleRemove = async (mediaId: string) => {
+    setWatchlistStatus(mediaId, null);
+    try {
+      await fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(mediaId)}`, {
+        method: "DELETE",
+      });
+    } catch {
+      // Optimistic update
+    }
+  };
+
+  const handleStatusChange = async (mediaId: string, nextStatus: WatchlistStatus) => {
+    setWatchlistStatus(mediaId, nextStatus);
+    try {
+      await fetch("/api/user/watchlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mediaId,
+          status:
+            nextStatus === "want_to_watch"
+              ? "plan_to_watch"
+              : nextStatus === "watched"
+              ? "completed"
+              : nextStatus,
+          priority: watchlist[mediaId]?.priority || 2,
+          note: watchlist[mediaId]?.note || undefined,
+        }),
+      });
+    } catch {
+      // Optimistic update
+    }
+  };
+
+  const handleMetaUpdate = async (
+    mediaId: string,
+    meta: Partial<Pick<StoredWatchlistItem, "priority" | "note">>
+  ) => {
+    updateWatchlistMeta(mediaId, meta);
+    try {
+      const current = watchlist[mediaId];
+      await fetch("/api/user/watchlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mediaId,
+          status: current?.status || "want_to_watch",
+          priority: meta.priority ?? current?.priority ?? 2,
+          note: meta.note ?? current?.note ?? undefined,
+        }),
+      });
+    } catch {
+      // Optimistic update
+    }
+  };
 
   // Collect media items present in watchlist
   const watchlistEntries = useMemo(() => {
@@ -119,7 +227,7 @@ export default function WatchlistPage() {
         <div className="flex items-center p-1 rounded-xl bg-[#17171B] border border-white/8">
           <button
             onClick={() => setTypeFilter("all")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
               typeFilter === "all"
                 ? "bg-[#C5A46D] text-[#09090B]"
                 : "text-[#77777F] hover:text-[#EDEAE3]"
@@ -129,7 +237,7 @@ export default function WatchlistPage() {
           </button>
           <button
             onClick={() => setTypeFilter("movie")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
               typeFilter === "movie"
                 ? "bg-[#C5A46D] text-[#09090B]"
                 : "text-[#77777F] hover:text-[#EDEAE3]"
@@ -139,7 +247,7 @@ export default function WatchlistPage() {
           </button>
           <button
             onClick={() => setTypeFilter("tv")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
               typeFilter === "tv"
                 ? "bg-[#C5A46D] text-[#09090B]"
                 : "text-[#77777F] hover:text-[#EDEAE3]"
@@ -216,10 +324,19 @@ export default function WatchlistPage() {
               {/* Status Switcher Quick Ribbon below card */}
               <div className="mt-2 space-y-2 rounded-lg border border-white/5 bg-[#17171B] p-2 text-[10px]">
                 <div className="flex items-center justify-between">
-                  <span className="font-medium capitalize text-[#C5A46D]">{status.replace(/_/g, " ")}</span>
+                  <select
+                    value={status}
+                    onChange={(e) => handleStatusChange(media.id, e.target.value as WatchlistStatus)}
+                    className="font-medium bg-transparent text-[#C5A46D] border-none focus:outline-none cursor-pointer text-[10px]"
+                  >
+                    <option value="want_to_watch">Want to Watch</option>
+                    <option value="watching">Watching</option>
+                    <option value="watched">Watched</option>
+                    <option value="dropped">Dropped</option>
+                  </select>
                   <button
-                    onClick={() => setWatchlistStatus(media.id, null)}
-                    className="p-0.5 text-[#77777F] transition-colors hover:text-[#9C323D]"
+                    onClick={() => handleRemove(media.id)}
+                    className="p-0.5 text-[#77777F] transition-colors hover:text-[#9C323D] cursor-pointer"
                     title="Remove from watchlist"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -228,8 +345,12 @@ export default function WatchlistPage() {
                 <select
                   aria-label={`Priority for ${media.title}`}
                   value={watchlist[media.id]?.priority || 2}
-                  onChange={(event) => updateWatchlistMeta(media.id, { priority: Number(event.target.value) as 1 | 2 | 3 })}
-                  className="w-full rounded bg-[#09090B] px-2 py-1 text-[#EDEAE3]"
+                  onChange={(event) =>
+                    handleMetaUpdate(media.id, {
+                      priority: Number(event.target.value) as 1 | 2 | 3,
+                    })
+                  }
+                  className="w-full rounded bg-[#09090B] px-2 py-1 text-[#EDEAE3] cursor-pointer"
                 >
                   <option value="1">Priority: High</option>
                   <option value="2">Priority: Normal</option>
@@ -237,9 +358,11 @@ export default function WatchlistPage() {
                 </select>
                 <input
                   aria-label={`Note for ${media.title}`}
-                  value={watchlist[media.id]?.note || ""}
-                  onChange={(event) => updateWatchlistMeta(media.id, { note: event.target.value })}
-                  placeholder="Personal note..."
+                  defaultValue={watchlist[media.id]?.note || ""}
+                  onBlur={(event) =>
+                    handleMetaUpdate(media.id, { note: event.target.value.trim() })
+                  }
+                  placeholder="Personal note (press Tab to save)..."
                   className="w-full rounded bg-[#09090B] px-2 py-1 text-[#EDEAE3] placeholder:text-[#77777F]"
                 />
               </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -20,12 +20,16 @@ import {
   Layers,
   MessageSquare,
   Radio,
+  Flag,
 } from "lucide-react";
-import { MediaItem, WatchlistStatus, TVSeason, TVEpisode, TVmazeShowInfo, TVmazeEpisode } from "@/types";
+import { MediaItem, WatchlistStatus, TVSeason, TVEpisode, TVmazeShowInfo, TVmazeEpisode, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import StarRatingWidget from "@/components/media/StarRatingWidget";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
+import ReactionPicker from "@/components/community/ReactionPicker";
+import ReportModal from "@/components/community/ReportModal";
+import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
 
 interface TVDetailClientProps {
   show: MediaItem;
@@ -46,6 +50,8 @@ export default function TVDetailClient({
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewContainsSpoilers, setReviewContainsSpoilers] = useState(false);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
+  const [dbReviews, setDbReviews] = useState<UserReview[]>([]);
+  const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
 
   // TVmaze Supplementary Data States
   const [tvmazeInfo, setTvmazeInfo] = useState<TVmazeShowInfo | null>(null);
@@ -105,8 +111,62 @@ export default function TVDetailClient({
   const watchlistItem = watchlist[show.id];
   const currentStatus = watchlistItem?.status;
 
-  // TV Reviews
-  const showReviews = reviews.filter((r) => r.mediaId === show.id);
+  // Load reviews from database
+  useEffect(() => {
+    fetch(`/api/reviews?mediaId=${encodeURIComponent(show.id)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.reviews && Array.isArray(data.reviews)) {
+          setDbReviews(
+            data.reviews.map(
+              (r: {
+                id: string;
+                media_id: string;
+                rating: number;
+                review_text: string;
+                contains_spoilers: boolean;
+                created_at: string;
+                likes_count: number;
+                profiles?: { username?: string; display_name?: string; avatar_url?: string | null };
+              }) => ({
+                id: r.id,
+                mediaId: r.media_id,
+                mediaTitle: show.title,
+                mediaType: "tv" as const,
+                mediaPoster: show.posterUrl,
+                mediaYear: show.releaseYear,
+                authorName: r.profiles?.display_name || r.profiles?.username || "Curator",
+                authorUsername: r.profiles?.username || "curator",
+                authorAvatar:
+                  r.profiles?.avatar_url ||
+                  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+                rating: r.rating as 1 | 2 | 3 | 4 | 5,
+                reviewText: r.review_text,
+                containsSpoilers: r.contains_spoilers,
+                createdAt: r.created_at,
+                likesCount: r.likes_count || 0,
+                isLikedByCurrentUser: false,
+              })
+            )
+          );
+        }
+      })
+      .catch(() => {});
+  }, [show.id, show.title, show.posterUrl, show.releaseYear]);
+
+  // TV Reviews: merge store reviews and db reviews, deduplicated by id
+  const showReviews = useMemo(() => {
+    const local = reviews.filter((r) => r.mediaId === show.id);
+    const seen = new Set(local.map((r) => r.id));
+    const merged = [...local];
+    for (const d of dbReviews) {
+      if (!seen.has(d.id)) {
+        merged.push(d);
+        seen.add(d.id);
+      }
+    }
+    return merged;
+  }, [reviews, dbReviews, show.id]);
 
   // Generate realistic seasons and episodes if not explicitly nested
   const defaultFallbackSeason: TVSeason = {
@@ -168,18 +228,40 @@ export default function TVDetailClient({
   const activeSeason =
     seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0] || defaultFallbackSeason;
 
-  const handleStatusChange = (status: WatchlistStatus) => {
-    if (currentStatus === status) {
-      setWatchlistStatus(show.id, null);
-    } else {
-      setWatchlistStatus(show.id, status);
+  const handleStatusChange = async (status: WatchlistStatus) => {
+    const nextStatus = currentStatus === status ? null : status;
+    setWatchlistStatus(show.id, nextStatus);
+
+    try {
+      if (nextStatus) {
+        await fetch("/api/user/watchlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mediaId: show.id,
+            status:
+              nextStatus === "want_to_watch"
+                ? "plan_to_watch"
+                : nextStatus === "watched"
+                ? "completed"
+                : nextStatus,
+          }),
+        });
+      } else {
+        await fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(show.id)}`, {
+          method: "DELETE",
+        });
+      }
+    } catch {
+      // Optimistic update persists locally in store
     }
   };
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewText.trim()) return;
 
+    const trimmed = reviewText.trim();
     addReview({
       mediaId: show.id,
       mediaTitle: show.title,
@@ -188,14 +270,30 @@ export default function TVDetailClient({
       mediaYear: show.releaseYear,
       authorName: "Cinnoir Member",
       authorUsername: "cinnoir_member",
-      authorAvatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+      authorAvatar:
+        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
       rating: reviewRating as 1 | 2 | 3 | 4 | 5,
-      reviewText: reviewText.trim(),
+      reviewText: trimmed,
       containsSpoilers: reviewContainsSpoilers,
     });
 
     setReviewText("");
     setShowReviewForm(false);
+
+    try {
+      await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mediaId: show.id,
+          rating: reviewRating,
+          reviewText: trimmed,
+          containsSpoilers: reviewContainsSpoilers,
+        }),
+      });
+    } catch {
+      // Local optimistic review is already registered
+    }
   };
 
   return (
@@ -681,31 +779,48 @@ export default function TVDetailClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-4 border-t border-white/5 text-xs text-[#77777F]">
-                    <span>
-                      {new Date(rev.createdAt).toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                    </span>
+                  {/* Reactions, Report, Likes and Date */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-white/5 text-xs text-[#77777F]">
+                    <div className="flex items-center gap-2">
+                      <ReactionPicker targetType="review" targetId={rev.id} />
+                      <button
+                        onClick={() => setReportingTarget({ id: rev.id, type: "review" })}
+                        className="p-1 rounded text-[#77777F] hover:text-[#9C323D] transition-colors cursor-pointer"
+                        title="Flag review for moderation"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
 
-                    <button
-                      onClick={() => toggleLikeReview(rev.id)}
-                      className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        rev.isLikedByCurrentUser
-                          ? "text-[#C5A46D]"
-                          : "hover:text-[#EDEAE3]"
-                      }`}
-                    >
-                      <Heart
-                        className={`w-3.5 h-3.5 ${
-                          rev.isLikedByCurrentUser ? "fill-[#C5A46D]" : ""
+                    <div className="flex items-center gap-3">
+                      <span>
+                        {new Date(rev.createdAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </span>
+
+                      <button
+                        onClick={() => toggleLikeReview(rev.id)}
+                        className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          rev.isLikedByCurrentUser
+                            ? "text-[#C5A46D]"
+                            : "hover:text-[#EDEAE3]"
                         }`}
-                      />
-                      <span>{rev.likesCount}</span>
-                    </button>
+                      >
+                        <Heart
+                          className={`w-3.5 h-3.5 ${
+                            rev.isLikedByCurrentUser ? "fill-[#C5A46D]" : ""
+                          }`}
+                        />
+                        <span>{rev.likesCount}</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Comments / Replies Section */}
+                  <ReviewCommentsSection reviewId={rev.id} />
                 </div>
               );
             })}
@@ -757,6 +872,15 @@ export default function TVDetailClient({
             />
           </div>
         </div>
+      )}
+      {/* REPORT MODAL */}
+      {reportingTarget && (
+        <ReportModal
+          targetType={reportingTarget.type}
+          targetId={reportingTarget.id}
+          isOpen={true}
+          onClose={() => setReportingTarget(null)}
+        />
       )}
     </div>
   );

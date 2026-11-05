@@ -109,6 +109,57 @@ export default function NoirTrackerPage() {
   const trackedShowKeys = Object.keys(trackedShows).sort().join(",");
   const trackedMovieKeys = Object.keys(trackedMovies).sort().join(",");
 
+  // Sync tracked shows and movies from Supabase on mount
+  useEffect(() => {
+    fetch("/api/user/tracker")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        if (data.trackedShows && Array.isArray(data.trackedShows)) {
+          const episodeMap: Record<string, string[]> = {};
+          if (data.trackedEpisodes && Array.isArray(data.trackedEpisodes)) {
+            data.trackedEpisodes.forEach(
+              (ep: { media_id: string; season_number: number; episode_number: number }) => {
+                const epId = `${ep.media_id}-s${ep.season_number}e${ep.episode_number}`;
+                if (!episodeMap[ep.media_id]) episodeMap[ep.media_id] = [];
+                episodeMap[ep.media_id].push(epId);
+              }
+            );
+          }
+          data.trackedShows.forEach(
+            (s: { media_id: string; status: TrackedShowStatus; tracked_at: string; last_watched_at?: string }) => {
+              trackShow(s.media_id);
+              if (s.status) setShowStatus(s.media_id, s.status);
+              const eps = episodeMap[s.media_id];
+              if (eps && eps.length > 0) {
+                markSeasonWatched(s.media_id, eps, true);
+              }
+            }
+          );
+        }
+        if (data.trackedMovies && Array.isArray(data.trackedMovies)) {
+          data.trackedMovies.forEach(
+            (m: {
+              media_id: string;
+              release_date?: string;
+              release_type?: "theatrical" | "digital" | "festival";
+              reminder_enabled?: boolean;
+              is_watched?: boolean;
+            }) => {
+              trackMovie(m.media_id, m.release_date, m.release_type);
+              if (m.reminder_enabled !== undefined && !m.reminder_enabled) {
+                toggleMovieReminder(m.media_id);
+              }
+              if (m.is_watched) {
+                setMovieWatched(m.media_id, true);
+              }
+            }
+          );
+        }
+      })
+      .catch(() => {});
+  }, [trackShow, setShowStatus, markSeasonWatched, trackMovie, toggleMovieReminder, setMovieWatched]);
+
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {
       if (hydratedRef.current.has(`tv-${id}`)) return;
@@ -199,6 +250,122 @@ export default function NoirTrackerPage() {
       setAddTrackerModalOpen(false);
       setModalQuery("");
     }
+
+    // Persist track action to Supabase
+    try {
+      if (item.type === "tv") {
+        fetch("/api/user/tracker", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "track_show",
+            mediaId: item.id,
+            status: "watching",
+          }),
+        }).catch(() => {});
+      } else {
+        fetch("/api/user/tracker", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "track_movie",
+            mediaId: item.id,
+            releaseDate: item.releaseDate || null,
+            releaseType: item.releaseType || "theatrical",
+          }),
+        }).catch(() => {});
+      }
+    } catch {
+      // Optimistic
+    }
+  };
+
+  const handleToggleEpisode = (mediaId: string, episodeId: string) => {
+    const isWatched = trackedShows[mediaId]?.watchedEpisodeIds?.includes(episodeId);
+    toggleEpisodeWatched(mediaId, episodeId);
+    const match = episodeId.match(/s?(\d+)[e\-](\d+)/i);
+    const seasonNumber = match ? parseInt(match[1], 10) : 1;
+    const episodeNumber = match ? parseInt(match[2], 10) : 1;
+    fetch("/api/user/tracker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "toggle_episode",
+        mediaId,
+        seasonNumber,
+        episodeNumber,
+        watched: !isWatched,
+      }),
+    }).catch(() => {});
+  };
+
+  const handleUntrackShow = (mediaId: string) => {
+    untrackShow(mediaId);
+    fetch("/api/user/tracker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "untrack_show", mediaId }),
+    }).catch(() => {});
+  };
+
+  const handleMarkSeason = (
+    mediaId: string,
+    seasonNumber: number,
+    episodeIds: string[],
+    watched: boolean
+  ) => {
+    markSeasonWatched(mediaId, episodeIds, watched);
+    const epNumbers = episodeIds.map((id) => {
+      const m = id.match(/e(\d+)/i) || id.match(/-(\d+)$/);
+      return m ? parseInt(m[1], 10) : 1;
+    });
+    fetch("/api/user/tracker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "mark_season",
+        mediaId,
+        seasonNumber,
+        episodes: epNumbers,
+        watched,
+      }),
+    }).catch(() => {});
+  };
+
+  const handleToggleMovieReminder = (mediaId: string) => {
+    const current = trackedMovies[mediaId]?.reminderEnabled ?? true;
+    toggleMovieReminder(mediaId);
+    fetch("/api/user/tracker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_movie",
+        mediaId,
+        reminderEnabled: !current,
+      }),
+    }).catch(() => {});
+  };
+
+  const handleSetMovieWatched = (mediaId: string, watched: boolean) => {
+    setMovieWatched(mediaId, watched);
+    fetch("/api/user/tracker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_movie",
+        mediaId,
+        isWatched: watched,
+      }),
+    }).catch(() => {});
+  };
+
+  const handleUntrackMovie = (mediaId: string) => {
+    untrackMovie(mediaId);
+    fetch("/api/user/tracker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "untrack_movie", mediaId }),
+    }).catch(() => {});
   };
 
   // Fetch real broadcast episodes schedule from TMDB via homepage data or proxy
@@ -469,7 +636,7 @@ export default function NoirTrackerPage() {
 
                           <div className="flex items-center justify-between pt-2">
                             <button
-                              onClick={() => toggleEpisodeWatched(media.id, next.episodeId)}
+                              onClick={() => handleToggleEpisode(media.id, next.episodeId)}
                               className="px-4 py-2 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -616,7 +783,7 @@ export default function NoirTrackerPage() {
                     </button>
 
                     <button
-                      onClick={() => untrackShow(media.id)}
+                      onClick={() => handleUntrackShow(media.id)}
                       className="p-3 rounded-xl bg-[#222228] hover:bg-[#722D35] text-[#77777F] hover:text-[#EDEAE3] transition-colors"
                       title="Untrack series"
                     >
@@ -654,7 +821,7 @@ export default function NoirTrackerPage() {
 
                             <button
                               onClick={() =>
-                                markSeasonWatched(media.id, seasonEpIds, !allSeasonWatched)
+                                handleMarkSeason(media.id, season.seasonNumber, seasonEpIds, !allSeasonWatched)
                               }
                               className="text-xs text-[#C5A46D] hover:underline font-mono cursor-pointer"
                             >
@@ -668,7 +835,7 @@ export default function NoirTrackerPage() {
                               return (
                                 <div
                                   key={ep.id}
-                                  onClick={() => toggleEpisodeWatched(media.id, ep.id)}
+                                  onClick={() => handleToggleEpisode(media.id, ep.id)}
                                   className={`p-3.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
                                     isWatched
                                       ? "bg-[#17171B] border-[#C5A46D]/40 text-[#EDEAE3]"
@@ -796,7 +963,7 @@ export default function NoirTrackerPage() {
                       Time Until Premiere:
                     </span>
                     <button
-                      onClick={() => toggleMovieReminder(media.id)}
+                      onClick={() => handleToggleMovieReminder(media.id)}
                       className={`text-xs flex items-center gap-1.5 px-3 py-1 rounded-lg border transition-all ${
                         record.reminderEnabled
                           ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#C5A46D]"
@@ -812,14 +979,14 @@ export default function NoirTrackerPage() {
 
                   <div className="flex items-center justify-between pt-2">
                     <button
-                      onClick={() => setMovieWatched(media.id, !record.isWatched)}
+                      onClick={() => handleSetMovieWatched(media.id, !record.isWatched)}
                       className="text-xs text-[#77777F] hover:text-[#EDEAE3] underline cursor-pointer"
                     >
                       {record.isWatched ? "Mark Unwatched" : "Mark as Watched"}
                     </button>
 
                     <button
-                      onClick={() => untrackMovie(media.id)}
+                      onClick={() => handleUntrackMovie(media.id)}
                       className="text-xs text-[#77777F] hover:text-[#9C323D] flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

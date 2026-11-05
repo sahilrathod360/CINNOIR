@@ -41,6 +41,38 @@ export default function NotificationDrawer() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isNotificationsOpen, closeNotifications]);
 
+  // Sync real notifications from backend on open
+  useEffect(() => {
+    if (isNotificationsOpen) {
+      fetch("/api/notifications")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.notifications && Array.isArray(data.notifications)) {
+            data.notifications.forEach((n: { id: string; title: string; message: string; type: string; is_read: boolean; created_at: string; link?: string }) => {
+              if (!notifications.some((existing) => existing.id === n.id)) {
+                useCinnoirStore.getState().addNotification({
+                  title: n.title,
+                  message: n.message,
+                  type: (["system", "release", "episode", "reminder"].includes(n.type) ? n.type : "system") as "system" | "release" | "episode" | "reminder",
+                  link: n.link,
+                });
+              }
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isNotificationsOpen, notifications]);
+
+  const handleMarkAllRead = async () => {
+    markAllNotificationsRead();
+    try {
+      await fetch("/api/notifications/mark-all-read", { method: "POST" });
+    } catch {
+      // Local store already updated
+    }
+  };
+
   if (!isNotificationsOpen) return null;
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -102,7 +134,7 @@ export default function NotificationDrawer() {
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
               <button
-                onClick={markAllNotificationsRead}
+                onClick={handleMarkAllRead}
                 className="text-[11px] px-2.5 py-1 rounded-lg bg-white/5 hover:bg-[#C5A46D]/20 text-[#C5A46D] transition-colors flex items-center gap-1 font-mono cursor-pointer"
                 title="Mark all as read"
               >

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -20,12 +20,16 @@ import {
   AlertTriangle,
   ChevronRight,
   MessageSquare,
+  Flag,
 } from "lucide-react";
 import { MediaItem, WatchlistStatus, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import StarRatingWidget from "@/components/media/StarRatingWidget";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
+import ReactionPicker from "@/components/community/ReactionPicker";
+import ReportModal from "@/components/community/ReportModal";
+import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
 
 interface MovieDetailClientProps {
   movie: MediaItem;
@@ -45,25 +49,103 @@ export default function MovieDetailClient({
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewContainsSpoilers, setReviewContainsSpoilers] = useState(false);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
+  const [dbReviews, setDbReviews] = useState<UserReview[]>([]);
+  const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
 
   const watchlistItem = watchlist[movie.id];
   const currentStatus = watchlistItem?.status;
 
-  // Filter existing reviews for this movie
-  const movieReviews = reviews.filter((r) => r.mediaId === movie.id);
+  // Load reviews from database
+  useEffect(() => {
+    fetch(`/api/reviews?mediaId=${encodeURIComponent(movie.id)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.reviews && Array.isArray(data.reviews)) {
+          setDbReviews(
+            data.reviews.map(
+              (r: {
+                id: string;
+                media_id: string;
+                rating: number;
+                review_text: string;
+                contains_spoilers: boolean;
+                created_at: string;
+                likes_count: number;
+                profiles?: { username?: string; display_name?: string; avatar_url?: string | null };
+              }) => ({
+                id: r.id,
+                mediaId: r.media_id,
+                mediaTitle: movie.title,
+                mediaType: "movie" as const,
+                mediaPoster: movie.posterUrl,
+                mediaYear: movie.releaseYear,
+                authorName: r.profiles?.display_name || r.profiles?.username || "Curator",
+                authorUsername: r.profiles?.username || "curator",
+                authorAvatar:
+                  r.profiles?.avatar_url ||
+                  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+                rating: r.rating as 1 | 2 | 3 | 4 | 5,
+                reviewText: r.review_text,
+                containsSpoilers: r.contains_spoilers,
+                createdAt: r.created_at,
+                likesCount: r.likes_count || 0,
+                isLikedByCurrentUser: false,
+              })
+            )
+          );
+        }
+      })
+      .catch(() => {});
+  }, [movie.id, movie.title, movie.posterUrl, movie.releaseYear]);
 
-  const handleStatusChange = (status: WatchlistStatus) => {
-    if (currentStatus === status) {
-      setWatchlistStatus(movie.id, null);
-    } else {
-      setWatchlistStatus(movie.id, status);
+  // Merge store reviews and db reviews, deduplicated by id
+  const movieReviews = useMemo(() => {
+    const local = reviews.filter((r) => r.mediaId === movie.id);
+    const seen = new Set(local.map((r) => r.id));
+    const merged = [...local];
+    for (const d of dbReviews) {
+      if (!seen.has(d.id)) {
+        merged.push(d);
+        seen.add(d.id);
+      }
+    }
+    return merged;
+  }, [reviews, dbReviews, movie.id]);
+
+  const handleStatusChange = async (status: WatchlistStatus) => {
+    const nextStatus = currentStatus === status ? null : status;
+    setWatchlistStatus(movie.id, nextStatus);
+
+    try {
+      if (nextStatus) {
+        await fetch("/api/user/watchlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mediaId: movie.id,
+            status:
+              nextStatus === "want_to_watch"
+                ? "plan_to_watch"
+                : nextStatus === "watched"
+                ? "completed"
+                : nextStatus,
+          }),
+        });
+      } else {
+        await fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(movie.id)}`, {
+          method: "DELETE",
+        });
+      }
+    } catch {
+      // Optimistic update persists locally in store
     }
   };
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewText.trim()) return;
 
+    const trimmed = reviewText.trim();
     addReview({
       mediaId: movie.id,
       mediaTitle: movie.title,
@@ -72,14 +154,30 @@ export default function MovieDetailClient({
       mediaYear: movie.releaseYear,
       authorName: "Cinnoir Member",
       authorUsername: "cinnoir_member",
-      authorAvatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+      authorAvatar:
+        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
       rating: reviewRating as 1 | 2 | 3 | 4 | 5,
-      reviewText: reviewText.trim(),
+      reviewText: trimmed,
       containsSpoilers: reviewContainsSpoilers,
     });
 
     setReviewText("");
     setShowReviewForm(false);
+
+    try {
+      await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mediaId: movie.id,
+          rating: reviewRating,
+          reviewText: trimmed,
+          containsSpoilers: reviewContainsSpoilers,
+        }),
+      });
+    } catch {
+      // Local optimistic review is already registered
+    }
   };
 
   const toggleSpoilerReveal = (id: string) => {
@@ -476,32 +574,48 @@ export default function MovieDetailClient({
                     </div>
                   </div>
 
-                  {/* Likes and Date */}
-                  <div className="flex items-center justify-between pt-4 border-t border-white/5 text-xs text-[#77777F]">
-                    <span>
-                      {new Date(rev.createdAt).toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                    </span>
+                  {/* Reactions, Report, Likes and Date */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-white/5 text-xs text-[#77777F]">
+                    <div className="flex items-center gap-2">
+                      <ReactionPicker targetType="review" targetId={rev.id} />
+                      <button
+                        onClick={() => setReportingTarget({ id: rev.id, type: "review" })}
+                        className="p-1 rounded text-[#77777F] hover:text-[#9C323D] transition-colors cursor-pointer"
+                        title="Flag review for moderation"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
 
-                    <button
-                      onClick={() => toggleLikeReview(rev.id)}
-                      className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        rev.isLikedByCurrentUser
-                          ? "text-[#C5A46D]"
-                          : "hover:text-[#EDEAE3]"
-                      }`}
-                    >
-                      <Heart
-                        className={`w-3.5 h-3.5 ${
-                          rev.isLikedByCurrentUser ? "fill-[#C5A46D]" : ""
+                    <div className="flex items-center gap-3">
+                      <span>
+                        {new Date(rev.createdAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </span>
+
+                      <button
+                        onClick={() => toggleLikeReview(rev.id)}
+                        className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          rev.isLikedByCurrentUser
+                            ? "text-[#C5A46D]"
+                            : "hover:text-[#EDEAE3]"
                         }`}
-                      />
-                      <span>{rev.likesCount}</span>
-                    </button>
+                      >
+                        <Heart
+                          className={`w-3.5 h-3.5 ${
+                            rev.isLikedByCurrentUser ? "fill-[#C5A46D]" : ""
+                          }`}
+                        />
+                        <span>{rev.likesCount}</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Comments / Replies Section */}
+                  <ReviewCommentsSection reviewId={rev.id} />
                 </div>
               );
             })}
@@ -553,6 +667,15 @@ export default function MovieDetailClient({
             />
           </div>
         </div>
+      )}
+      {/* REPORT MODAL */}
+      {reportingTarget && (
+        <ReportModal
+          targetType={reportingTarget.type}
+          targetId={reportingTarget.id}
+          isOpen={true}
+          onClose={() => setReportingTarget(null)}
+        />
       )}
     </div>
   );

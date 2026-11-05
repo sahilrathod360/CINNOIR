@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { X, Lock, Mail, User, Sparkles, Loader2, AlertCircle } from "lucide-react";
+import { X, Lock, Mail, User, Sparkles, Loader2, AlertCircle, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 
 interface AuthModalProps {
@@ -15,13 +15,14 @@ export default function AuthModal({
   onClose,
   defaultMode = "login",
 }: AuthModalProps) {
-  const [mode, setMode] = useState<"login" | "signup">(defaultMode);
+  const [mode, setMode] = useState<"login" | "signup" | "recover">(defaultMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [recoverSent, setRecoverSent] = useState(false);
 
   const { showToast, userRatings, watchlist } = useCinnoirStore();
 
@@ -33,6 +34,18 @@ export default function AuthModal({
     setLoading(true);
 
     try {
+      if (mode === "recover") {
+        const res = await fetch("/api/auth/recover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Recovery request failed");
+        setRecoverSent(true);
+        return;
+      }
+
       const endpoint = mode === "signup" ? "/api/auth/signup" : "/api/auth/login";
       const payload =
         mode === "signup"
@@ -72,7 +85,6 @@ export default function AuthModal({
       }
 
       onClose();
-      // Refresh page to re-run server auth state
       window.location.reload();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Authentication error occurred";
@@ -85,72 +97,91 @@ export default function AuthModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
-      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
     >
-      <div
-        className="relative w-full max-w-md rounded-2xl bg-[#121215] border border-white/10 shadow-[0_20px_60px_rgba(0,0,0,0.8)] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Top Gold Accent Border */}
-        <div className="h-1 w-full bg-gradient-to-r from-transparent via-[#C5A46D] to-transparent" />
+      <div className="relative w-full max-w-md rounded-2xl bg-[#111114] border border-[#C5A46D]/30 shadow-[0_20px_60px_rgba(0,0,0,0.9)] overflow-hidden">
+        {/* Top ambient aura */}
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-1 bg-[#C5A46D] shadow-[0_0_30px_#C5A46D]" />
 
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-lg text-[#77777F] hover:text-[#EDEAE3] hover:bg-white/5 transition-colors"
-          aria-label="Close dialog"
+          className="absolute top-4 right-4 p-2 rounded-lg text-[#77777F] hover:text-[#EDEAE3] hover:bg-white/5 transition-colors cursor-pointer"
+          aria-label="Close authentication modal"
         >
           <X className="w-5 h-5" />
         </button>
 
         <div className="p-6 sm:p-8 space-y-6">
           {/* Header */}
-          <div className="text-center space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/10 border border-[#C5A46D]/20 text-[#C5A46D] text-[10px] font-semibold tracking-widest uppercase mb-1">
+          <div className="text-center space-y-1.5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/10 border border-[#C5A46D]/20 text-[#C5A46D] text-[11px] font-mono tracking-wider mb-1">
               <Sparkles className="w-3 h-3" />
-              <span>CINNOIR VAULT</span>
+              <span>CURATOR PASSPORT</span>
             </div>
             <h2 className="font-cinzel text-2xl font-bold tracking-wider text-[#EDEAE3]">
-              {mode === "login" ? "ACCESS YOUR CANON" : "BEGIN YOUR ODYSSEY"}
+              {mode === "recover"
+                ? "Recover Password"
+                : mode === "signup"
+                ? "Join the Society"
+                : "Welcome Back"}
             </h2>
-            <p className="text-xs text-[#77777F]">
-              {mode === "login"
-                ? "Enter your credentials to manage your cinema journal and ratings."
-                : "Create a public or private profile to track cinema and join the community."}
+            <p className="text-xs text-[#77777F] max-w-xs mx-auto">
+              {mode === "recover"
+                ? "Enter your email address to receive password reset instructions."
+                : mode === "signup"
+                ? "Create your personal cinema journal and join an intimate circle of film curators."
+                : "Enter your credentials to unlock your private cinema archive."}
             </p>
           </div>
 
           {/* Mode Switcher Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-[#09090B] border border-white/6 text-xs">
+          {mode !== "recover" ? (
+            <div className="grid grid-cols-2 p-1 rounded-xl bg-[#09090B] border border-white/6 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setErrorMessage(null);
+                }}
+                className={`py-2 rounded-lg font-medium transition-all ${
+                  mode === "login"
+                    ? "bg-[#17171B] text-[#C5A46D] shadow-sm"
+                    : "text-[#77777F] hover:text-[#EDEAE3]"
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("signup");
+                  setErrorMessage(null);
+                }}
+                className={`py-2 rounded-lg font-medium transition-all ${
+                  mode === "signup"
+                    ? "bg-[#17171B] text-[#C5A46D] shadow-sm"
+                    : "text-[#77777F] hover:text-[#EDEAE3]"
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+          ) : (
             <button
               type="button"
               onClick={() => {
                 setMode("login");
                 setErrorMessage(null);
+                setRecoverSent(false);
               }}
-              className={`py-2 rounded-lg font-medium transition-all ${
-                mode === "login"
-                  ? "bg-[#17171B] text-[#C5A46D] shadow-sm"
-                  : "text-[#77777F] hover:text-[#EDEAE3]"
-              }`}
+              className="inline-flex items-center gap-1.5 text-xs text-[#C5A46D] hover:underline"
             >
-              Sign In
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Sign In</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("signup");
-                setErrorMessage(null);
-              }}
-              className={`py-2 rounded-lg font-medium transition-all ${
-                mode === "signup"
-                  ? "bg-[#17171B] text-[#C5A46D] shadow-sm"
-                  : "text-[#77777F] hover:text-[#EDEAE3]"
-              }`}
-            >
-              Create Account
-            </button>
-          </div>
+          )}
 
           {/* Error Message */}
           {errorMessage && (
@@ -160,85 +191,123 @@ export default function AuthModal({
             </div>
           )}
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === "signup" && (
-              <>
+          {/* Recovery Success */}
+          {mode === "recover" && recoverSent ? (
+            <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/40 text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-[#C5A46D] mx-auto" />
+              <p className="font-cinzel text-xs font-semibold text-[#EDEAE3]">
+                Check Your Inbox
+              </p>
+              <p className="text-[11px] text-[#77777F]">
+                If an account matches {email}, a recovery link has been dispatched.
+              </p>
+            </div>
+          ) : (
+            /* Form */
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {mode === "signup" && (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
+                      Username
+                    </label>
+                    <div className="relative">
+                      <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. tarkovsky99"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
+                      Curator Display Name
+                    </label>
+                    <div className="relative">
+                      <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+                      <input
+                        type="text"
+                        placeholder="e.g. Andrei Tarkovsky"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="cinephile@domain.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
+                  />
+                </div>
+              </div>
+
+              {mode !== "recover" && (
                 <div className="space-y-1.5">
-                  <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
-                    Username
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
+                      Password
+                    </label>
+                    {mode === "login" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode("recover");
+                          setErrorMessage(null);
+                        }}
+                        className="text-[11px] text-[#C5A46D] hover:underline cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
                   <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
                     <input
-                      type="text"
+                      type="password"
                       required
-                      placeholder="e.g. tarkovsky99"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="••••••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
                     />
                   </div>
                 </div>
+              )}
 
-                <div className="space-y-1.5">
-                  <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
-                    Display Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Andrei T."
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full px-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
-                <input
-                  type="email"
-                  required
-                  placeholder="cinephile@domain.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#9E804E] text-[#09090B] font-semibold text-xs uppercase tracking-widest hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(197,164,109,0.25)] disabled:opacity-50"
-            >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{mode === "login" ? "Enter the Archive" : "Create Account"}</span>
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#9E804E] text-[#09090B] font-semibold text-xs uppercase tracking-widest hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(197,164,109,0.25)] disabled:opacity-50 cursor-pointer"
+              >
+                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {mode === "recover"
+                    ? "Send Reset Link"
+                    : mode === "login"
+                    ? "Enter the Archive"
+                    : "Create Account"}
+                </span>
+              </button>
+            </form>
+          )}
 
           {/* Privacy Note */}
           <p className="text-[10px] text-center text-[#55555B] leading-relaxed">
