@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS public.cinema_journal_entries (
 
 CREATE INDEX IF NOT EXISTS idx_journal_user_date ON public.cinema_journal_entries (user_id, watched_on DESC);
 
-DROP TRIGGER IF EXISTS trigger_watchlist_items_updated_at ON public.watchlist_items;
-CREATE TRIGGER trigger_watchlist_items_updated_at
+CREATE OR REPLACE TRIGGER trigger_watchlist_items_updated_at
     BEFORE UPDATE ON public.watchlist_items
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();

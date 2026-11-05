@@ -32,8 +32,7 @@ CREATE TABLE IF NOT EXISTS public.reactions (
 CREATE INDEX IF NOT EXISTS idx_reactions_target ON public.reactions (target_type, target_id);
 CREATE INDEX IF NOT EXISTS idx_reactions_user ON public.reactions (user_id);
 
-DROP TRIGGER IF EXISTS trigger_comments_updated_at ON public.comments;
-CREATE TRIGGER trigger_comments_updated_at
+CREATE OR REPLACE TRIGGER trigger_comments_updated_at
     BEFORE UPDATE ON public.comments
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
@@ -55,7 +54,6 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trigger_protect_comment_fields ON public.comments;
-CREATE TRIGGER trigger_protect_comment_fields
+CREATE OR REPLACE TRIGGER trigger_protect_comment_fields
     BEFORE UPDATE ON public.comments
     FOR EACH ROW EXECUTE FUNCTION public.protect_comment_moderation_fields();

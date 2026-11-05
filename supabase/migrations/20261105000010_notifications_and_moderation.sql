@@ -79,7 +79,6 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trigger_report_quarantine ON public.content_reports;
-CREATE TRIGGER trigger_report_quarantine
+CREATE OR REPLACE TRIGGER trigger_report_quarantine
     AFTER INSERT ON public.content_reports
     FOR EACH ROW EXECUTE FUNCTION public.check_report_quarantine();

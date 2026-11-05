@@ -42,13 +42,11 @@ CREATE TABLE IF NOT EXISTS public.review_likes (
 );
 
 -- Updated_at triggers
-DROP TRIGGER IF EXISTS trigger_user_ratings_updated_at ON public.user_ratings;
-CREATE TRIGGER trigger_user_ratings_updated_at
+CREATE OR REPLACE TRIGGER trigger_user_ratings_updated_at
     BEFORE UPDATE ON public.user_ratings
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-DROP TRIGGER IF EXISTS trigger_reviews_updated_at ON public.reviews;
-CREATE TRIGGER trigger_reviews_updated_at
+CREATE OR REPLACE TRIGGER trigger_reviews_updated_at
     BEFORE UPDATE ON public.reviews
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
@@ -73,8 +71,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trigger_protect_review_fields ON public.reviews;
-CREATE TRIGGER trigger_protect_review_fields
+CREATE OR REPLACE TRIGGER trigger_protect_review_fields
     BEFORE UPDATE ON public.reviews
     FOR EACH ROW EXECUTE FUNCTION public.protect_review_moderation_fields();
 
@@ -98,8 +95,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS on_user_rating_change ON public.user_ratings;
-CREATE TRIGGER on_user_rating_change
+CREATE OR REPLACE TRIGGER on_user_rating_change
     AFTER INSERT OR UPDATE OR DELETE ON public.user_ratings
     FOR EACH ROW EXECUTE FUNCTION public.recalculate_media_ratings();
 
@@ -120,7 +116,6 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS on_review_like_change ON public.review_likes;
-CREATE TRIGGER on_review_like_change
+CREATE OR REPLACE TRIGGER on_review_like_change
     AFTER INSERT OR DELETE ON public.review_likes
     FOR EACH ROW EXECUTE FUNCTION public.handle_review_like_counter();

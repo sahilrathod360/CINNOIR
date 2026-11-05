@@ -36,13 +36,11 @@ CREATE TABLE IF NOT EXISTS public.user_settings (
 );
 
 -- Updated_at triggers
-DROP TRIGGER IF EXISTS trigger_profiles_updated_at ON public.profiles;
-CREATE TRIGGER trigger_profiles_updated_at
+CREATE OR REPLACE TRIGGER trigger_profiles_updated_at
     BEFORE UPDATE ON public.profiles
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-DROP TRIGGER IF EXISTS trigger_user_settings_updated_at ON public.user_settings;
-CREATE TRIGGER trigger_user_settings_updated_at
+CREATE OR REPLACE TRIGGER trigger_user_settings_updated_at
     BEFORE UPDATE ON public.user_settings
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
@@ -65,8 +63,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trigger_protect_profile_fields ON public.profiles;
-CREATE TRIGGER trigger_protect_profile_fields
+CREATE OR REPLACE TRIGGER trigger_protect_profile_fields
     BEFORE UPDATE ON public.profiles
     FOR EACH ROW EXECUTE FUNCTION public.protect_profile_privileged_fields();
 
@@ -114,8 +111,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
+CREATE OR REPLACE TRIGGER on_auth_user_created
     AFTER INSERT ON auth.users
     FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 

@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS public.custom_list_items (
 CREATE INDEX IF NOT EXISTS idx_custom_list_items_list ON public.custom_list_items (list_id, display_order ASC);
 CREATE INDEX IF NOT EXISTS idx_custom_list_items_media ON public.custom_list_items (media_id);
 
-DROP TRIGGER IF EXISTS trigger_custom_lists_updated_at ON public.custom_lists;
-CREATE TRIGGER trigger_custom_lists_updated_at
+CREATE OR REPLACE TRIGGER trigger_custom_lists_updated_at
     BEFORE UPDATE ON public.custom_lists
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
