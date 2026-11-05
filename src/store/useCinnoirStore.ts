@@ -479,16 +479,34 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                   }
                   if (trackerData?.trackedShows && Array.isArray(trackerData.trackedShows) && trackerData.trackedShows.length > 0) {
                     const showMap: Record<string, TrackedShowRecord> = {};
+                    const epList = trackerData.trackedEpisodes || trackerData.episodes || [];
                     trackerData.trackedShows.forEach((s: { media_id: string; status: string; tracked_at: string }) => {
-                      const episodes = trackerData.episodes?.filter((ep: { media_id: string }) => ep.media_id === s.media_id) || [];
+                      const episodes = epList.filter((ep: { media_id: string }) => ep.media_id === s.media_id);
                       showMap[s.media_id] = {
                         mediaId: s.media_id,
                         status: s.status as any,
-                        watchedEpisodeIds: episodes.map((e: { episode_id: string }) => e.episode_id),
+                        watchedEpisodeIds: episodes.map((e: { episode_id?: string; season_number?: number; episode_number?: number }) => 
+                          e.episode_id || `s${e.season_number}-e${e.episode_number}`
+                        ),
                         trackedAt: s.tracked_at,
                       };
                     });
                     updates.trackedShows = showMap;
+                  }
+                  if (trackerData?.trackedMovies && Array.isArray(trackerData.trackedMovies) && trackerData.trackedMovies.length > 0) {
+                    const movieMap: Record<string, TrackedMovieRecord> = {};
+                    trackerData.trackedMovies.forEach((m: { media_id: string; release_date?: string | null; release_type?: string; country?: string; reminder_enabled?: boolean; is_watched?: boolean; tracked_at: string }) => {
+                      movieMap[m.media_id] = {
+                        mediaId: m.media_id,
+                        releaseDate: m.release_date || "",
+                        releaseType: (m.release_type as "theatrical" | "digital" | "festival") || "theatrical",
+                        country: m.country || "United States",
+                        reminderEnabled: m.reminder_enabled ?? true,
+                        isWatched: m.is_watched ?? false,
+                        trackedAt: m.tracked_at,
+                      };
+                    });
+                    updates.trackedMovies = movieMap;
                   }
                   if (Object.keys(updates).length > 0) {
                     set(updates);
@@ -761,6 +779,20 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             },
           },
         }));
+        if (get().currentUser) {
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "track_movie",
+              mediaId,
+              releaseDate: releaseDate || media?.releaseDate || null,
+              releaseType: releaseType || media?.releaseType || "theatrical",
+              reminderEnabled: true,
+              isWatched: false,
+            }),
+          }).catch(() => {});
+        }
         get().showToast("Added to NOIRTRACKER", media?.title, "gold");
       },
 
@@ -770,40 +802,62 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           delete next[mediaId];
           return { trackedMovies: next };
         });
+        if (get().currentUser) {
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "untrack_movie", mediaId }),
+          }).catch(() => {});
+        }
         get().showToast("Removed from NOIRTRACKER", undefined, "default");
       },
 
       toggleMovieReminder: (mediaId) => {
-        set((state) => {
-          const record = state.trackedMovies[mediaId];
-          if (!record) return state;
-          const nextRem = !record.reminderEnabled;
-          return {
-            trackedMovies: {
-              ...state.trackedMovies,
-              [mediaId]: { ...record, reminderEnabled: nextRem },
-            },
-          };
-        });
-        const current = get().trackedMovies[mediaId];
+        const record = get().trackedMovies[mediaId];
+        if (!record) return;
+        const nextRem = !record.reminderEnabled;
+
+        set((state) => ({
+          trackedMovies: {
+            ...state.trackedMovies,
+            [mediaId]: { ...record, reminderEnabled: nextRem },
+          },
+        }));
+
+        if (get().currentUser) {
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "update_movie", mediaId, reminderEnabled: nextRem }),
+          }).catch(() => {});
+        }
+
         get().showToast(
-          current?.reminderEnabled ? "Release reminder active" : "Reminder disabled",
+          nextRem ? "Release reminder active" : "Reminder disabled",
           undefined,
           "gold"
         );
       },
 
       setMovieWatched: (mediaId, isWatched) => {
-        set((state) => {
-          const record = state.trackedMovies[mediaId];
-          if (!record) return state;
-          return {
-            trackedMovies: {
-              ...state.trackedMovies,
-              [mediaId]: { ...record, isWatched },
-            },
-          };
-        });
+        const record = get().trackedMovies[mediaId];
+        if (!record) return;
+
+        set((state) => ({
+          trackedMovies: {
+            ...state.trackedMovies,
+            [mediaId]: { ...record, isWatched },
+          },
+        }));
+
+        if (get().currentUser) {
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "update_movie", mediaId, isWatched }),
+          }).catch(() => {});
+        }
+
         get().showToast(isWatched ? "Marked as watched" : "Marked as unwatched", undefined, "gold");
       },
 
