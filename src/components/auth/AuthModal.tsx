@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { X, Lock, Mail, User, Sparkles, Loader2, AlertCircle, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { X, Lock, Mail, User, Sparkles, Loader2, AlertCircle, ArrowLeft, CheckCircle2, Clock } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 
 interface AuthModalProps {
@@ -22,15 +22,27 @@ export default function AuthModal({
   const [displayName, setDisplayName] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isRateLimit, setIsRateLimit] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [recoverSent, setRecoverSent] = useState(false);
 
   const { showToast, userRatings, watchlist } = useCinnoirStore();
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cooldownSeconds > 0) return;
     setErrorMessage(null);
+    setIsRateLimit(false);
     setLoading(true);
 
     try {
@@ -61,6 +73,15 @@ export default function AuthModal({
       const data = await res.json();
 
       if (!res.ok) {
+        const isRate =
+          res.status === 429 ||
+          data.isRateLimit === true ||
+          data.error?.toLowerCase().includes("rate limit") ||
+          data.error?.toLowerCase().includes("over_email_send_rate_limit");
+        if (isRate) {
+          setIsRateLimit(true);
+          setCooldownSeconds(30);
+        }
         throw new Error(data.error || "Authentication request failed");
       }
 
@@ -122,6 +143,13 @@ export default function AuthModal({
       onClose();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Authentication error occurred";
+      const isRate =
+        message.toLowerCase().includes("rate limit") ||
+        message.toLowerCase().includes("over_email_send_rate_limit");
+      if (isRate) {
+        setIsRateLimit(true);
+        setCooldownSeconds((prev) => (prev > 0 ? prev : 30));
+      }
       setErrorMessage(message);
     } finally {
       setLoading(false);
@@ -217,9 +245,30 @@ export default function AuthModal({
             </button>
           )}
 
-          {/* Error Message */}
-          {errorMessage && (
-            <div className="flex items-center gap-2.5 p-3 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-200">
+          {/* Rate Limit Notice */}
+          {errorMessage && isRateLimit && (
+            <div className="p-3.5 rounded-xl bg-amber-950/40 border border-[#C5A46D]/40 text-xs space-y-2 text-amber-200 animate-fade-in">
+              <div className="flex items-start gap-2.5">
+                <Clock className="w-4 h-4 shrink-0 text-[#C5A46D] mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold text-[#DFCA9F] uppercase tracking-wide text-[11px]">
+                    Email Rate Limit Exceeded
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-[#DFCA9F]/80">
+                    Supabase&apos;s built-in provider allows 30 emails per hour across all projects. A temporary cooldown is active to protect provider reputation.
+                  </p>
+                </div>
+              </div>
+              <div className="pt-2 border-t border-[#C5A46D]/20 text-[10px] text-[#DFCA9F]/70 flex items-center justify-between">
+                <span>Please wait {cooldownSeconds > 0 ? `${cooldownSeconds}s` : "a moment"} before retrying.</span>
+                <span className="text-[#C5A46D] font-mono">{cooldownSeconds > 0 ? `${cooldownSeconds}s` : "Ready"}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Standard Error Message */}
+          {errorMessage && !isRateLimit && (
+            <div className="flex items-center gap-2.5 p-3 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-200 animate-fade-in">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
               <span>{errorMessage}</span>
             </div>
@@ -328,12 +377,15 @@ export default function AuthModal({
 
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#9E804E] text-[#09090B] font-semibold text-xs uppercase tracking-widest hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(197,164,109,0.25)] disabled:opacity-50 cursor-pointer"
+                disabled={loading || cooldownSeconds > 0}
+                className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#9E804E] text-[#09090B] font-semibold text-xs uppercase tracking-widest hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(197,164,109,0.25)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                {cooldownSeconds > 0 && <Clock className="w-4 h-4 text-[#09090B]" />}
                 <span>
-                  {mode === "recover"
+                  {cooldownSeconds > 0
+                    ? `Cooldown Active (${cooldownSeconds}s)`
+                    : mode === "recover"
                     ? "Send Reset Link"
                     : mode === "login"
                     ? "Enter the Archive"

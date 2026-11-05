@@ -40,14 +40,41 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      const isRateLimit =
+        error.status === 429 ||
+        (error as { code?: string }).code === "over_email_send_rate_limit" ||
+        error.message.toLowerCase().includes("rate limit");
+
+      return NextResponse.json(
+        {
+          error: isRateLimit
+            ? "Email dispatch limit exceeded (30 emails/hour). Supabase's built-in provider quota is currently saturated. Please wait before retrying."
+            : error.message,
+          isRateLimit,
+          code: (error as { code?: string }).code || (isRateLimit ? "over_email_send_rate_limit" : "signup_error"),
+        },
+        { status: isRateLimit ? 429 : 400 }
+      );
     }
 
     const needsEmailConfirmation = !data.session;
 
+    const { data: profile } = data.user
+      ? await supabase
+          .from("profiles")
+          .select("username, display_name, avatar_url")
+          .eq("id", data.user.id)
+          .maybeSingle()
+      : { data: null };
+
     return NextResponse.json({
       success: true,
       user: data.user,
+      profile: profile || {
+        username: username.toLowerCase(),
+        displayName: displayName || username,
+        avatarUrl: "",
+      },
       session: data.session,
       needsEmailConfirmation,
       message: needsEmailConfirmation
