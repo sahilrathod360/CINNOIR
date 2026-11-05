@@ -22,11 +22,22 @@ export async function GET() {
 
     return NextResponse.json({
       user,
-      profile: profile || {
+      profile: {
         id: user.id,
-        username: user.user_metadata?.username || "cinephile",
-        displayName: user.user_metadata?.display_name || "Cinema Curator",
-        avatarUrl: user.user_metadata?.avatar_url || "",
+        username:
+          profile?.username ||
+          user.user_metadata?.username ||
+          user.email?.split("@")[0] ||
+          "cinephile",
+        displayName:
+          profile?.display_name ||
+          user.user_metadata?.display_name ||
+          profile?.username ||
+          "Cinema Curator",
+        avatarUrl:
+          profile?.avatar_url ||
+          user.user_metadata?.avatar_url ||
+          "",
       },
     });
   } catch (err: unknown) {

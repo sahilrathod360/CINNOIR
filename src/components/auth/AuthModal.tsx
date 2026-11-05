@@ -64,6 +64,41 @@ export default function AuthModal({
         throw new Error(data.error || "Authentication request failed");
       }
 
+      if (mode === "signup" && (!data.session || data.needsEmailConfirmation)) {
+        showToast(
+          "Confirmation Required",
+          "Passport registered! Please verify your email before signing in.",
+          "gold"
+        );
+        setMode("login");
+        setErrorMessage("Verification link dispatched to your inbox. Please verify, then sign in with your credentials.");
+        return;
+      }
+
+      const resolvedUsername =
+        data.profile?.username ||
+        data.user?.user_metadata?.username ||
+        data.user?.email?.split("@")[0] ||
+        "curator";
+      const resolvedDisplayName =
+        data.profile?.displayName ||
+        data.profile?.display_name ||
+        data.user?.user_metadata?.display_name ||
+        resolvedUsername;
+      const resolvedAvatarUrl =
+        data.profile?.avatarUrl ||
+        data.profile?.avatar_url ||
+        data.user?.user_metadata?.avatar_url ||
+        "";
+
+      useCinnoirStore.getState().setCurrentUser({
+        id: data.user.id,
+        email: data.user.email,
+        username: resolvedUsername,
+        displayName: resolvedDisplayName,
+        avatarUrl: resolvedAvatarUrl,
+      });
+
       showToast(
         mode === "signup" ? "Welcome to CINNOIR" : "Welcome Back",
         mode === "signup"
@@ -85,7 +120,6 @@ export default function AuthModal({
       }
 
       onClose();
-      window.location.reload();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Authentication error occurred";
       setErrorMessage(message);

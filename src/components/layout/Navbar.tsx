@@ -11,6 +11,7 @@ import {
   X,
   ChevronRight,
   Bookmark,
+  LogOut,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
@@ -23,7 +24,9 @@ export default function Navbar() {
     openNotifications,
     openAuth,
     currentUser,
-    setCurrentUser,
+    isAuthLoading,
+    checkAuth,
+    logout,
     watchlist,
     notifications,
     userProfile,
@@ -34,19 +37,8 @@ export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
-    fetch("/api/auth/user")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.user) {
-          setCurrentUser({
-            id: data.user.id,
-            email: data.user.email,
-            username: data.user.user_metadata?.username,
-          });
-        }
-      })
-      .catch(() => {});
-  }, [setCurrentUser]);
+    checkAuth();
+  }, [checkAuth]);
 
   const watchlistCount = isHydrated ? Object.keys(watchlist).length : 4;
   const unreadNotificationsCount = isHydrated
@@ -214,29 +206,40 @@ export default function Navbar() {
 
             {/* 3. Auth / Profile (Curator Account or Sign In trigger) */}
             {currentUser ? (
-              <Link
-                href="/profile"
-                prefetch={true}
-                title={`Curator Profile (@${currentUser.username || userProfile.username})`}
-                aria-label={`Curator Profile (@${currentUser.username || userProfile.username})`}
-                className={`relative flex items-center justify-center gap-1.5 rounded-lg border transition-all duration-200 cursor-pointer ${
-                  pathname.startsWith("/profile")
-                    ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#EDEAE3] shadow-[0_0_12px_rgba(197,164,109,0.15)]"
-                    : "bg-[#17171B]/70 border-white/8 hover:border-[#C5A46D]/40 text-[#EDEAE3]/80 hover:text-[#EDEAE3]"
-                } w-8 h-8 xl:w-auto xl:pl-1.5 xl:pr-2.5 xl:py-1`}
-              >
-                <div className="relative w-5.5 h-5.5 xl:w-6 xl:h-6 rounded-full bg-gradient-to-br from-[#222228] to-[#141418] border border-[#C5A46D]/70 flex items-center justify-center text-[10.5px] xl:text-[11px] font-cinzel font-bold text-[#C5A46D] shrink-0">
-                  {currentUser.username
-                    ? currentUser.username.charAt(0).toUpperCase()
-                    : userProfile.displayName
-                    ? userProfile.displayName.charAt(0).toUpperCase()
-                    : "S"}
-                  <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500 border border-[#09090B]" />
-                </div>
-                <span className="text-xs font-semibold max-w-[80px] truncate hidden xl:inline">
-                  {currentUser.username || userProfile.displayName?.split(" ")[0] || "Profile"}
-                </span>
-              </Link>
+              <div className="flex items-center gap-1">
+                <Link
+                  href="/profile"
+                  prefetch={true}
+                  title={`Curator Profile (@${currentUser.username || userProfile.username})`}
+                  aria-label={`Curator Profile (@${currentUser.username || userProfile.username})`}
+                  className={`relative flex items-center justify-center gap-1.5 rounded-lg border transition-all duration-200 cursor-pointer ${
+                    pathname.startsWith("/profile")
+                      ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#EDEAE3] shadow-[0_0_12px_rgba(197,164,109,0.15)]"
+                      : "bg-[#17171B]/70 border-white/8 hover:border-[#C5A46D]/40 text-[#EDEAE3]/80 hover:text-[#EDEAE3]"
+                  } w-8 h-8 xl:w-auto xl:pl-1.5 xl:pr-2.5 xl:py-1`}
+                >
+                  <div className="relative w-5.5 h-5.5 xl:w-6 xl:h-6 rounded-full bg-gradient-to-br from-[#222228] to-[#141418] border border-[#C5A46D]/70 flex items-center justify-center text-[10.5px] xl:text-[11px] font-cinzel font-bold text-[#C5A46D] shrink-0">
+                    {currentUser.username
+                      ? currentUser.username.charAt(0).toUpperCase()
+                      : "C"}
+                    <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500 border border-[#09090B]" />
+                  </div>
+                  <span className="text-xs font-semibold max-w-[80px] truncate hidden xl:inline">
+                    {currentUser.username || "Profile"}
+                  </span>
+                </Link>
+
+                <button
+                  onClick={logout}
+                  title="Sign Out"
+                  aria-label="Sign Out"
+                  className="p-1.5 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#722D35]/30 hover:border-[#722D35] text-[#77777F] hover:text-[#EDEAE3] transition-colors cursor-pointer hidden sm:flex items-center justify-center"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : isAuthLoading && !isHydrated ? (
+              <div className="w-16 h-7 rounded-lg bg-white/5 animate-pulse" />
             ) : (
               <button
                 onClick={() => openAuth("signin")}
@@ -326,31 +329,41 @@ export default function Navbar() {
           >
             {/* Mobile Auth / Profile Card */}
             {currentUser ? (
-              <Link
-                href="/profile"
-                onClick={() => setMobileMenuOpen(false)}
-                className="p-3.5 rounded-xl bg-gradient-to-r from-[#17171B] to-[#141418] border border-[#C5A46D]/30 hover:border-[#C5A46D] flex items-center justify-between transition-all min-h-[56px]"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="relative w-10 h-10 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center font-cinzel text-base font-bold text-[#C5A46D] shrink-0">
-                    {currentUser.username
-                      ? currentUser.username.charAt(0).toUpperCase()
-                      : userProfile.displayName
-                      ? userProfile.displayName.charAt(0).toUpperCase()
-                      : "S"}
-                    <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 border border-[#09090B]" />
+              <div className="space-y-2">
+                <Link
+                  href="/profile"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="p-3.5 rounded-xl bg-gradient-to-r from-[#17171B] to-[#141418] border border-[#C5A46D]/30 hover:border-[#C5A46D] flex items-center justify-between transition-all min-h-[56px]"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="relative w-10 h-10 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center font-cinzel text-base font-bold text-[#C5A46D] shrink-0">
+                      {currentUser.username
+                        ? currentUser.username.charAt(0).toUpperCase()
+                        : "C"}
+                      <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 border border-[#09090B]" />
+                    </div>
+                    <div className="overflow-hidden">
+                      <span className="font-semibold text-sm text-[#EDEAE3] block truncate">
+                        {currentUser.displayName || currentUser.username || "Curator"}
+                      </span>
+                      <span className="text-xs text-[#C5A46D] font-mono block truncate">
+                        @{currentUser.username || "curator"} • View Profile
+                      </span>
+                    </div>
                   </div>
-                  <div className="overflow-hidden">
-                    <span className="font-semibold text-sm text-[#EDEAE3] block truncate">
-                      {currentUser.username || userProfile.displayName || "Curator"}
-                    </span>
-                    <span className="text-xs text-[#C5A46D] font-mono block truncate">
-                      @{currentUser.username || userProfile.username || "curator"} • View Profile
-                    </span>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[#C5A46D] shrink-0" />
-              </Link>
+                  <ChevronRight className="w-4 h-4 text-[#C5A46D] shrink-0" />
+                </Link>
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    logout();
+                  }}
+                  className="w-full py-2 rounded-xl bg-[#722D35]/20 hover:bg-[#722D35]/40 border border-[#722D35]/40 text-[#DFCA9F] hover:text-[#EDEAE3] text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
             ) : (
               <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#17171B] to-[#141418] border border-[#C5A46D]/40 flex items-center justify-between gap-3">
                 <div className="flex flex-col">

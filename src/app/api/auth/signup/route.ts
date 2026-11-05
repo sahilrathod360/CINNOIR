@@ -43,10 +43,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
+    const needsEmailConfirmation = !data.session;
+
     return NextResponse.json({
       success: true,
       user: data.user,
       session: data.session,
+      needsEmailConfirmation,
+      message: needsEmailConfirmation
+        ? "Account created. Please check your email to verify your account before logging in."
+        : "Account created and authenticated.",
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal server error";

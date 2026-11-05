@@ -140,8 +140,25 @@ interface CinnoirStoreState {
   authMode: "signin" | "signup";
   openAuth: (mode?: "signin" | "signup") => void;
   closeAuth: () => void;
-  currentUser: { id: string; email?: string; username?: string; avatarUrl?: string } | null;
-  setCurrentUser: (user: { id: string; email?: string; username?: string; avatarUrl?: string } | null) => void;
+  currentUser: {
+    id: string;
+    email?: string;
+    username?: string;
+    displayName?: string;
+    avatarUrl?: string;
+  } | null;
+  isAuthLoading: boolean;
+  setCurrentUser: (
+    user: {
+      id: string;
+      email?: string;
+      username?: string;
+      displayName?: string;
+      avatarUrl?: string;
+    } | null
+  ) => void;
+  checkAuth: () => Promise<void>;
+  logout: () => Promise<void>;
 
   // Profile Management
   userProfile: UserProfile;
@@ -171,6 +188,7 @@ interface CinnoirStoreState {
 type PersistedCinnoirState = Partial<
   Pick<
     CinnoirStoreState,
+    | "currentUser"
     | "userProfile"
     | "mediaCatalog"
     | "userSettings"
@@ -393,7 +411,56 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       openAuth: (mode = "signin") => set({ isAuthOpen: true, authMode: mode }),
       closeAuth: () => set({ isAuthOpen: false }),
       currentUser: null,
-      setCurrentUser: (user) => set({ currentUser: user }),
+      isAuthLoading: true,
+      setCurrentUser: (user) => set({ currentUser: user, isAuthLoading: false }),
+      checkAuth: async () => {
+        try {
+          const res = await fetch("/api/auth/user");
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.user) {
+              const username =
+                data.profile?.username ||
+                data.user.user_metadata?.username ||
+                data.user.email?.split("@")[0] ||
+                "cinephile";
+              const displayName =
+                data.profile?.display_name ||
+                data.profile?.displayName ||
+                data.user.user_metadata?.display_name ||
+                username;
+              const avatarUrl =
+                data.profile?.avatar_url ||
+                data.profile?.avatarUrl ||
+                data.user.user_metadata?.avatar_url ||
+                "";
+              set({
+                currentUser: {
+                  id: data.user.id,
+                  email: data.user.email,
+                  username,
+                  displayName,
+                  avatarUrl,
+                },
+                isAuthLoading: false,
+              });
+              return;
+            }
+          }
+          set({ currentUser: null, isAuthLoading: false });
+        } catch {
+          set({ isAuthLoading: false });
+        }
+      },
+      logout: async () => {
+        try {
+          await fetch("/api/auth/logout", { method: "POST" });
+        } catch {
+          // Continue local cleanup
+        }
+        set({ currentUser: null, isAuthLoading: false });
+        get().showToast("Signed Out", "You have exited your cinema vault.", "default");
+      },
 
       // Seeded with initial user ratings
       userRatings: { ...INITIAL_USER_RATINGS },
@@ -1024,6 +1091,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         }
       },
       partialize: (state) => ({
+        currentUser: state.currentUser,
         userProfile: state.userProfile,
         mediaCatalog: state.mediaCatalog,
         userSettings: state.userSettings,

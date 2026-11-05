@@ -31,9 +31,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 401 });
     }
 
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("username, display_name, avatar_url")
+      .eq("id", data.user.id)
+      .maybeSingle();
+
     return NextResponse.json({
       success: true,
       user: data.user,
+      profile: profile || {
+        username: data.user.user_metadata?.username || data.user.email?.split("@")[0] || "cinephile",
+        displayName: data.user.user_metadata?.display_name || "Cinema Curator",
+        avatarUrl: data.user.user_metadata?.avatar_url || "",
+      },
       session: data.session,
     });
   } catch (err: unknown) {
