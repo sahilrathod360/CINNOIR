@@ -17,10 +17,16 @@ export async function POST(req: NextRequest) {
         .eq("id", existingUser.id)
         .maybeSingle();
 
+      const userProfile = profile || {
+        username: existingUser.user_metadata?.username || "sahil360",
+        display_name: existingUser.user_metadata?.display_name || "Sahil Rathod",
+        avatar_url: existingUser.user_metadata?.avatar_url || null,
+      };
+
       return NextResponse.json({
         success: true,
         user: existingUser,
-        profile,
+        profile: userProfile,
         message: "Active personal session recognized",
       });
     }
@@ -47,10 +53,16 @@ export async function POST(req: NextRequest) {
       .eq("id", data.user.id)
       .maybeSingle();
 
+    const userProfile = profile || {
+      username: data.user.user_metadata?.username || "sahil360",
+      display_name: data.user.user_metadata?.display_name || "Sahil Rathod",
+      avatar_url: data.user.user_metadata?.avatar_url || null,
+    };
+
     return NextResponse.json({
       success: true,
       user: data.user,
-      profile,
+      profile: userProfile,
       session: data.session,
       message: "Personal curator workspace activated",
     });
