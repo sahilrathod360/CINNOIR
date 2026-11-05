@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useCinnoirStore } from "@/store/useCinnoirStore";
 
 const SearchCommandPalette = dynamic(
   () => import("@/components/search/SearchCommandPalette"),
@@ -17,12 +18,24 @@ const SettingsModal = dynamic(
   { ssr: false }
 );
 
+const AuthModal = dynamic(
+  () => import("@/components/auth/AuthModal"),
+  { ssr: false }
+);
+
 export default function GlobalModals() {
+  const { isAuthOpen, closeAuth, authMode } = useCinnoirStore();
+
   return (
     <>
       <SearchCommandPalette />
       <NotificationDrawer />
       <SettingsModal />
+      <AuthModal
+        isOpen={isAuthOpen}
+        onClose={closeAuth}
+        defaultMode={authMode === "signin" ? "login" : "signup"}
+      />
     </>
   );
 }

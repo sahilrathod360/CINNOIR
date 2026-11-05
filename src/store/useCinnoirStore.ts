@@ -136,6 +136,13 @@ interface CinnoirStoreState {
   closeNotifications: () => void;
   toggleNotifications: () => void;
 
+  isAuthOpen: boolean;
+  authMode: "signin" | "signup";
+  openAuth: (mode?: "signin" | "signup") => void;
+  closeAuth: () => void;
+  currentUser: { id: string; email?: string; username?: string; avatarUrl?: string } | null;
+  setCurrentUser: (user: { id: string; email?: string; username?: string; avatarUrl?: string } | null) => void;
+
   // Profile Management
   userProfile: UserProfile;
   updateProfile: (data: Partial<UserProfile>) => void;
@@ -380,6 +387,13 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       openNotifications: () => set({ isNotificationsOpen: true }),
       closeNotifications: () => set({ isNotificationsOpen: false }),
       toggleNotifications: () => set((state) => ({ isNotificationsOpen: !state.isNotificationsOpen })),
+
+      isAuthOpen: false,
+      authMode: "signin",
+      openAuth: (mode = "signin") => set({ isAuthOpen: true, authMode: mode }),
+      closeAuth: () => set({ isAuthOpen: false }),
+      currentUser: null,
+      setCurrentUser: (user) => set({ currentUser: user }),
 
       // Seeded with initial user ratings
       userRatings: { ...INITIAL_USER_RATINGS },

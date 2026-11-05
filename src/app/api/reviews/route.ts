@@ -1,0 +1,134 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+
+const CreateReviewSchema = z.object({
+  mediaId: z.string().min(1, "mediaId is required"),
+  rating: z.number().int().min(1).max(5),
+  reviewText: z.string().min(3, "Review must be at least 3 characters").max(5000),
+  containsSpoilers: z.boolean().default(false),
+  tags: z.array(z.string().max(30)).max(10).optional().default([]),
+});
+
+export async function GET(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const { searchParams } = new URL(req.url);
+    const mediaId = searchParams.get("mediaId");
+    const limit = Math.min(Number(searchParams.get("limit")) || 20, 50);
+    const page = Math.max(Number(searchParams.get("page")) || 1, 1);
+    const offset = (page - 1) * limit;
+
+    let query = supabase
+      .from("reviews")
+      .select(
+        `
+        id,
+        user_id,
+        media_id,
+        rating,
+        review_text,
+        contains_spoilers,
+        tags,
+        likes_count,
+        created_at,
+        updated_at,
+        profiles (
+          username,
+          display_name,
+          avatar_url
+        )
+      `,
+        { count: "exact" }
+      )
+      .eq("is_moderated", false)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    if (mediaId) {
+      query = query.eq("media_id", mediaId);
+    }
+
+    const { data, count, error } = await query;
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      reviews: data || [],
+      pagination: {
+        page,
+        limit,
+        total: count || 0,
+        totalPages: Math.ceil((count || 0) / limit),
+      },
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal Server Error";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const parsed = CreateReviewSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid payload", details: parsed.error.format() },
+        { status: 400 }
+      );
+    }
+
+    const { mediaId, rating, reviewText, containsSpoilers, tags } = parsed.data;
+
+    const { data, error } = await supabase
+      .from("reviews")
+      .insert({
+        user_id: user.id,
+        media_id: mediaId,
+        rating,
+        review_text: reviewText,
+        contains_spoilers: containsSpoilers,
+        tags,
+      })
+      .select(
+        `
+        id,
+        user_id,
+        media_id,
+        rating,
+        review_text,
+        contains_spoilers,
+        tags,
+        likes_count,
+        created_at,
+        profiles (
+          username,
+          display_name,
+          avatar_url
+        )
+      `
+      )
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, review: data });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal Server Error";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

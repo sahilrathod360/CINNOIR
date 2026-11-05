@@ -41,6 +41,30 @@ export default function StarRatingWidget({
 
   const activeValue = hoverRating || currentRating || 0;
 
+  const handleRate = async (starVal: StarRatingValue) => {
+    setRating(mediaId, starVal);
+    try {
+      await fetch("/api/user/ratings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaId, rating: starVal }),
+      });
+    } catch {
+      // Offline or guest mode, optimistic store update persists locally
+    }
+  };
+
+  const handleRemove = async () => {
+    removeRating(mediaId);
+    try {
+      await fetch(`/api/user/ratings?mediaId=${encodeURIComponent(mediaId)}`, {
+        method: "DELETE",
+      });
+    } catch {
+      // Offline or guest mode
+    }
+  };
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-3">
@@ -55,7 +79,7 @@ export default function StarRatingWidget({
               <button
                 key={starVal}
                 type="button"
-                onClick={() => setRating(mediaId, starVal)}
+                onClick={() => handleRate(starVal)}
                 onMouseEnter={() => setHoverRating(starVal)}
                 className="p-0.5 rounded transition-transform hover:scale-125 focus:outline-none focus:ring-1 focus:ring-[#C5A46D] cursor-pointer"
                 aria-label={`Rate ${starVal} stars - ${RATING_DESCRIPTIONS[starVal]}`}
@@ -75,7 +99,7 @@ export default function StarRatingWidget({
         {/* Clear rating button if rated */}
         {currentRating && (
           <button
-            onClick={() => removeRating(mediaId)}
+            onClick={handleRemove}
             className="text-[11px] text-[#77777F] hover:text-[#EDEAE3] hover:underline flex items-center gap-1 transition-colors"
             title="Remove your rating"
           >

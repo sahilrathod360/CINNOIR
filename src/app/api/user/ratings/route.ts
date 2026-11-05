@@ -1,0 +1,133 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+
+const RatingSchema = z.object({
+  mediaId: z.string().min(1, "mediaId is required"),
+  rating: z.number().int().min(1).max(5),
+});
+
+export async function GET(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const mediaId = searchParams.get("mediaId");
+
+    let query = supabase
+      .from("user_ratings")
+      .select("*")
+      .eq("user_id", user.id);
+
+    if (mediaId) {
+      query = query.eq("media_id", mediaId);
+      const { data, error } = await query.maybeSingle();
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ rating: data });
+    }
+
+    const { data, error } = await query.order("created_at", { ascending: false });
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ ratings: data || [] });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal Server Error";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const parsed = RatingSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid payload", details: parsed.error.format() },
+        { status: 400 }
+      );
+    }
+
+    const { mediaId, rating } = parsed.data;
+
+    const { data, error } = await supabase
+      .from("user_ratings")
+      .upsert(
+        {
+          user_id: user.id,
+          media_id: mediaId,
+          rating,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,media_id" }
+      )
+      .select()
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, rating: data });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal Server Error";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const mediaId = searchParams.get("mediaId");
+
+    if (!mediaId) {
+      return NextResponse.json({ error: "mediaId is required" }, { status: 400 });
+    }
+
+    const { error } = await supabase
+      .from("user_ratings")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("media_id", mediaId);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal Server Error";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
