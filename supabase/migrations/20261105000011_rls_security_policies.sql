@@ -1,7 +1,7 @@
 -- 011: Comprehensive Row Level Security (RLS) Policies
 -- CINNOIR Master Database Architecture
 
--- 1. Enable RLS on all public tables
+-- 1. Enable RLS on all 21 public tables
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_follows ENABLE ROW LEVEL SECURITY;
@@ -52,27 +52,35 @@ AS $$
     );
 $$;
 
+GRANT EXECUTE ON FUNCTION public.is_blocked_by(UUID) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.is_admin_or_moderator() TO anon, authenticated, service_role;
+
 -- ============================================================================
--- PROFILES POLICIES
+-- PROFILES POLICIES (Enforces private profiles & blocks)
 -- ============================================================================
 DROP POLICY IF EXISTS "Profiles are publicly viewable" ON public.profiles;
-CREATE POLICY "Profiles are publicly viewable"
+DROP POLICY IF EXISTS "Profiles viewable based on privacy" ON public.profiles;
+CREATE POLICY "Profiles viewable based on privacy"
     ON public.profiles FOR SELECT
     USING (
         is_banned = false 
         AND NOT public.is_blocked_by(id)
+        AND (
+            is_private = false
+            OR (SELECT auth.uid()) = id
+            OR EXISTS (
+                SELECT 1 FROM public.user_follows
+                WHERE follower_id = (SELECT auth.uid()) AND following_id = profiles.id
+            )
+            OR public.is_admin_or_moderator()
+        )
     );
 
 DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
 CREATE POLICY "Users can update own profile"
     ON public.profiles FOR UPDATE
     USING ((SELECT auth.uid()) = id)
-    WITH CHECK (
-        (SELECT auth.uid()) = id 
-        -- Prevent privilege escalation
-        AND role = (SELECT role FROM public.profiles WHERE id = (SELECT auth.uid()))
-        AND is_banned = (SELECT is_banned FROM public.profiles WHERE id = (SELECT auth.uid()))
-    );
+    WITH CHECK ((SELECT auth.uid()) = id);
 
 -- ============================================================================
 -- USER SETTINGS POLICIES
@@ -92,15 +100,27 @@ CREATE POLICY "Users update own settings"
 -- SOCIAL GRAPH POLICIES
 -- ============================================================================
 DROP POLICY IF EXISTS "Follows are viewable" ON public.user_follows;
-CREATE POLICY "Follows are viewable"
+DROP POLICY IF EXISTS "Follows are viewable based on privacy" ON public.user_follows;
+CREATE POLICY "Follows are viewable based on privacy"
     ON public.user_follows FOR SELECT
-    USING (true);
+    USING (
+        (SELECT auth.uid()) = follower_id
+        OR (SELECT auth.uid()) = following_id
+        OR (
+            EXISTS (SELECT 1 FROM public.profiles WHERE id = following_id AND is_private = false)
+            AND NOT public.is_blocked_by(following_id)
+        )
+        OR public.is_admin_or_moderator()
+    );
 
 DROP POLICY IF EXISTS "Users manage own follows" ON public.user_follows;
 CREATE POLICY "Users manage own follows"
     ON public.user_follows FOR ALL
     USING ((SELECT auth.uid()) = follower_id)
-    WITH CHECK ((SELECT auth.uid()) = follower_id);
+    WITH CHECK (
+        (SELECT auth.uid()) = follower_id
+        AND NOT public.is_blocked_by(following_id)
+    );
 
 DROP POLICY IF EXISTS "Blocks viewable by blocker" ON public.user_blocks;
 CREATE POLICY "Blocks viewable by blocker"
@@ -142,10 +162,18 @@ CREATE POLICY "Ratings viewable based on profile privacy"
         OR (
             EXISTS (
                 SELECT 1 FROM public.profiles 
-                WHERE id = user_ratings.user_id AND is_private = false
+                WHERE id = user_ratings.user_id 
+                  AND (
+                      is_private = false
+                      OR EXISTS (
+                          SELECT 1 FROM public.user_follows 
+                          WHERE follower_id = (SELECT auth.uid()) AND following_id = user_ratings.user_id
+                      )
+                  )
             )
             AND NOT public.is_blocked_by(user_id)
         )
+        OR public.is_admin_or_moderator()
     );
 
 DROP POLICY IF EXISTS "Users manage own ratings" ON public.user_ratings;
@@ -164,6 +192,11 @@ CREATE POLICY "Reviews viewable by community"
         (
             is_quarantined = false 
             AND NOT public.is_blocked_by(user_id)
+            AND (
+                EXISTS (SELECT 1 FROM public.profiles WHERE id = reviews.user_id AND is_private = false)
+                OR EXISTS (SELECT 1 FROM public.user_follows WHERE follower_id = (SELECT auth.uid()) AND following_id = reviews.user_id)
+                OR (SELECT auth.uid()) = user_id
+            )
         )
         OR (SELECT auth.uid()) = user_id
         OR public.is_admin_or_moderator()
@@ -197,10 +230,18 @@ CREATE POLICY "Watchlist viewable based on privacy"
         OR (
             EXISTS (
                 SELECT 1 FROM public.profiles 
-                WHERE id = watchlist_items.user_id AND is_private = false
+                WHERE id = watchlist_items.user_id 
+                  AND (
+                      is_private = false
+                      OR EXISTS (
+                          SELECT 1 FROM public.user_follows 
+                          WHERE follower_id = (SELECT auth.uid()) AND following_id = watchlist_items.user_id
+                      )
+                  )
             )
             AND NOT public.is_blocked_by(user_id)
         )
+        OR public.is_admin_or_moderator()
     );
 
 DROP POLICY IF EXISTS "Users manage own watchlist" ON public.watchlist_items;
@@ -217,10 +258,18 @@ CREATE POLICY "Journal viewable based on privacy"
         OR (
             EXISTS (
                 SELECT 1 FROM public.profiles 
-                WHERE id = cinema_journal_entries.user_id AND is_private = false
+                WHERE id = cinema_journal_entries.user_id 
+                  AND (
+                      is_private = false
+                      OR EXISTS (
+                          SELECT 1 FROM public.user_follows 
+                          WHERE follower_id = (SELECT auth.uid()) AND following_id = cinema_journal_entries.user_id
+                      )
+                  )
             )
             AND NOT public.is_blocked_by(user_id)
         )
+        OR public.is_admin_or_moderator()
     );
 
 DROP POLICY IF EXISTS "Users manage own journal" ON public.cinema_journal_entries;
@@ -257,8 +306,17 @@ DROP POLICY IF EXISTS "Lists viewable if public or owner" ON public.custom_lists
 CREATE POLICY "Lists viewable if public or owner"
     ON public.custom_lists FOR SELECT
     USING (
-        (is_private = false AND NOT public.is_blocked_by(user_id))
+        (
+            is_private = false 
+            AND NOT public.is_blocked_by(user_id)
+            AND (
+                EXISTS (SELECT 1 FROM public.profiles WHERE id = custom_lists.user_id AND is_private = false)
+                OR EXISTS (SELECT 1 FROM public.user_follows WHERE follower_id = (SELECT auth.uid()) AND following_id = custom_lists.user_id)
+                OR (SELECT auth.uid()) = user_id
+            )
+        )
         OR (SELECT auth.uid()) = user_id
+        OR public.is_admin_or_moderator()
     );
 
 DROP POLICY IF EXISTS "Users manage own custom lists" ON public.custom_lists;
@@ -275,8 +333,17 @@ CREATE POLICY "List items viewable if list viewable"
             SELECT 1 FROM public.custom_lists
             WHERE id = custom_list_items.list_id
               AND (
-                  (is_private = false AND NOT public.is_blocked_by(user_id))
+                  (
+                      is_private = false 
+                      AND NOT public.is_blocked_by(user_id)
+                      AND (
+                          EXISTS (SELECT 1 FROM public.profiles WHERE id = custom_lists.user_id AND is_private = false)
+                          OR EXISTS (SELECT 1 FROM public.user_follows WHERE follower_id = (SELECT auth.uid()) AND following_id = custom_lists.user_id)
+                          OR (SELECT auth.uid()) = user_id
+                      )
+                  )
                   OR (SELECT auth.uid()) = user_id
+                  OR public.is_admin_or_moderator()
               )
         )
     );
@@ -350,17 +417,11 @@ CREATE POLICY "Reports viewable by moderators"
     ON public.content_reports FOR SELECT
     USING (public.is_admin_or_moderator() OR (SELECT auth.uid()) = reporter_id);
 
+-- Strictly protect provider cache: NO public or authenticated access (service_role only)
 DROP POLICY IF EXISTS "Provider cache is publicly readable" ON public.provider_cache;
-CREATE POLICY "Provider cache is publicly readable"
-    ON public.provider_cache FOR SELECT
-    USING (true);
-
 DROP POLICY IF EXISTS "Provider cache writable by authenticated" ON public.provider_cache;
-CREATE POLICY "Provider cache writable by authenticated"
-    ON public.provider_cache FOR ALL
-    USING ((SELECT auth.role()) = 'authenticated')
-    WITH CHECK ((SELECT auth.role()) = 'authenticated');
 
+-- Audit logs viewable only by admins
 DROP POLICY IF EXISTS "Audit logs viewable only by admins" ON public.system_audit_logs;
 CREATE POLICY "Audit logs viewable only by admins"
     ON public.system_audit_logs FOR SELECT

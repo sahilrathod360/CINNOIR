@@ -4,21 +4,24 @@
 CREATE TABLE IF NOT EXISTS public.watchlist_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-    media_id UUID NOT NULL REFERENCES public.media_items(id) ON DELETE CASCADE,
-    status VARCHAR(20) NOT NULL CHECK (status IN ('want_to_watch', 'watching', 'watched', 'dropped')),
+    media_id TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('want_to_watch', 'watching', 'watched', 'dropped', 'plan_to_watch', 'completed', 'on_hold')),
     priority SMALLINT DEFAULT 2 CHECK (priority BETWEEN 1 AND 3) NOT NULL,
-    notes TEXT DEFAULT '',
+    note TEXT DEFAULT '',
+    category VARCHAR(50) DEFAULT '',
+    mood VARCHAR(50) DEFAULT '',
     added_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     UNIQUE (user_id, media_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_watchlist_user_status ON public.watchlist_items (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_watchlist_media ON public.watchlist_items (media_id);
 
 CREATE TABLE IF NOT EXISTS public.cinema_journal_entries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-    media_id UUID NOT NULL REFERENCES public.media_items(id) ON DELETE CASCADE,
+    media_id TEXT NOT NULL,
     watched_on DATE DEFAULT CURRENT_DATE NOT NULL,
     rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
     logged_notes TEXT DEFAULT '',

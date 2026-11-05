@@ -16,3 +16,5 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
+GRANT EXECUTE ON FUNCTION public.set_updated_at() TO authenticated, service_role;

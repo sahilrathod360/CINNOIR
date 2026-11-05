@@ -4,7 +4,17 @@ import { z } from "zod";
 
 const WatchlistSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
-  status: z.enum(["plan_to_watch", "watching", "completed", "dropped", "on_hold"]).default("plan_to_watch"),
+  status: z
+    .enum([
+      "want_to_watch",
+      "watching",
+      "watched",
+      "dropped",
+      "plan_to_watch",
+      "completed",
+      "on_hold",
+    ])
+    .default("want_to_watch"),
   priority: z.number().int().min(1).max(3).default(2),
   note: z.string().max(1000).optional(),
   category: z.string().max(50).optional(),

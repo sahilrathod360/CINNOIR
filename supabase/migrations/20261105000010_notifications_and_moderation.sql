@@ -5,10 +5,11 @@ CREATE TABLE IF NOT EXISTS public.notifications (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     actor_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
-    type VARCHAR(30) NOT NULL CHECK (type IN ('follow', 'review_like', 'comment', 'reply', 'release_reminder', 'episode_airing', 'system')),
+    type VARCHAR(30) NOT NULL CHECK (type IN ('follow', 'social', 'review_like', 'comment', 'reply', 'release_reminder', 'episode_airing', 'system')),
     title VARCHAR(150) NOT NULL,
     message TEXT NOT NULL,
     link VARCHAR(255),
+    data JSONB DEFAULT '{}'::jsonb,
     is_read BOOLEAN DEFAULT false NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
@@ -68,7 +69,7 @@ BEGIN
 
     IF report_count >= 3 THEN
         IF NEW.target_type = 'review' THEN
-            UPDATE public.reviews SET is_quarantined = true WHERE id = NEW.target_id;
+            UPDATE public.reviews SET is_quarantined = true, is_moderated = true WHERE id = NEW.target_id;
         ELSIF NEW.target_type = 'comment' THEN
             UPDATE public.comments SET is_quarantined = true WHERE id = NEW.target_id;
         END IF;

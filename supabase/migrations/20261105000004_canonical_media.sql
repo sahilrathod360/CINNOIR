@@ -2,7 +2,7 @@
 -- CINNOIR Master Database Architecture
 
 CREATE TABLE IF NOT EXISTS public.media_items (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     media_type VARCHAR(10) NOT NULL CHECK (media_type IN ('movie', 'tv')),
     tmdb_id INTEGER NOT NULL,
     imdb_id VARCHAR(20),

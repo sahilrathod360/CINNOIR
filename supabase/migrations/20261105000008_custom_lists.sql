@@ -17,7 +17,7 @@ CREATE INDEX IF NOT EXISTS idx_custom_lists_user ON public.custom_lists (user_id
 CREATE TABLE IF NOT EXISTS public.custom_list_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     list_id UUID NOT NULL REFERENCES public.custom_lists(id) ON DELETE CASCADE,
-    media_id UUID NOT NULL REFERENCES public.media_items(id) ON DELETE CASCADE,
+    media_id TEXT NOT NULL,
     display_order INTEGER DEFAULT 0 NOT NULL,
     notes TEXT DEFAULT '',
     added_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS public.custom_list_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_custom_list_items_list ON public.custom_list_items (list_id, display_order ASC);
+CREATE INDEX IF NOT EXISTS idx_custom_list_items_media ON public.custom_list_items (media_id);
 
 DROP TRIGGER IF EXISTS trigger_custom_lists_updated_at ON public.custom_lists;
 CREATE TRIGGER trigger_custom_lists_updated_at

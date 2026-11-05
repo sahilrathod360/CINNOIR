@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS public.comments (
 
 CREATE INDEX IF NOT EXISTS idx_comments_target ON public.comments (target_type, target_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_comments_parent ON public.comments (parent_id);
+CREATE INDEX IF NOT EXISTS idx_comments_user ON public.comments (user_id);
 
 CREATE TABLE IF NOT EXISTS public.reactions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -29,8 +30,32 @@ CREATE TABLE IF NOT EXISTS public.reactions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_reactions_target ON public.reactions (target_type, target_id);
+CREATE INDEX IF NOT EXISTS idx_reactions_user ON public.reactions (user_id);
 
 DROP TRIGGER IF EXISTS trigger_comments_updated_at ON public.comments;
 CREATE TRIGGER trigger_comments_updated_at
     BEFORE UPDATE ON public.comments
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- Prevent users from un-quarantining their own comments
+CREATE OR REPLACE FUNCTION public.protect_comment_moderation_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    IF NOT public.is_admin_or_moderator() THEN
+        NEW.is_quarantined := OLD.is_quarantined;
+        NEW.id := OLD.id;
+        NEW.user_id := OLD.user_id;
+        NEW.created_at := OLD.created_at;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trigger_protect_comment_fields ON public.comments;
+CREATE TRIGGER trigger_protect_comment_fields
+    BEFORE UPDATE ON public.comments
+    FOR EACH ROW EXECUTE FUNCTION public.protect_comment_moderation_fields();

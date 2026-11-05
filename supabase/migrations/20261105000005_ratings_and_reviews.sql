@@ -2,13 +2,13 @@
 -- CINNOIR Master Database Architecture
 
 CREATE TABLE IF NOT EXISTS public.user_ratings (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id UUID DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-    media_id UUID NOT NULL REFERENCES public.media_items(id) ON DELETE CASCADE,
+    media_id TEXT NOT NULL,
     rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
     rated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
-    UNIQUE (user_id, media_id)
+    PRIMARY KEY (user_id, media_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_user_ratings_user ON public.user_ratings (user_id);
@@ -17,16 +17,18 @@ CREATE INDEX IF NOT EXISTS idx_user_ratings_media ON public.user_ratings (media_
 CREATE TABLE IF NOT EXISTS public.reviews (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-    media_id UUID NOT NULL REFERENCES public.media_items(id) ON DELETE CASCADE,
+    media_id TEXT NOT NULL,
     rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
     review_text TEXT NOT NULL,
     contains_spoilers BOOLEAN DEFAULT false NOT NULL,
+    tags TEXT[] DEFAULT '{}',
     likes_count INTEGER DEFAULT 0 NOT NULL,
     is_pinned BOOLEAN DEFAULT false NOT NULL,
+    is_moderated BOOLEAN DEFAULT false NOT NULL,
     is_quarantined BOOLEAN DEFAULT false NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
-    CONSTRAINT min_review_length CHECK (char_length(review_text) >= 10)
+    CONSTRAINT min_review_length CHECK (char_length(review_text) >= 3)
 );
 
 CREATE INDEX IF NOT EXISTS idx_reviews_media ON public.reviews (media_id, created_at DESC);
@@ -50,7 +52,33 @@ CREATE TRIGGER trigger_reviews_updated_at
     BEFORE UPDATE ON public.reviews
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- Rating aggregation trigger
+-- Prevent users from un-quarantining or modifying moderation/counter fields on reviews
+CREATE OR REPLACE FUNCTION public.protect_review_moderation_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    IF NOT public.is_admin_or_moderator() THEN
+        NEW.is_quarantined := OLD.is_quarantined;
+        NEW.is_moderated := OLD.is_moderated;
+        NEW.is_pinned := OLD.is_pinned;
+        NEW.likes_count := OLD.likes_count;
+        NEW.id := OLD.id;
+        NEW.user_id := OLD.user_id;
+        NEW.created_at := OLD.created_at;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trigger_protect_review_fields ON public.reviews;
+CREATE TRIGGER trigger_protect_review_fields
+    BEFORE UPDATE ON public.reviews
+    FOR EACH ROW EXECUTE FUNCTION public.protect_review_moderation_fields();
+
+-- Rating aggregation trigger for canonical media catalog (if row exists)
 CREATE OR REPLACE FUNCTION public.recalculate_media_ratings()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -58,7 +86,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-    target_media_id UUID;
+    target_media_id TEXT;
 BEGIN
     target_media_id := COALESCE(NEW.media_id, OLD.media_id);
     UPDATE public.media_items
