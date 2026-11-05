@@ -28,7 +28,19 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 401 });
+      const isUnconfirmed =
+        error.message.toLowerCase().includes("email not confirmed") ||
+        (error as { code?: string }).code === "email_not_confirmed";
+      return NextResponse.json(
+        {
+          error: isUnconfirmed
+            ? "Your email has not been verified yet. Please check your inbox or request a new verification link below."
+            : error.message,
+          code: isUnconfirmed ? "email_not_confirmed" : "auth_error",
+          needsEmailConfirmation: isUnconfirmed,
+        },
+        { status: 401 }
+      );
     }
 
     const { data: profile } = await supabase

@@ -23,26 +23,49 @@ export default function AuthModal({
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isRateLimit, setIsRateLimit] = useState(false);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [showResend, setShowResend] = useState(false);
+  const [resending, setResending] = useState(false);
   const [recoverSent, setRecoverSent] = useState(false);
 
   const { showToast, userRatings, watchlist } = useCinnoirStore();
 
-  useEffect(() => {
-    if (cooldownSeconds <= 0) return;
-    const timer = setInterval(() => {
-      setCooldownSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [cooldownSeconds]);
-
   if (!isOpen) return null;
+
+  const handleResendConfirmation = async () => {
+    if (!email) {
+      setErrorMessage("Please enter your email address to resend confirmation.");
+      return;
+    }
+    setResending(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/auth/resend-confirmation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status === 429 || data.isRateLimit) {
+          setIsRateLimit(true);
+        }
+        throw new Error(data.error || "Failed to resend confirmation.");
+      }
+      showToast("Email Dispatched", "A fresh verification link has been sent to your inbox.", "gold");
+      setShowResend(false);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to resend confirmation.";
+      setErrorMessage(message);
+    } finally {
+      setResending(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cooldownSeconds > 0) return;
     setErrorMessage(null);
     setIsRateLimit(false);
+    setShowResend(false);
     setLoading(true);
 
     try {
@@ -80,7 +103,9 @@ export default function AuthModal({
           data.error?.toLowerCase().includes("over_email_send_rate_limit");
         if (isRate) {
           setIsRateLimit(true);
-          setCooldownSeconds(30);
+        }
+        if (data.needsEmailConfirmation || data.code === "email_not_confirmed") {
+          setShowResend(true);
         }
         throw new Error(data.error || "Authentication request failed");
       }
@@ -88,11 +113,12 @@ export default function AuthModal({
       if (mode === "signup" && (!data.session || data.needsEmailConfirmation)) {
         showToast(
           "Confirmation Required",
-          "Passport registered! Please verify your email before signing in.",
+          "Passport registered! Please check your email to verify before signing in.",
           "gold"
         );
         setMode("login");
-        setErrorMessage("Verification link dispatched to your inbox. Please verify, then sign in with your credentials.");
+        setShowResend(true);
+        setErrorMessage("Verification email dispatched to your inbox. Please click the link to activate your passport, then sign in.");
         return;
       }
 
@@ -148,7 +174,6 @@ export default function AuthModal({
         message.toLowerCase().includes("over_email_send_rate_limit");
       if (isRate) {
         setIsRateLimit(true);
-        setCooldownSeconds((prev) => (prev > 0 ? prev : 30));
       }
       setErrorMessage(message);
     } finally {
@@ -247,30 +272,43 @@ export default function AuthModal({
 
           {/* Rate Limit Notice */}
           {errorMessage && isRateLimit && (
-            <div className="p-3.5 rounded-xl bg-amber-950/40 border border-[#C5A46D]/40 text-xs space-y-2 text-amber-200 animate-fade-in">
+            <div className="p-4 rounded-xl bg-[#1A1410] border border-[#C5A46D]/40 text-xs space-y-2.5 text-[#DFCA9F] animate-fade-in">
               <div className="flex items-start gap-2.5">
-                <Clock className="w-4 h-4 shrink-0 text-[#C5A46D] mt-0.5" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-[#C5A46D] mt-0.5" />
                 <div className="space-y-1">
-                  <p className="font-semibold text-[#DFCA9F] uppercase tracking-wide text-[11px]">
-                    Email Rate Limit Exceeded
+                  <p className="font-semibold text-[#DFCA9F] uppercase tracking-wider text-[11px]">
+                    Built-In Email Quota Reached (2 emails/hr)
                   </p>
                   <p className="text-[11px] leading-relaxed text-[#DFCA9F]/80">
-                    Supabase built-in SMTP currently allows only 2 emails per hour across all projects. Custom SMTP configuration is required for reliable public signup.
+                    Supabase built-in mailer allows 2 emails per hour project-wide. Until custom SMTP (e.g. Brevo or Gmail App Password) is configured by the admin, verification emails cannot be dispatched.
                   </p>
                 </div>
               </div>
-              <div className="pt-2 border-t border-[#C5A46D]/20 text-[10px] text-[#DFCA9F]/70 flex items-center justify-between">
-                <span>Please wait {cooldownSeconds > 0 ? `${cooldownSeconds}s` : "a moment"} before retrying.</span>
-                <span className="text-[#C5A46D] font-mono">{cooldownSeconds > 0 ? `${cooldownSeconds}s` : "Ready"}</span>
-              </div>
+              <p className="pt-2 border-t border-[#C5A46D]/20 text-[10px] text-[#DFCA9F]/60">
+                You can sign in immediately using an existing confirmed curator account.
+              </p>
             </div>
           )}
 
           {/* Standard Error Message */}
           {errorMessage && !isRateLimit && (
-            <div className="flex items-center gap-2.5 p-3 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-200 animate-fade-in">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-              <span>{errorMessage}</span>
+            <div className="p-3.5 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-200 animate-fade-in space-y-2">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                <span>{errorMessage}</span>
+              </div>
+              {showResend && (
+                <div className="pt-1.5 border-t border-red-500/20 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleResendConfirmation}
+                    disabled={resending}
+                    className="text-[11px] text-[#C5A46D] hover:underline cursor-pointer font-medium disabled:opacity-50"
+                  >
+                    {resending ? "Dispatching..." : "Resend Verification Link"}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -377,15 +415,12 @@ export default function AuthModal({
 
               <button
                 type="submit"
-                disabled={loading || cooldownSeconds > 0}
+                disabled={loading}
                 className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#9E804E] text-[#09090B] font-semibold text-xs uppercase tracking-widest hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(197,164,109,0.25)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                {cooldownSeconds > 0 && <Clock className="w-4 h-4 text-[#09090B]" />}
                 <span>
-                  {cooldownSeconds > 0
-                    ? `Cooldown Active (${cooldownSeconds}s)`
-                    : mode === "recover"
+                  {mode === "recover"
                     ? "Send Reset Link"
                     : mode === "login"
                     ? "Enter the Archive"

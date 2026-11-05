@@ -444,6 +444,57 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 },
                 isAuthLoading: false,
               });
+
+              // Hydrate user cloud data from Supabase backend in parallel
+              Promise.all([
+                fetch("/api/user/ratings").then((r) => (r.ok ? r.json() : null)),
+                fetch("/api/user/watchlist").then((r) => (r.ok ? r.json() : null)),
+                fetch("/api/user/tracker").then((r) => (r.ok ? r.json() : null)),
+              ])
+                .then(([ratingsData, watchlistData, trackerData]) => {
+                  const updates: Record<string, unknown> = {};
+                  if (ratingsData?.ratings && Array.isArray(ratingsData.ratings) && ratingsData.ratings.length > 0) {
+                    const ratingsMap: Record<string, { mediaId: string; rating: StarRatingValue; ratedAt: string }> = {};
+                    ratingsData.ratings.forEach((r: { media_id: string; rating: number; rated_at: string }) => {
+                      ratingsMap[r.media_id] = {
+                        mediaId: r.media_id,
+                        rating: r.rating as StarRatingValue,
+                        ratedAt: r.rated_at,
+                      };
+                    });
+                    updates.userRatings = ratingsMap;
+                  }
+                  if (watchlistData?.items && Array.isArray(watchlistData.items) && watchlistData.items.length > 0) {
+                    const watchMap: Record<string, StoredWatchlistItem> = {};
+                    watchlistData.items.forEach((item: { media_id: string; status: string; priority: number; note: string | null; added_at: string }) => {
+                      watchMap[item.media_id] = {
+                        mediaId: item.media_id,
+                        status: item.status as WatchlistStatus,
+                        priority: (item.priority || 2) as 1 | 2 | 3,
+                        note: item.note || undefined,
+                        addedAt: item.added_at,
+                      };
+                    });
+                    updates.watchlist = watchMap;
+                  }
+                  if (trackerData?.trackedShows && Array.isArray(trackerData.trackedShows) && trackerData.trackedShows.length > 0) {
+                    const showMap: Record<string, TrackedShowRecord> = {};
+                    trackerData.trackedShows.forEach((s: { media_id: string; status: string; tracked_at: string }) => {
+                      const episodes = trackerData.episodes?.filter((ep: { media_id: string }) => ep.media_id === s.media_id) || [];
+                      showMap[s.media_id] = {
+                        mediaId: s.media_id,
+                        status: s.status as any,
+                        watchedEpisodeIds: episodes.map((e: { episode_id: string }) => e.episode_id),
+                        trackedAt: s.tracked_at,
+                      };
+                    });
+                    updates.trackedShows = showMap;
+                  }
+                  if (Object.keys(updates).length > 0) {
+                    set(updates);
+                  }
+                })
+                .catch(() => {});
               return;
             }
           }
@@ -477,6 +528,14 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           },
         }));
 
+        if (get().currentUser) {
+          fetch("/api/user/ratings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mediaId, rating }),
+          }).catch(() => {});
+        }
+
         const media = MOCK_MEDIA.find((m) => m.id === mediaId);
         const ratingTextMap: Record<number, string> = {
           1: "Not for me",
@@ -498,6 +557,13 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           delete next[mediaId];
           return { userRatings: next };
         });
+
+        if (get().currentUser) {
+          fetch(`/api/user/ratings?mediaId=${encodeURIComponent(mediaId)}`, {
+            method: "DELETE",
+          }).catch(() => {});
+        }
+
         get().showToast("Rating removed", undefined, "default");
       },
 
@@ -511,6 +577,11 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             delete next[mediaId];
             return { watchlist: next };
           });
+          if (get().currentUser) {
+            fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(mediaId)}`, {
+              method: "DELETE",
+            }).catch(() => {});
+          }
           get().showToast("Removed from library", media?.title, "default");
           return;
         }
@@ -529,6 +600,14 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             },
           },
         }));
+
+        if (get().currentUser) {
+          fetch("/api/user/watchlist", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mediaId, status }),
+          }).catch(() => {});
+        }
 
         const statusLabels: Record<WatchlistStatus, string> = {
           want_to_watch: "Added to Want to Watch",
@@ -744,6 +823,15 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             },
           },
         }));
+
+        if (get().currentUser) {
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "track_show", mediaId, status }),
+          }).catch(() => {});
+        }
+
         get().showToast("Tracking TV Series", media?.title, "gold");
       },
 
@@ -753,6 +841,15 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           delete next[mediaId];
           return { trackedShows: next };
         });
+
+        if (get().currentUser) {
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "untrack_show", mediaId }),
+          }).catch(() => {});
+        }
+
         get().showToast("Removed from TV tracker", undefined, "default");
       },
 
@@ -767,34 +864,59 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             },
           };
         });
+
+        if (get().currentUser) {
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "update_show_status", mediaId, status }),
+          }).catch(() => {});
+        }
+
         get().showToast(`Status updated to ${status}`, undefined, "gold");
       },
 
       toggleEpisodeWatched: (mediaId, episodeId) => {
-        set((state) => {
-          const record = state.trackedShows[mediaId] || {
-            mediaId,
-            status: "watching",
-            watchedEpisodeIds: [],
-            trackedAt: new Date().toISOString(),
-          };
+        const record = get().trackedShows[mediaId] || {
+          mediaId,
+          status: "watching",
+          watchedEpisodeIds: [],
+          trackedAt: new Date().toISOString(),
+        };
 
-          const isAlreadyWatched = record.watchedEpisodeIds.includes(episodeId);
-          const nextWatchedIds = isAlreadyWatched
-            ? record.watchedEpisodeIds.filter((id) => id !== episodeId)
-            : [...record.watchedEpisodeIds, episodeId];
+        const isAlreadyWatched = record.watchedEpisodeIds.includes(episodeId);
+        const nextWatchedIds = isAlreadyWatched
+          ? record.watchedEpisodeIds.filter((id) => id !== episodeId)
+          : [...record.watchedEpisodeIds, episodeId];
 
-          return {
-            trackedShows: {
-              ...state.trackedShows,
-              [mediaId]: {
-                ...record,
-                watchedEpisodeIds: nextWatchedIds,
-                lastWatchedAt: new Date().toISOString(),
-              },
+        set((state) => ({
+          trackedShows: {
+            ...state.trackedShows,
+            [mediaId]: {
+              ...record,
+              watchedEpisodeIds: nextWatchedIds,
+              lastWatchedAt: new Date().toISOString(),
             },
-          };
-        });
+          },
+        }));
+
+        if (get().currentUser) {
+          // Parse season and episode number if format like "s1-e2" or "ep-1-2"
+          const parts = episodeId.split(/[-eEsS]/).filter(Boolean);
+          const sNum = parseInt(parts[0] || "1", 10);
+          const epNum = parseInt(parts[1] || parts[0] || "1", 10);
+          fetch("/api/user/tracker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "toggle_episode",
+              mediaId,
+              seasonNumber: isNaN(sNum) ? 1 : sNum,
+              episodeNumber: isNaN(epNum) ? 1 : epNum,
+              watched: !isAlreadyWatched,
+            }),
+          }).catch(() => {});
+        }
       },
 
       markSeasonWatched: (mediaId, episodeIds, watched) => {
