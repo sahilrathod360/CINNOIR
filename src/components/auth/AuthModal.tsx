@@ -255,7 +255,7 @@ export default function AuthModal({
                     Email Rate Limit Exceeded
                   </p>
                   <p className="text-[11px] leading-relaxed text-[#DFCA9F]/80">
-                    Supabase&apos;s built-in provider allows 30 emails per hour across all projects. A temporary cooldown is active to protect provider reputation.
+                    Supabase built-in SMTP currently allows only 2 emails per hour across all projects. Custom SMTP configuration is required for reliable public signup.
                   </p>
                 </div>
               </div>

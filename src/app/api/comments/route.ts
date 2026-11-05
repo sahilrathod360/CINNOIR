@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
         content,
         is_deleted,
         created_at,
-        profiles (
+        profiles:user_id (
           username,
           display_name,
           avatar_url
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
         parent_id,
         content,
         created_at,
-        profiles (
+        profiles:user_id (
           username,
           display_name,
           avatar_url

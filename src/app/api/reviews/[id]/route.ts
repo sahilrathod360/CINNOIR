@@ -31,7 +31,7 @@ export async function GET(
         likes_count,
         created_at,
         updated_at,
-        profiles (
+        profiles:user_id (
           username,
           display_name,
           avatar_url
@@ -102,7 +102,7 @@ export async function PATCH(
         tags,
         likes_count,
         updated_at,
-        profiles (
+        profiles:user_id (
           username,
           display_name,
           avatar_url

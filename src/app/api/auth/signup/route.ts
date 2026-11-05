@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error: isRateLimit
-            ? "Email dispatch limit exceeded (30 emails/hour). Supabase's built-in provider quota is currently saturated. Please wait before retrying."
+            ? "Email dispatch limit exceeded (Supabase built-in SMTP allows 2 emails/hour). Custom SMTP is required for public signup. Please try again later."
             : error.message,
           isRateLimit,
           code: (error as { code?: string }).code || (isRateLimit ? "over_email_send_rate_limit" : "signup_error"),

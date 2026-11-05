@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
         likes_count,
         created_at,
         updated_at,
-        profiles (
+        profiles:user_id (
           username,
           display_name,
           avatar_url
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
         tags,
         likes_count,
         created_at,
-        profiles (
+        profiles:user_id (
           username,
           display_name,
           avatar_url

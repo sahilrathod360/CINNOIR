@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ rating: data });
     }
 
-    const { data, error } = await query.order("created_at", { ascending: false });
+    const { data, error } = await query.order("rated_at", { ascending: false });
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
