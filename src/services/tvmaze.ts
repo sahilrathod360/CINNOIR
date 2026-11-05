@@ -256,4 +256,38 @@ export const TVmazeService = {
     const allEpisodes = await this.getShowEpisodes(show.id);
     return allEpisodes.filter((ep) => ep.season === params.seasonNumber);
   },
+
+  /**
+   * Search shows on TVmaze by name
+   */
+  async searchShows(query: string): Promise<TVmazeShowInfo[]> {
+    if (!query.trim()) return [];
+    try {
+      const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(query.trim())}`, {
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) return [];
+      const list: Array<{ show: TVmazeRawShow }> = await res.json();
+      return (list || []).map((item) => ({
+        id: item.show.id,
+        name: item.show.name,
+        status: item.show.status || "Unknown",
+        schedule: {
+          time: item.show.schedule?.time || "",
+          days: item.show.schedule?.days || [],
+        },
+        network: item.show.network?.name,
+        webChannel: item.show.webChannel?.name,
+        officialSite: item.show.officialSite,
+        summary: this.cleanSummary(item.show.summary),
+        externals: {
+          tvrage: item.show.externals?.tvrage || null,
+          thetvdb: item.show.externals?.thetvdb || null,
+          imdb: item.show.externals?.imdb || null,
+        },
+      }));
+    } catch {
+      return [];
+    }
+  },
 };

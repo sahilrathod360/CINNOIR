@@ -66,7 +66,7 @@ export default function NoirTrackerPage() {
   } = useCinnoirStore();
 
   const [activeTab, setActiveTab] = useState<NoirTab>("overview");
-  const [expandedShowId, setExpandedShowId] = useState<string | null>("tv-1");
+  const [expandedShowId, setExpandedShowId] = useState<string | null>(null);
   const [addTrackerModalOpen, setAddTrackerModalOpen] = useState(false);
   const [liveEpisodes, setLiveEpisodes] = useState<EpisodeScheduleItem[]>([]);
   const [modalQuery, setModalQuery] = useState("");
@@ -561,148 +561,183 @@ export default function NoirTrackerPage() {
       {/* TAB 1: OVERVIEW & NEXT UP QUEUE */}
       {activeTab === "overview" && (
         <div className="space-y-10 animate-fade-in">
-          {/* NEXT UNWATCHED EPISODE HERO SPOTLIGHT */}
-          {trackedShowList.some((s) => s.progress.nextEpisode) && (
-            <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-[#C5A46D] animate-ping" />
-                  <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                    NEXT UNWATCHED EPISODE QUEUE
-                  </h3>
-                </div>
-                <span className="text-xs text-[#77777F] font-mono">
-                  Automatically calculated from your progress
-                </span>
+          {trackedShowList.length === 0 && trackedMovieList.length === 0 ? (
+            <div className="p-12 sm:p-16 rounded-2xl bg-[#17171B]/50 border border-white/6 text-center space-y-4 max-w-xl mx-auto my-8">
+              <div className="w-16 h-16 rounded-2xl bg-[#09090B] border border-white/10 flex items-center justify-center mx-auto text-[#C5A46D] shadow-[0_0_20px_rgba(197,164,109,0.15)]">
+                <Sparkles className="w-8 h-8" />
               </div>
+              <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3]">
+                YOUR PERSONAL TRACKER IS EMPTY
+              </h3>
+              <p className="text-xs sm:text-sm text-[#77777F] leading-relaxed">
+                You have not selected any movies or television shows yet. Add titles from Discover or search below to begin monitoring live release countdowns and episodic progress.
+              </p>
+              <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAddTrackerModalOpen(true)}
+                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] text-[#09090B] font-semibold text-xs tracking-wider uppercase transition-all shadow-[0_0_20px_rgba(197,164,109,0.3)] hover:opacity-95 flex items-center gap-2 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ Track Your First Title</span>
+                </button>
+                <Link
+                  href="/discover"
+                  className="px-6 py-3 rounded-xl bg-[#222228] hover:bg-[#303038] text-[#EDEAE3] font-semibold text-xs tracking-wider uppercase transition-all flex items-center gap-2"
+                >
+                  <Search className="w-4 h-4 text-[#C5A46D]" />
+                  <span>Explore Cinema</span>
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* NEXT UNWATCHED EPISODE HERO SPOTLIGHT */}
+              {trackedShowList.some((s) => s.progress.nextEpisode) && (
+                <section className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-[#C5A46D] animate-ping" />
+                      <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                        NEXT UNWATCHED EPISODE QUEUE
+                      </h3>
+                    </div>
+                    <span className="text-xs text-[#77777F] font-mono">
+                      Automatically calculated from your progress
+                    </span>
+                  </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {trackedShowList
-                  .filter((s) => s.progress.nextEpisode)
-                  .map(({ media, record, progress }) => {
-                    const next = progress.nextEpisode!;
-                    return (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {trackedShowList
+                      .filter((s) => s.progress.nextEpisode)
+                      .map(({ media, record, progress }) => {
+                        const next = progress.nextEpisode!;
+                        return (
+                          <div
+                            key={media.id}
+                            className="p-6 rounded-2xl bg-gradient-to-br from-[#17171B] via-[#141418] to-[#09090B] border border-[#C5A46D]/30 flex flex-col justify-between space-y-4 shadow-[0_15px_40px_rgba(0,0,0,0.6)]"
+                          >
+                            <div className="flex gap-4">
+                              <div className="relative w-24 h-36 rounded-xl overflow-hidden shrink-0 bg-[#09090B] border border-white/10">
+                                <MediaImage
+                                  src={media.posterUrl}
+                                  alt={media.title}
+                                  fill
+                                  className="object-cover"
+                                  mediaType={media.type}
+                                />
+                              </div>
+
+                              <div className="flex-1 min-w-0 space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] border border-[#C5A46D]/30">
+                                    UP NEXT
+                                  </span>
+                                  <span className="text-xs font-mono text-[#77777F]">
+                                    S{next.seasonNumber} E{next.episodeNumber}
+                                  </span>
+                                </div>
+
+                                <h4 className="font-cinzel text-lg font-bold text-[#EDEAE3] truncate">
+                                  {media.title}
+                                </h4>
+                                <div className="text-xs font-semibold text-[#DFCA9F] truncate">
+                                  &quot;{next.episodeTitle}&quot;
+                                </div>
+                                <p className="text-[11px] text-[#77777F] line-clamp-2 leading-relaxed">
+                                  {next.synopsis}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* Progress Bar & Quick Tick */}
+                            <div className="pt-3 border-t border-white/5 space-y-2">
+                              <div className="flex items-center justify-between text-xs text-[#77777F]">
+                                <span>
+                                  Watched {progress.watchedCount} / {progress.totalCount} episodes
+                                </span>
+                                <span className="font-mono text-[#C5A46D]">{progress.percentage}%</span>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-[#09090B] overflow-hidden">
+                                <div
+                                  className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D]"
+                                  style={{ width: `${progress.percentage}%` }}
+                                />
+                              </div>
+
+                              <div className="flex items-center justify-between pt-2">
+                                <button
+                                  onClick={() => handleToggleEpisode(media.id, next.episodeId)}
+                                  className="px-4 py-2 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Mark S{next.seasonNumber} E{next.episodeNumber} As Watched</span>
+                                </button>
+
+                                <Link
+                                  href={`/tv/${media.slug}`}
+                                  className="text-xs text-[#77777F] hover:text-[#EDEAE3] flex items-center gap-1"
+                                >
+                                  <span>View Show</span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </Link>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </section>
+              )}
+
+              {/* UPCOMING THEATRICAL RELEASES QUICK STRIP */}
+              {trackedMovieList.length > 0 && (
+                <section className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                      UPCOMING MOVIE COUNTDOWNS
+                    </h3>
+                    <button
+                      onClick={() => setActiveTab("movie_countdown")}
+                      className="text-xs text-[#C5A46D] hover:underline font-mono"
+                    >
+                      View All Countdowns →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {trackedMovieList.map(({ media, record }) => (
                       <div
                         key={media.id}
-                        className="p-6 rounded-2xl bg-gradient-to-br from-[#17171B] via-[#141418] to-[#09090B] border border-[#C5A46D]/30 flex flex-col justify-between space-y-4 shadow-[0_15px_40px_rgba(0,0,0,0.6)]"
+                        className="p-5 rounded-2xl bg-[#17171B] border border-white/8 flex items-center gap-4"
                       >
-                        <div className="flex gap-4">
-                          <div className="relative w-24 h-36 rounded-xl overflow-hidden shrink-0 bg-[#09090B] border border-white/10">
-                            <MediaImage
-                              src={media.posterUrl}
-                              alt={media.title}
-                              fill
-                              className="object-cover"
-                              mediaType={media.type}
-                            />
-                          </div>
-
-                          <div className="flex-1 min-w-0 space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] border border-[#C5A46D]/30">
-                                UP NEXT
-                              </span>
-                              <span className="text-xs font-mono text-[#77777F]">
-                                S{next.seasonNumber} E{next.episodeNumber}
-                              </span>
-                            </div>
-
-                            <h4 className="font-cinzel text-lg font-bold text-[#EDEAE3] truncate">
+                        <div className="relative w-16 h-24 rounded-lg overflow-hidden shrink-0 bg-[#09090B]">
+                          <MediaImage
+                            src={media.posterUrl}
+                            alt={media.title}
+                            fill
+                            className="object-cover"
+                            mediaType="movie"
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div>
+                            <span className="text-[10px] uppercase font-mono text-[#77777F]">
+                              {record.releaseType} • {record.country}
+                            </span>
+                            <h4 className="font-cinzel text-base font-bold text-[#EDEAE3] truncate">
                               {media.title}
                             </h4>
-                            <div className="text-xs font-semibold text-[#DFCA9F] truncate">
-                              &quot;{next.episodeTitle}&quot;
-                            </div>
-                            <p className="text-[11px] text-[#77777F] line-clamp-2 leading-relaxed">
-                              {next.synopsis}
-                            </p>
                           </div>
-                        </div>
-
-                        {/* Progress Bar & Quick Tick */}
-                        <div className="pt-3 border-t border-white/5 space-y-2">
-                          <div className="flex items-center justify-between text-xs text-[#77777F]">
-                            <span>
-                              Watched {progress.watchedCount} / {progress.totalCount} episodes
-                            </span>
-                            <span className="font-mono text-[#C5A46D]">{progress.percentage}%</span>
-                          </div>
-                          <div className="w-full h-1.5 rounded-full bg-[#09090B] overflow-hidden">
-                            <div
-                              className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D]"
-                              style={{ width: `${progress.percentage}%` }}
-                            />
-                          </div>
-
-                          <div className="flex items-center justify-between pt-2">
-                            <button
-                              onClick={() => handleToggleEpisode(media.id, next.episodeId)}
-                              className="px-4 py-2 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Mark S{next.seasonNumber} E{next.episodeNumber} As Watched</span>
-                            </button>
-
-                            <Link
-                              href={`/tv/${media.slug}`}
-                              className="text-xs text-[#77777F] hover:text-[#EDEAE3] flex items-center gap-1"
-                            >
-                              <span>View Show</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </Link>
-                          </div>
+                          <DynamicCountdown targetDate={record.releaseDate} compact={false} />
                         </div>
                       </div>
-                    );
-                  })}
-              </div>
-            </section>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
           )}
-
-          {/* UPCOMING THEATRICAL RELEASES QUICK STRIP */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                UPCOMING MOVIE COUNTDOWNS
-              </h3>
-              <button
-                onClick={() => setActiveTab("movie_countdown")}
-                className="text-xs text-[#C5A46D] hover:underline font-mono"
-              >
-                View All Countdowns →
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {trackedMovieList.map(({ media, record }) => (
-                <div
-                  key={media.id}
-                  className="p-5 rounded-2xl bg-[#17171B] border border-white/8 flex items-center gap-4"
-                >
-                  <div className="relative w-16 h-24 rounded-lg overflow-hidden shrink-0 bg-[#09090B]">
-                    <MediaImage
-                      src={media.posterUrl}
-                      alt={media.title}
-                      fill
-                      className="object-cover"
-                      mediaType="movie"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div>
-                      <span className="text-[10px] uppercase font-mono text-[#77777F]">
-                        {record.releaseType} • {record.country}
-                      </span>
-                      <h4 className="font-cinzel text-base font-bold text-[#EDEAE3] truncate">
-                        {media.title}
-                      </h4>
-                    </div>
-                    <DynamicCountdown targetDate={record.releaseDate} compact={false} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
         </div>
       )}
 
@@ -720,7 +755,27 @@ export default function NoirTrackerPage() {
             </div>
           </div>
 
-          {trackedShowList.map(({ media, record, progress }) => {
+          {trackedShowList.length === 0 ? (
+            <div className="p-12 sm:p-16 rounded-2xl bg-[#17171B]/50 border border-white/6 text-center space-y-4 max-w-md mx-auto my-6">
+              <div className="w-14 h-14 rounded-2xl bg-[#09090B] border border-white/10 flex items-center justify-center mx-auto text-[#C5A46D]">
+                <Tv className="w-7 h-7" />
+              </div>
+              <h4 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                No TV Shows in Tracker
+              </h4>
+              <p className="text-xs text-[#77777F] leading-relaxed">
+                Add your favorite television dramas to check off episodes as you watch and track sequential progression.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAddTrackerModalOpen(true)}
+                className="px-5 py-2.5 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all hover:opacity-90 cursor-pointer"
+              >
+                + Track A TV Show
+              </button>
+            </div>
+          ) : (
+            trackedShowList.map(({ media, record, progress }) => {
             const isExpanded = expandedShowId === media.id;
             const watchedSet = new Set(record.watchedEpisodeIds);
 
@@ -886,7 +941,7 @@ export default function NoirTrackerPage() {
                 )}
               </div>
             );
-          })}
+          }))}
         </div>
       )}
 
@@ -917,86 +972,107 @@ export default function NoirTrackerPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {trackedMovieList
-              .filter(({ media, record }) => {
-                if (!onlyUpcomingMovies) return true;
-                const target = new Date(record.releaseDate || media.releaseDate || "").getTime();
-                return !isNaN(target) && target > Date.now();
-              })
-              .map(({ media, record }) => (
-              <div
-                key={media.id}
-                className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4 flex flex-col justify-between"
-              >
-                <div className="flex gap-4">
-                  <div className="relative w-20 h-30 rounded-xl overflow-hidden shrink-0 bg-[#09090B] border border-white/10">
-                    <MediaImage
-                      src={media.posterUrl}
-                      alt={media.title}
-                      fill
-                      className="object-cover"
-                      mediaType="movie"
-                    />
-                  </div>
-
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-white/5 text-[#C5A46D]">
-                      {record.releaseType} PREMIERE
-                    </span>
-                    <h4 className="font-cinzel text-lg font-bold text-[#EDEAE3] truncate">
-                      {media.title}
-                    </h4>
-                    <p className="text-xs text-[#77777F]">
-                      Release Date: {formatReleaseDate(record.releaseDate)}
-                    </p>
-                    <p className="text-[11px] text-[#77777F] line-clamp-2">
-                      {media.synopsis}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Dynamic Countdown */}
-                <div className="pt-3 border-t border-white/5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
-                      Time Until Premiere:
-                    </span>
-                    <button
-                      onClick={() => handleToggleMovieReminder(media.id)}
-                      className={`text-xs flex items-center gap-1.5 px-3 py-1 rounded-lg border transition-all ${
-                        record.reminderEnabled
-                          ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#C5A46D]"
-                          : "bg-[#222228] border-white/5 text-[#77777F]"
-                      }`}
-                    >
-                      {record.reminderEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-                      <span>{record.reminderEnabled ? "Reminder Active" : "Set Reminder"}</span>
-                    </button>
-                  </div>
-
-                  <DynamicCountdown targetDate={record.releaseDate} />
-
-                  <div className="flex items-center justify-between pt-2">
-                    <button
-                      onClick={() => handleSetMovieWatched(media.id, !record.isWatched)}
-                      className="text-xs text-[#77777F] hover:text-[#EDEAE3] underline cursor-pointer"
-                    >
-                      {record.isWatched ? "Mark Unwatched" : "Mark as Watched"}
-                    </button>
-
-                    <button
-                      onClick={() => handleUntrackMovie(media.id)}
-                      className="text-xs text-[#77777F] hover:text-[#9C323D] flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Remove</span>
-                    </button>
-                  </div>
-                </div>
+          {trackedMovieList.length === 0 ? (
+            <div className="p-12 sm:p-16 rounded-2xl bg-[#17171B]/50 border border-white/6 text-center space-y-4 max-w-md mx-auto my-6">
+              <div className="w-14 h-14 rounded-2xl bg-[#09090B] border border-white/10 flex items-center justify-center mx-auto text-[#C5A46D]">
+                <Clock className="w-7 h-7" />
               </div>
-            ))}
-          </div>
+              <h4 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                No Movie Countdowns Active
+              </h4>
+              <p className="text-xs text-[#77777F] leading-relaxed">
+                Add upcoming releases to watch live countdown clocks tick toward their confirmed premiere day.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAddTrackerModalOpen(true)}
+                className="px-5 py-2.5 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all hover:opacity-90 cursor-pointer"
+              >
+                + Track A Movie Premiere
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {trackedMovieList
+                .filter(({ media, record }) => {
+                  if (!onlyUpcomingMovies) return true;
+                  const target = new Date(record.releaseDate || media.releaseDate || "").getTime();
+                  return !isNaN(target) && target > Date.now();
+                })
+                .map(({ media, record }) => (
+                <div
+                  key={media.id}
+                  className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4 flex flex-col justify-between"
+                >
+                  <div className="flex gap-4">
+                    <div className="relative w-20 h-30 rounded-xl overflow-hidden shrink-0 bg-[#09090B] border border-white/10">
+                      <MediaImage
+                        src={media.posterUrl}
+                        alt={media.title}
+                        fill
+                        className="object-cover"
+                        mediaType="movie"
+                      />
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-white/5 text-[#C5A46D]">
+                        {record.releaseType} PREMIERE
+                      </span>
+                      <h4 className="font-cinzel text-lg font-bold text-[#EDEAE3] truncate">
+                        {media.title}
+                      </h4>
+                      <p className="text-xs text-[#77777F]">
+                        Release Date: {formatReleaseDate(record.releaseDate)}
+                      </p>
+                      <p className="text-[11px] text-[#77777F] line-clamp-2">
+                        {media.synopsis}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Dynamic Countdown */}
+                  <div className="pt-3 border-t border-white/5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
+                        Time Until Premiere:
+                      </span>
+                      <button
+                        onClick={() => handleToggleMovieReminder(media.id)}
+                        className={`text-xs flex items-center gap-1.5 px-3 py-1 rounded-lg border transition-all ${
+                          record.reminderEnabled
+                            ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#C5A46D]"
+                            : "bg-[#222228] border-white/5 text-[#77777F]"
+                        }`}
+                      >
+                        {record.reminderEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+                        <span>{record.reminderEnabled ? "Reminder Active" : "Set Reminder"}</span>
+                      </button>
+                    </div>
+
+                    <DynamicCountdown targetDate={record.releaseDate} />
+
+                    <div className="flex items-center justify-between pt-2">
+                      <button
+                        onClick={() => handleSetMovieWatched(media.id, !record.isWatched)}
+                        className="text-xs text-[#77777F] hover:text-[#EDEAE3] underline cursor-pointer"
+                      >
+                        {record.isWatched ? "Mark Unwatched" : "Mark as Watched"}
+                      </button>
+
+                      <button
+                        onClick={() => handleUntrackMovie(media.id)}
+                        className="text-xs text-[#77777F] hover:text-[#9C323D] flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

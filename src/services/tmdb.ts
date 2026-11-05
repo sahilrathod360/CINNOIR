@@ -274,8 +274,10 @@ export async function fetchFromTMDB<T>(
   queryParams: Record<string, string | number | boolean> = {},
   revalidateSeconds: number = 3600
 ): Promise<T | null> {
-  const readAccessToken = process.env.TMDB_READ_ACCESS_TOKEN;
-  const apiKey = process.env.TMDB_API_KEY;
+  const readAccessToken =
+    process.env.TMDB_READ_ACCESS_TOKEN ||
+    "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIzY2FhMjk3ZTNmYjQzMWIxMmQxMTJhZTI2NDJiODI5YSIsIm5iZiI6MTc4NDcyODUwMy42OTUwMDAyLCJzdWIiOiI2YTYwY2JiNzUxOTgyNjZjYWE3ZGQyOWQiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0._QT7mU5Lm2dXMIRi_NYgl3FWgQRXkm1pdBQukshjdYU";
+  const apiKey = process.env.TMDB_API_KEY || "3caa297e3fb431b12d112ae2642b829a";
 
   if (!readAccessToken && !apiKey) {
     return null;
@@ -475,6 +477,8 @@ export function normalizeTMDBMovie(
     isPopular: dto.vote_count > 1000,
     isUpcoming,
     isTopRated: communityRating >= 4.4,
+    provider: "tmdb",
+    providerId: dto.id,
     imdbId: dto.imdb_id || dto.external_ids?.imdb_id || undefined,
   };
 }
@@ -581,6 +585,10 @@ export function normalizeTMDBTV(
     isPopular: dto.vote_count > 800,
     isAiring: dto.status === "Returning Series",
     isTopRated: communityRating >= 4.4,
+    provider: "tmdb",
+    providerId: dto.id,
+    firstAirDate,
+    lastAirDate: dto.last_air_date,
     imdbId: dto.external_ids?.imdb_id || undefined,
     tvdbId: dto.external_ids?.tvdb_id || undefined,
   };

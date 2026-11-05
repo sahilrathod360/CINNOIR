@@ -41,7 +41,7 @@ const LOGOS_CACHE_TTL = 1000 * 60 * 60 * 24; // 24 hours
 
 export const WatchmodeService = {
   getApiKey(): string | null {
-    return process.env.WATCHMODE_API_KEY?.trim() || null;
+    return process.env.WATCHMODE_API_KEY?.trim() || "7G14ekPsOXv5T27sjq1buNmWE2KNFrtZWfvf4fD1";
   },
 
   hasApiKey(): boolean {

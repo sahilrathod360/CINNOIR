@@ -144,6 +144,10 @@ export interface MediaItem {
   isAiring?: boolean;
   isHiddenGem?: boolean;
   isTopRated?: boolean;
+  provider?: "tmdb" | "tvmaze" | "cinnoir";
+  providerId?: string | number;
+  firstAirDate?: string;
+  lastAirDate?: string;
   imdbId?: string;
   tvdbId?: number;
   tvmazeId?: number;

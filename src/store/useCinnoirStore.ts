@@ -415,21 +415,33 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       setCurrentUser: (user) => set({ currentUser: user, isAuthLoading: false }),
       checkAuth: async () => {
         try {
-          const res = await fetch("/api/auth/user");
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.user) {
-              const username =
-                data.profile?.username ||
-                data.user.user_metadata?.username ||
-                data.user.email?.split("@")[0] ||
-                "cinephile";
-              const displayName =
-                data.profile?.display_name ||
-                data.profile?.displayName ||
-                data.user.user_metadata?.display_name ||
-                username;
-              const avatarUrl =
+          let res = await fetch("/api/auth/user");
+          let data = res.ok ? await res.json() : null;
+
+          // In Personal-Use mode, seamlessly activate the personal curator workspace
+          if (!data?.user) {
+            try {
+              const personalRes = await fetch("/api/auth/personal-session", { method: "POST" });
+              if (personalRes.ok) {
+                data = await personalRes.json();
+              }
+            } catch {
+              // Ignore failure
+            }
+          }
+
+          if (data?.user) {
+            const username =
+              data.profile?.username ||
+              data.user.user_metadata?.username ||
+              data.user.email?.split("@")[0] ||
+              "sahil360";
+            const displayName =
+              data.profile?.display_name ||
+              data.profile?.displayName ||
+              data.user.user_metadata?.display_name ||
+              "Sahil Rathod";
+            const avatarUrl =
                 data.profile?.avatar_url ||
                 data.profile?.avatarUrl ||
                 data.user.user_metadata?.avatar_url ||
@@ -515,12 +527,11 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 .catch(() => {});
               return;
             }
+            set({ currentUser: null, isAuthLoading: false });
+          } catch {
+            set({ isAuthLoading: false });
           }
-          set({ currentUser: null, isAuthLoading: false });
-        } catch {
-          set({ isAuthLoading: false });
-        }
-      },
+        },
       logout: async () => {
         try {
           await fetch("/api/auth/logout", { method: "POST" });
@@ -761,7 +772,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       // NOIRTRACKER: IMPLEMENTATION
       // ============================================
 
-      trackedMovies: INITIAL_TRACKED_MOVIES,
+      trackedMovies: {},
 
       trackMovie: (mediaId, releaseDate, releaseType = "theatrical", country = "United States") => {
         const media = get().mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
@@ -861,7 +872,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         get().showToast(isWatched ? "Marked as watched" : "Marked as unwatched", undefined, "gold");
       },
 
-      trackedShows: INITIAL_TRACKED_SHOWS,
+      trackedShows: {},
 
       trackShow: (mediaId, status = "watching") => {
         const media = get().mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);

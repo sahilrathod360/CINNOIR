@@ -40,8 +40,17 @@ export default function MovieDetailClient({
   movie,
   relatedMovies,
 }: MovieDetailClientProps) {
-  const { watchlist, setWatchlistStatus, reviews, addReview, toggleLikeReview } =
-    useCinnoirStore();
+  const {
+    watchlist,
+    setWatchlistStatus,
+    reviews,
+    addReview,
+    toggleLikeReview,
+    trackedMovies,
+    trackMovie,
+    untrackMovie,
+    cacheMedia,
+  } = useCinnoirStore();
 
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [showReviewForm, setShowReviewForm] = useState(false);
@@ -54,6 +63,21 @@ export default function MovieDetailClient({
 
   const watchlistItem = watchlist[movie.id];
   const currentStatus = watchlistItem?.status;
+  const isTracked = Boolean(trackedMovies[movie.id]);
+
+  const handleToggleTracker = () => {
+    cacheMedia(movie);
+    if (isTracked) {
+      untrackMovie(movie.id);
+    } else {
+      trackMovie(
+        movie.id,
+        movie.releaseDate,
+        movie.releaseType || "theatrical",
+        movie.country || "United States"
+      );
+    }
+  };
 
   // Load reviews from database
   useEffect(() => {
@@ -274,6 +298,38 @@ export default function MovieDetailClient({
                 </button>
               </div>
             </div>
+
+            {/* NOIRTRACKER Quick Tracking Strip */}
+            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D] block">
+                  NOIRTRACKER
+                </span>
+                {isTracked && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D]">
+                    Tracking Release
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={handleToggleTracker}
+                className={`w-full py-2.5 px-3 rounded-lg border font-semibold text-xs tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  isTracked
+                    ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
+                    : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D]"
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span>{isTracked ? "Tracked in NOIRTRACKER" : "+ Track in NOIRTRACKER"}</span>
+              </button>
+              <Link
+                href="/noirtracker"
+                className="text-[10px] text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center gap-1 transition-colors pt-1"
+              >
+                <span>View in Countdown Vault</span>
+                <ChevronRight className="w-3 h-3" />
+              </Link>
+            </div>
           </div>
 
           {/* Right: Title, Metadata, Rating Interaction, and Synopsis */}
@@ -491,6 +547,38 @@ export default function MovieDetailClient({
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* NOIRTRACKER Quick Tracking Strip */}
+            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D] block">
+                  NOIRTRACKER
+                </span>
+                {isTracked && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D]">
+                    Tracking Release
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={handleToggleTracker}
+                className={`w-full py-2.5 px-3 rounded-lg border font-semibold text-xs tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  isTracked
+                    ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
+                    : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D]"
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span>{isTracked ? "Tracked in NOIRTRACKER" : "+ Track in NOIRTRACKER"}</span>
+              </button>
+              <Link
+                href="/noirtracker"
+                className="text-[10px] text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center gap-1 transition-colors pt-1"
+              >
+                <span>View in Countdown Vault</span>
+                <ChevronRight className="w-3 h-3" />
+              </Link>
             </div>
           </div>
         </div>

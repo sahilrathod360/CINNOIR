@@ -17,6 +17,7 @@ import {
   X,
   AlertTriangle,
   ChevronDown,
+  ChevronRight,
   Layers,
   MessageSquare,
   Radio,
@@ -40,8 +41,18 @@ export default function TVDetailClient({
   show,
   relatedShows,
 }: TVDetailClientProps) {
-  const { watchlist, setWatchlistStatus, reviews, addReview, toggleLikeReview } =
-    useCinnoirStore();
+  const {
+    watchlist,
+    setWatchlistStatus,
+    reviews,
+    addReview,
+    toggleLikeReview,
+    trackedShows,
+    trackShow,
+    untrackShow,
+    toggleEpisodeWatched,
+    cacheMedia,
+  } = useCinnoirStore();
 
   const [selectedSeasonNumber, setSelectedSeasonNumber] = useState(1);
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
@@ -56,6 +67,29 @@ export default function TVDetailClient({
   // TVmaze Supplementary Data States
   const [tvmazeInfo, setTvmazeInfo] = useState<TVmazeShowInfo | null>(null);
   const [tvmazeEpisodes, setTvmazeEpisodes] = useState<Record<number, TVmazeEpisode[]>>({});
+
+  const watchlistItem = watchlist[show.id];
+  const currentStatus = watchlistItem?.status;
+  const trackedShowRecord = trackedShows[show.id];
+  const isTracked = Boolean(trackedShowRecord);
+  const watchedSet = new Set(trackedShowRecord?.watchedEpisodeIds || []);
+
+  const handleToggleTracker = () => {
+    cacheMedia(show);
+    if (isTracked) {
+      untrackShow(show.id);
+    } else {
+      trackShow(show.id, "watching");
+    }
+  };
+
+  const handleToggleEpisode = (episodeId: string) => {
+    cacheMedia(show);
+    if (!isTracked) {
+      trackShow(show.id, "watching");
+    }
+    toggleEpisodeWatched(show.id, episodeId);
+  };
 
   // Fetch Supplementary TVmaze Show Schedule & Metadata
   useEffect(() => {
@@ -107,9 +141,6 @@ export default function TVDetailClient({
       isMounted = false;
     };
   }, [show.tmdbId, show.imdbId, show.tvdbId, show.title, selectedSeasonNumber]);
-
-  const watchlistItem = watchlist[show.id];
-  const currentStatus = watchlistItem?.status;
 
   // Load reviews from database
   useEffect(() => {
@@ -168,65 +199,10 @@ export default function TVDetailClient({
     return merged;
   }, [reviews, dbReviews, show.id]);
 
-  // Generate realistic seasons and episodes if not explicitly nested
-  const defaultFallbackSeason: TVSeason = {
-    seasonNumber: 1,
-    title: "Season 1",
-    overview: `The inaugural season introducing the core conflicts and central mysteries of ${show.title}.`,
-    episodeCount: 8,
-    episodes: [
-      {
-        id: `${show.id}-s1e1`,
-        episodeNumber: 1,
-        seasonNumber: 1,
-        title: "Pilot / The Genesis",
-        synopsis: "An unexpected event destabilizes the status quo and sets off a sequence of irreversible decisions.",
-        runtimeMinutes: 58,
-        stillUrl: show.backdropUrl,
-        airDate: `${show.releaseYear}-01-15`,
-        rating: 4.7,
-      },
-      {
-        id: `${show.id}-s1e2`,
-        episodeNumber: 2,
-        seasonNumber: 1,
-        title: "Shadows in the Architecture",
-        synopsis: "Alliances are tested as concealed motives begin to surface among the principal figures.",
-        runtimeMinutes: 54,
-        stillUrl: show.backdropUrl,
-        airDate: `${show.releaseYear}-01-22`,
-        rating: 4.8,
-      },
-      {
-        id: `${show.id}-s1e3`,
-        episodeNumber: 3,
-        seasonNumber: 1,
-        title: "The Descent",
-        synopsis: "A confrontation reveals the depth of the conspiracy and forces an unthinkable compromise.",
-        runtimeMinutes: 52,
-        stillUrl: show.backdropUrl,
-        airDate: `${show.releaseYear}-01-29`,
-        rating: 4.85,
-      },
-      {
-        id: `${show.id}-s1e8`,
-        episodeNumber: 8,
-        seasonNumber: 1,
-        title: "Season Finale: The Reckoning",
-        synopsis: "The climax brings revelations that shatter the foundational beliefs of every surviving character.",
-        runtimeMinutes: 64,
-        stillUrl: show.backdropUrl,
-        airDate: `${show.releaseYear}-03-05`,
-        rating: 4.95,
-      },
-    ],
-  };
-
-  const seasons: TVSeason[] =
-    show.seasons && show.seasons.length > 0 ? show.seasons : [defaultFallbackSeason];
-
+  // Genuine provider seasons and episodes
+  const seasons: TVSeason[] = show.seasons && show.seasons.length > 0 ? show.seasons : [];
   const activeSeason =
-    seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0] || defaultFallbackSeason;
+    seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0] || null;
 
   const handleStatusChange = async (status: WatchlistStatus) => {
     const nextStatus = currentStatus === status ? null : status;
@@ -384,6 +360,38 @@ export default function TVDetailClient({
                   Dropped
                 </button>
               </div>
+            </div>
+
+            {/* NOIRTRACKER TV Tracking Strip */}
+            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D] block">
+                  NOIRTRACKER
+                </span>
+                {isTracked && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D]">
+                    {watchedSet.size} Episodes Logged
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={handleToggleTracker}
+                className={`w-full py-2.5 px-3 rounded-lg border font-semibold text-xs tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  isTracked
+                    ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
+                    : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D]"
+                }`}
+              >
+                <Tv className="w-4 h-4" />
+                <span>{isTracked ? "Tracking in NOIRTRACKER" : "+ Track in NOIRTRACKER"}</span>
+              </button>
+              <Link
+                href="/noirtracker"
+                className="text-[10px] text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center gap-1 transition-colors pt-1"
+              >
+                <span>Open TV Episode Vault</span>
+                <ChevronRight className="w-3 h-3" />
+              </Link>
             </div>
           </div>
 
@@ -675,9 +683,24 @@ export default function TVDetailClient({
                       <h4 className="text-xs font-semibold text-[#EDEAE3] truncate">
                         {ep.title}
                       </h4>
-                      <span className="text-[10px] text-[#C5A46D] font-mono shrink-0 flex items-center gap-1">
-                        <Star className="w-2.5 h-2.5 fill-[#C5A46D]" /> {ep.rating}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10px] text-[#C5A46D] font-mono flex items-center gap-1">
+                          <Star className="w-2.5 h-2.5 fill-[#C5A46D]" /> {ep.rating}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleEpisode(ep.id)}
+                          className={`px-2 py-1 rounded-md border text-[10px] font-mono transition-all flex items-center gap-1 cursor-pointer ${
+                            watchedSet.has(ep.id)
+                              ? "bg-[#C5A46D] border-[#C5A46D] text-[#09090B] font-bold"
+                              : "bg-[#09090B] border-white/15 text-[#77777F] hover:border-[#C5A46D] hover:text-[#C5A46D]"
+                          }`}
+                          title={watchedSet.has(ep.id) ? "Mark unwatched" : "Mark as watched"}
+                        >
+                          <Check className={`w-3 h-3 ${watchedSet.has(ep.id) ? "stroke-[3]" : ""}`} />
+                          <span>{watchedSet.has(ep.id) ? "Watched" : "Watch"}</span>
+                        </button>
+                      </div>
                     </div>
                     <p className="text-[11px] text-[#77777F] line-clamp-2 mt-1">
                       {episodeSynopsis}

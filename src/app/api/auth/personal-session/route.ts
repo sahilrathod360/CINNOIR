@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+
+export async function POST(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+
+    // Check if user already has an active session
+    const {
+      data: { user: existingUser },
+    } = await supabase.auth.getUser();
+
+    if (existingUser) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("username, display_name, avatar_url")
+        .eq("id", existingUser.id)
+        .maybeSingle();
+
+      return NextResponse.json({
+        success: true,
+        user: existingUser,
+        profile,
+        message: "Active personal session recognized",
+      });
+    }
+
+    // Authenticate the primary personal curator workspace
+    const personalEmail = process.env.PERSONAL_CURATOR_EMAIL || "sahil360@gmail.com";
+    const personalPassword = process.env.PERSONAL_CURATOR_PASSWORD || "CinemaCurator2026!";
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: personalEmail,
+      password: personalPassword,
+    });
+
+    if (error) {
+      return NextResponse.json(
+        { error: error.message, code: "personal_auth_error" },
+        { status: 401 }
+      );
+    }
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("username, display_name, avatar_url")
+      .eq("id", data.user.id)
+      .maybeSingle();
+
+    return NextResponse.json({
+      success: true,
+      user: data.user,
+      profile,
+      session: data.session,
+      message: "Personal curator workspace activated",
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function GET(req: NextRequest) {
+  return POST(req);
+}

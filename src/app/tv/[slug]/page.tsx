@@ -10,7 +10,7 @@ export default async function TVDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const details = await MediaDataService.getTVDetails(slug);
+  const details = await MediaDataService.getTVDetails(slug, true);
 
   if (!details?.show) {
     notFound();
