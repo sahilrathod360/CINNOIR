@@ -315,7 +315,7 @@ export default function TasteAnalysisPage() {
                 <div className="p-4 rounded-xl bg-[#09090B]/60 border border-white/5 space-y-1">
                   <span className="text-[10px] font-mono uppercase text-[#77777F] block">Primary Genres</span>
                   <span className="font-cinzel text-sm font-bold text-[#EDEAE3] block truncate">
-                    {liveProfile.primaryGenres.join(", ")}
+                    {liveProfile.primaryGenres.length > 0 ? liveProfile.primaryGenres.join(", ") : "Pending calibration"}
                   </span>
                 </div>
                 <div className="p-4 rounded-xl bg-[#09090B]/60 border border-white/5 space-y-1">

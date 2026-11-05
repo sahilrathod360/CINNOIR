@@ -17,11 +17,8 @@ import {
   TasteInterviewAnswers,
 } from "@/types";
 import {
-  MOCK_MEDIA,
   MOCK_REVIEWS,
   MOCK_CUSTOM_LISTS,
-  INITIAL_TRACKED_SHOWS,
-  INITIAL_TRACKED_MOVIES,
 } from "@/data/mockData";
 
 export interface StoredRating {
@@ -231,7 +228,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       // Real Profile State
       userProfile: { ...INITIAL_USER_PROFILE },
 
-      mediaCatalog: Object.fromEntries(MOCK_MEDIA.map((media) => [media.id, media])),
+      mediaCatalog: {},
       cacheMedia: (media) => {
         set((state) => ({
           mediaCatalog: (() => {
@@ -528,7 +525,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           }).catch(() => {});
         }
 
-        const media = MOCK_MEDIA.find((m) => m.id === mediaId);
+        const media = get().mediaCatalog[mediaId];
         const ratingTextMap: Record<number, string> = {
           1: "Not for me",
           2: "Disappointing",
@@ -562,7 +559,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       watchlist: { ...INITIAL_WATCHLIST },
 
       setWatchlistStatus: (mediaId, status) => {
-        const media = MOCK_MEDIA.find((m) => m.id === mediaId);
+        const media = get().mediaCatalog[mediaId];
         if (!status) {
           set((state) => {
             const next = { ...state.watchlist };
@@ -738,7 +735,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       trackedMovies: {},
 
       trackMovie: (mediaId, releaseDate, releaseType = "theatrical", country = "United States") => {
-        const media = get().mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
+        const media = get().mediaCatalog[mediaId];
         set((state) => ({
           trackedMovies: {
             ...state.trackedMovies,
@@ -838,7 +835,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       trackedShows: {},
 
       trackShow: (mediaId, status = "watching") => {
-        const media = get().mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
+        const media = get().mediaCatalog[mediaId];
         set((state) => ({
           trackedShows: {
             ...state.trackedShows,
@@ -980,7 +977,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
 
       // Predict next unwatched episode strictly in sequential order
       getNextUnwatchedEpisode: (mediaId) => {
-        const show = get().mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
+        const show = get().mediaCatalog[mediaId];
         if (!show || !show.seasons || show.seasons.length === 0) return null;
 
         const record = get().trackedShows[mediaId];
@@ -1009,7 +1006,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       },
 
       getShowProgress: (mediaId) => {
-        const show = get().mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
+        const show = get().mediaCatalog[mediaId];
         if (!show || !show.seasons || show.seasons.length === 0) {
           return { watchedCount: 0, totalCount: 0, percentage: 0, nextEpisode: null };
         }
@@ -1073,7 +1070,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
 
         const ratedItems: { item: MediaItem; rating: StarRatingValue }[] = [];
         ratedKeys.forEach((id) => {
-          const item = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+          const item = mediaCatalog[id];
           if (item) {
             ratedItems.push({ item, rating: userRatings[id].rating });
           }
@@ -1229,6 +1226,126 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           });
         }
 
+        const ratingDist = ([5, 4, 3, 2, 1] as StarRatingValue[]).map((star) => ({
+          star,
+          count: starDistribution[star] || 0,
+          percentage: totalRated > 0 ? Math.round(((starDistribution[star] || 0) / totalRated) * 100) : 0,
+        }));
+
+        if (totalRated === 0) {
+          if (interviewAnswers?.lastUpdated) {
+            const interviewGenres: string[] = [];
+            if (interviewAnswers.crimeVsSciFi === "realistic_crime") {
+              interviewGenres.push("Crime", "Mystery");
+            } else if (interviewAnswers.crimeVsSciFi === "mind_bending_scifi") {
+              interviewGenres.push("Science Fiction", "Mystery");
+            } else {
+              interviewGenres.push("Psychological Thriller", "Mystery");
+            }
+            if (interviewAnswers.psychologicalVsEmotional === "emotional") {
+              interviewGenres.push("Drama");
+            } else {
+              interviewGenres.push("Thriller");
+            }
+
+            return {
+              archetype: {
+                title: "Interview-Calibrated Profile (Pending User Ratings)",
+                subtitle: "Calibrated from your 6-question taste interview",
+                description:
+                  "Your preliminary narrative preferences are mapped from your interview choices. Rate your first titles in Discover to unlock statistical archetype clustering and rating-based evidence.",
+                badge: "STATUS // INTERVIEW CALIBRATED",
+              },
+              confidenceScore: 40,
+              confidenceLevel: "low",
+              totalRated: 0,
+              minRequiredForHighConfidence: 8,
+              primaryGenres: interviewGenres.slice(0, 3),
+              secondaryGenres: ["Drama", "Philosophy"],
+              leastPreferredGenres: interviewAnswers.avoidedGenres || [],
+              favouriteThemes: ["Identity", "Morality"],
+              pacingPreference,
+              storytellingStyle,
+              emotionalIntensity,
+              twistSuspensePreference,
+              characterVsPlot,
+              movieVsTvPreference:
+                interviewAnswers.formatPreference === "movies_only"
+                  ? "Feature Film Dominance"
+                  : interviewAnswers.formatPreference === "tv_only"
+                  ? "Serialized Long-Form Television"
+                  : "Curated Cinema & Television Synthesis",
+              strongDislikes: interviewAnswers.avoidedGenres || [],
+              evidence: [
+                {
+                  conclusion: "Preliminary Taste Profile Established",
+                  evidenceText: "Derived entirely from your answers to the 6-question Cinematic DNA Interview.",
+                },
+              ],
+              topGenres: interviewGenres.map((g) => ({ name: g, count: 0, percentage: 0, averageRating: 0 })),
+              favoriteSubgenres: [],
+              preferredThemes: [],
+              storytellingPreferences: [],
+              moodProfile: [],
+              mediaDistribution: {
+                moviePercentage: interviewAnswers.formatPreference === "tv_only" ? 20 : 60,
+                tvPercentage: interviewAnswers.formatPreference === "tv_only" ? 80 : 40,
+                moviesCount: 0,
+                tvShowsCount: 0,
+              },
+              ratingDistribution: ratingDist,
+              favoriteHighlights: [],
+              viewingPatterns: ["Interview responses recorded. Add ratings in Discover to enrich profile."],
+              summaryNote: "Interview-calibrated preliminary profile. Rate titles to unlock deeper insights.",
+              isDemoProfile: false,
+              interviewAnswers,
+            };
+          }
+
+          return {
+            archetype: {
+              title: "Uncalibrated Taste Profile",
+              subtitle: "Pending your cinema ratings & taste interview",
+              description:
+                "Your taste DNA is uncalibrated. Rate titles you love or despise in Discover, or take the 6-question interview to construct your personalized cinematic identity.",
+              badge: "STATUS // ONBOARDING PENDING",
+            },
+            confidenceScore: 0,
+            confidenceLevel: "low",
+            totalRated: 0,
+            minRequiredForHighConfidence: 8,
+            primaryGenres: [],
+            secondaryGenres: [],
+            leastPreferredGenres: [],
+            favouriteThemes: [],
+            pacingPreference: "Pending Calibration",
+            storytellingStyle: "Pending Calibration",
+            emotionalIntensity: "Pending Calibration",
+            twistSuspensePreference: "Pending Calibration",
+            characterVsPlot: "Pending Calibration",
+            movieVsTvPreference: "Pending Calibration",
+            strongDislikes: [],
+            evidence: [],
+            topGenres: [],
+            favoriteSubgenres: [],
+            preferredThemes: [],
+            storytellingPreferences: [],
+            moodProfile: [],
+            mediaDistribution: {
+              moviePercentage: 50,
+              tvPercentage: 50,
+              moviesCount: 0,
+              tvShowsCount: 0,
+            },
+            ratingDistribution: ratingDist,
+            favoriteHighlights: [],
+            viewingPatterns: ["Uncalibrated profile. Rate titles or complete interview to establish viewing patterns."],
+            summaryNote: "Uncalibrated profile. Rate titles or complete interview.",
+            isDemoProfile: false,
+            interviewAnswers,
+          };
+        }
+
         const topGenre = primaryGenres[0] || sortedGenres[0]?.name || "Psychological Thriller";
         let archetypeTitle = "The Psychological Explorer";
         let subtitle = "Drawn to psychological depth and subterranean tension";
@@ -1255,12 +1372,6 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             "You reward vulnerability, authentic performances, and emotional resonance across complicated lives.";
           badge = "ARCHETYPE // EMOTIONAL STORYTELLER";
         }
-
-        const ratingDist = ([5, 4, 3, 2, 1] as StarRatingValue[]).map((star) => ({
-          star,
-          count: starDistribution[star] || 0,
-          percentage: totalRated > 0 ? Math.round(((starDistribution[star] || 0) / totalRated) * 100) : 0,
-        }));
 
         const moviePercentage = totalRated > 0 ? Math.round((moviesCount / totalRated) * 100) : 50;
         const tvPercentage = 100 - moviePercentage;

@@ -26,7 +26,6 @@ import {
   Loader2,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { MOCK_MEDIA } from "@/data/mockData";
 import { MediaItem, TVSeason, TVEpisode, TrackedShowStatus } from "@/types";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
 import MediaImage from "@/components/media/MediaImage";

@@ -1,5 +1,13 @@
 import { MediaItem, TVSeason, TVEpisode, CastMember, CrewMember } from "@/types";
-import { MOCK_MEDIA } from "@/data/mockData";
+
+const LEGACY_ID_TO_TMDB: Record<string, number> = {
+  "m-1": 11324,
+  "m-2": 550,
+  "m-11": 934051,
+  "m-13": 1003596, // Avengers: Doomsday
+  "tv-1": 1396,
+  "tv-2": 70523,
+};
 
 // --- TMDB DTOs ---
 
@@ -645,7 +653,7 @@ export const MediaDataService = {
   async getTrendingMovies(limit: number = 10): Promise<MediaItem[]> {
     const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/trending/movie/week");
     if (!data?.results || data.results.length === 0) {
-      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.isTrending).slice(0, limit);
+      return [];
     }
     return data.results.slice(0, limit).map((m) => {
       const item = normalizeTMDBMovie(m);
@@ -660,7 +668,7 @@ export const MediaDataService = {
   async getTrendingTV(limit: number = 10): Promise<MediaItem[]> {
     const data = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/trending/tv/week");
     if (!data?.results || data.results.length === 0) {
-      return MOCK_MEDIA.filter((m) => m.type === "tv" && m.isTrending).slice(0, limit);
+      return [];
     }
     return data.results.slice(0, limit).map((t) => {
       const item = normalizeTMDBTV(t);
@@ -674,13 +682,16 @@ export const MediaDataService = {
    */
   async getUpcomingTheatrical(limit: number = 6): Promise<MediaItem[]> {
     const today = new Date().toISOString().split("T")[0];
-    const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
+    let data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
       "primary_release_date.gte": today,
       sort_by: "popularity.desc",
       page: 1,
     });
     if (!data?.results || data.results.length === 0) {
-      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.releaseStatus === "upcoming").slice(0, limit);
+      data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/movie/upcoming", { page: 1 });
+    }
+    if (!data?.results || data.results.length === 0) {
+      return [];
     }
     return data.results
       .filter((m) => Boolean(m.release_date && m.release_date >= today && m.poster_path))
@@ -699,7 +710,7 @@ export const MediaDataService = {
   async getPopularMovies(limit: number = 10): Promise<MediaItem[]> {
     const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/movie/popular", { page: 1 });
     if (!data?.results || data.results.length === 0) {
-      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.isPopular).slice(0, limit);
+      return [];
     }
     return data.results.slice(0, limit).map((m) => {
       const item = normalizeTMDBMovie(m);
@@ -714,7 +725,7 @@ export const MediaDataService = {
   async getTopRatedMovies(limit: number = 10): Promise<MediaItem[]> {
     const data = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/movie/top_rated", { page: 1 });
     if (!data?.results || data.results.length === 0) {
-      return MOCK_MEDIA.filter((m) => m.type === "movie" && m.communityRating >= 4.8).slice(0, limit);
+      return [];
     }
     return data.results.slice(0, limit).map((m) => {
       const item = normalizeTMDBMovie(m);
@@ -729,7 +740,7 @@ export const MediaDataService = {
   async getPopularTV(limit: number = 10): Promise<MediaItem[]> {
     const data = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/tv/popular", { page: 1 });
     if (!data?.results || data.results.length === 0) {
-      return MOCK_MEDIA.filter((m) => m.type === "tv" && m.isPopular).slice(0, limit);
+      return [];
     }
     return data.results.slice(0, limit).map((t) => {
       const item = normalizeTMDBTV(t);
@@ -744,7 +755,7 @@ export const MediaDataService = {
   async getTopRatedTV(limit: number = 10): Promise<MediaItem[]> {
     const data = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/tv/top_rated", { page: 1 });
     if (!data?.results || data.results.length === 0) {
-      return MOCK_MEDIA.filter((m) => m.type === "tv" && m.communityRating >= 4.7).slice(0, limit);
+      return [];
     }
     return data.results.slice(0, limit).map((t) => {
       const item = normalizeTMDBTV(t);
@@ -824,17 +835,14 @@ export const MediaDataService = {
     const cached = movieDetailsCache.get(slugOrId);
     if (cached) return cached;
 
-    // 1. Check local mock media by exact slug, id, or stringified tmdbId first
-    let tmdbId: number | null = null;
-    const localMatch = MOCK_MEDIA.find(
-      (m) => m.type === "movie" && (m.slug === slugOrId || m.id === slugOrId || String(m.tmdbId) === slugOrId)
-    );
-    if (localMatch?.tmdbId) {
-      tmdbId = localMatch.tmdbId;
-    } else if (slugToTmdbIdCache.has(slugOrId)) {
-      tmdbId = slugToTmdbIdCache.get(slugOrId)!;
-    } else {
-      tmdbId = parseIdFromSlug(slugOrId);
+    // 1. Check legacy ID map, cache, or parse numeric ID
+    let tmdbId: number | null = LEGACY_ID_TO_TMDB[slugOrId] || null;
+    if (!tmdbId) {
+      if (slugToTmdbIdCache.has(slugOrId)) {
+        tmdbId = slugToTmdbIdCache.get(slugOrId)!;
+      } else {
+        tmdbId = parseIdFromSlug(slugOrId);
+      }
     }
 
     // 2. If slug is a plain text title without ID, resolve via TMDB Search
@@ -890,17 +898,6 @@ export const MediaDataService = {
       }
     }
 
-    // Fallback to local mock if offline or not found on TMDB
-    const local = MOCK_MEDIA.find((m) => m.type === "movie" && (m.slug === slugOrId || m.id === slugOrId));
-    if (local) {
-      const related = MOCK_MEDIA.filter(
-        (m) => m.type === "movie" && m.id !== local.id && m.genres.some((g) => local.genres.includes(g))
-      ).slice(0, 6);
-      const result = { movie: local, related };
-      movieDetailsCache.set(slugOrId, result);
-      return result;
-    }
-
     return null;
   },
 
@@ -918,17 +915,14 @@ export const MediaDataService = {
     const cached = tvDetailsCache.get(cacheKey) || tvDetailsCache.get(slugOrId);
     if (cached) return cached;
 
-    // 1. Check local mock media by exact slug, id, or stringified tmdbId first
-    let tmdbId: number | null = null;
-    const localMatch = MOCK_MEDIA.find(
-      (m) => m.type === "tv" && (m.slug === slugOrId || m.id === slugOrId || String(m.tmdbId) === slugOrId)
-    );
-    if (localMatch?.tmdbId) {
-      tmdbId = localMatch.tmdbId;
-    } else if (slugToTmdbIdCache.has(slugOrId)) {
-      tmdbId = slugToTmdbIdCache.get(slugOrId)!;
-    } else {
-      tmdbId = parseIdFromSlug(slugOrId);
+    // 1. Check legacy ID map, cache, or parse numeric ID
+    let tmdbId: number | null = LEGACY_ID_TO_TMDB[slugOrId] || null;
+    if (!tmdbId) {
+      if (slugToTmdbIdCache.has(slugOrId)) {
+        tmdbId = slugToTmdbIdCache.get(slugOrId)!;
+      } else {
+        tmdbId = parseIdFromSlug(slugOrId);
+      }
     }
 
     if (!tmdbId) {
@@ -1040,16 +1034,6 @@ export const MediaDataService = {
       }
     }
 
-    const local = MOCK_MEDIA.find((m) => m.type === "tv" && (m.slug === slugOrId || m.id === slugOrId));
-    if (local) {
-      const related = MOCK_MEDIA.filter(
-        (m) => m.type === "tv" && m.id !== local.id && m.genres.some((g) => local.genres.includes(g))
-      ).slice(0, 6);
-      const result = { show: local, related };
-      tvDetailsCache.set(slugOrId, result);
-      return result;
-    }
-
     return null;
   },
 
@@ -1127,18 +1111,7 @@ export const MediaDataService = {
       }
     }
 
-    // Local catalog search fallback
-    const lower = query.toLowerCase().trim();
-    return MOCK_MEDIA.filter((m) => {
-      if (filterType === "movie" && m.type !== "movie") return false;
-      if (filterType === "tv" && m.type !== "tv") return false;
-      return (
-        m.title.toLowerCase().includes(lower) ||
-        m.director?.toLowerCase().includes(lower) ||
-        m.cast.some((c) => c.name.toLowerCase().includes(lower)) ||
-        m.genres.some((g) => g.toLowerCase().includes(lower))
-      );
-    }).slice(0, 15);
+    return [];
   },
 
   /**

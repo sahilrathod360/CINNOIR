@@ -13,7 +13,6 @@ import HomeWatchlistShowcase from "@/components/home/HomeWatchlistShowcase";
 import HomeHowItWorks from "@/components/home/HomeHowItWorks";
 import HomeCommunitySocial from "@/components/home/HomeCommunitySocial";
 import { MediaDataService } from "@/services/tmdb";
-import { MOCK_MEDIA } from "@/data/mockData";
 
 export default async function HomePage() {
   // Fetch distinct dynamic TMDB entertainment datasets concurrently
@@ -46,7 +45,7 @@ export default async function HomePage() {
   ];
 
   // Hidden gems from genuine TMDB discovery query
-  const hiddenGems = hiddenGemsResult?.results?.slice(0, 12) || MOCK_MEDIA.filter((m) => m.isHiddenGem);
+  const hiddenGems = hiddenGemsResult?.results?.slice(0, 12) || [];
   const internationalCinema = internationalResult?.results?.slice(0, 12) || [];
 
   return (

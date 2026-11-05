@@ -28,18 +28,27 @@ export default function ThisOrThatPage() {
 
   const [matchups, setMatchups] = useState<ThisOrThatMatchup[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedInCurrent, setSelectedInCurrent] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Fetch real TMDB matchups
+  // Fetch real TMDB matchups with timeout and fallback handling
   const loadMatchups = useCallback(
     async (type: "all" | "movie" | "tv", pageNum: number) => {
       setLoading(true);
+      setLoadError(null);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 9000);
+
       try {
-        const res = await fetch(`/api/media/this-or-that?type=${type}&page=${pageNum}`);
+        const res = await fetch(`/api/media/this-or-that?type=${type}&page=${pageNum}`, {
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.matchups) && data.matchups.length > 0) {
@@ -47,17 +56,31 @@ export default function ThisOrThatPage() {
             setCurrentIndex(0);
             setSessionCompleted(false);
             setSelectedInCurrent(null);
+            // Cache both contenders into the store's mediaCatalog
+            const allItems = data.matchups.flatMap((m: ThisOrThatMatchup) => [m.itemA, m.itemB]);
+            cacheMultipleMedia(allItems);
           } else {
             setMatchups([]);
+            setLoadError("No contenders were returned by the live TMDB engine for this filter.");
           }
+        } else {
+          setLoadError(`Server responded with status ${res.status}. Check API credentials.`);
+          setMatchups([]);
         }
-      } catch (err) {
-        console.warn("Failed to load This or That matchups:", err);
+      } catch (err: unknown) {
+        clearTimeout(timeoutId);
+        const isAbort = err instanceof Error && err.name === "AbortError";
+        setLoadError(
+          isAbort
+            ? "TMDB contender calibration timed out after 9 seconds. Please retry."
+            : "Unable to connect to the contender calibration engine."
+        );
+        setMatchups([]);
       } finally {
         setLoading(false);
       }
     },
-    []
+    [cacheMultipleMedia]
   );
 
   useEffect(() => {
@@ -375,14 +398,35 @@ export default function ThisOrThatPage() {
           </div>
         </div>
       ) : (
-        <div className="p-12 rounded-2xl bg-[#17171B]/50 border border-white/6 text-center space-y-3">
-          <p className="text-sm text-[#77777F]">No matchups found in this category.</p>
-          <button
-            onClick={() => setFilterType("all")}
-            className="text-xs text-[#C5A46D] hover:underline"
-          >
-            Show All Categories
-          </button>
+        <div className="p-12 rounded-3xl bg-[#17171B] border border-white/8 text-center space-y-4 max-w-lg mx-auto">
+          <div className="w-12 h-12 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/30 flex items-center justify-center mx-auto text-[#C5A46D]">
+            <RotateCcw className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+              {loadError ? "Calibration Notice" : "No Contenders Available"}
+            </h3>
+            <p className="text-xs text-[#77777F] leading-relaxed">
+              {loadError || "No title pairings match this filter. Try switching categories or retrying the calibration."}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <button
+              onClick={() => loadMatchups(filterType, page)}
+              className="px-5 py-2.5 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider hover:bg-[#DFCA9F] transition-all cursor-pointer flex items-center gap-2"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry Contender Calibration</span>
+            </button>
+            {filterType !== "all" && (
+              <button
+                onClick={() => setFilterType("all")}
+                className="px-5 py-2.5 rounded-xl border border-white/10 bg-[#222228] text-xs font-semibold text-[#EDEAE3] uppercase tracking-wider hover:bg-[#303038] transition-all"
+              >
+                Switch to All Contenders
+              </button>
+            )}
+          </div>
         </div>
       )}
 
