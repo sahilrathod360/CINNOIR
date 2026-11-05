@@ -274,10 +274,8 @@ export async function fetchFromTMDB<T>(
   queryParams: Record<string, string | number | boolean> = {},
   revalidateSeconds: number = 3600
 ): Promise<T | null> {
-  const readAccessToken =
-    process.env.TMDB_READ_ACCESS_TOKEN ||
-    "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIzY2FhMjk3ZTNmYjQzMWIxMmQxMTJhZTI2NDJiODI5YSIsIm5iZiI6MTc4NDcyODUwMy42OTUwMDAyLCJzdWIiOiI2YTYwY2JiNzUxOTgyNjZjYWE3ZGQyOWQiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0._QT7mU5Lm2dXMIRi_NYgl3FWgQRXkm1pdBQukshjdYU";
-  const apiKey = process.env.TMDB_API_KEY || "3caa297e3fb431b12d112ae2642b829a";
+  const readAccessToken = process.env.TMDB_READ_ACCESS_TOKEN?.trim();
+  const apiKey = process.env.TMDB_API_KEY?.trim();
 
   if (!readAccessToken && !apiKey) {
     return null;
@@ -1569,6 +1567,435 @@ export const MediaDataService = {
       page,
       totalPages,
       totalResults,
+    };
+  },
+
+  /**
+   * Real Mood Discovery Provider Engine
+   * Maps human emotional/aesthetic moods to real TMDB discover parameters.
+   */
+  async getMoodTitles(
+    moodKey: string,
+    type: "all" | "movie" | "tv" = "all",
+    page: number = 1,
+    excludedIds: Set<string> = new Set()
+  ): Promise<{ results: MediaItem[]; totalResults: number; totalPages: number; page: number }> {
+    const normalizedKey = moodKey.toLowerCase().replace(/\s+/g, "-");
+    const MOOD_CONFIGS: Record<
+      string,
+      {
+        movieGenres: number[];
+        tvGenres: number[];
+        sortBy: string;
+        minVoteAverage?: number;
+        minVoteCount?: number;
+      }
+    > = {
+      "mind-bending": {
+        movieGenres: [878, 9648],
+        tvGenres: [10765, 9648],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 7.0,
+        minVoteCount: 250,
+      },
+      "dark-and-disturbing": {
+        movieGenres: [27, 53, 80],
+        tvGenres: [80, 9648],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 6.8,
+        minVoteCount: 200,
+      },
+      "dark": {
+        movieGenres: [53, 80, 27],
+        tvGenres: [80, 9648],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 6.8,
+        minVoteCount: 200,
+      },
+      suspenseful: {
+        movieGenres: [53, 9648],
+        tvGenres: [80, 9648],
+        sortBy: "popularity.desc",
+        minVoteAverage: 6.8,
+        minVoteCount: 200,
+      },
+      "emotionally-intense": {
+        movieGenres: [18, 10749],
+        tvGenres: [18],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 7.2,
+        minVoteCount: 250,
+      },
+      "feel-good": {
+        movieGenres: [35, 10751, 12],
+        tvGenres: [35, 16],
+        sortBy: "popularity.desc",
+        minVoteAverage: 7.0,
+        minVoteCount: 200,
+      },
+      romantic: {
+        movieGenres: [10749, 18],
+        tvGenres: [18],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 7.0,
+        minVoteCount: 200,
+      },
+      funny: {
+        movieGenres: [35],
+        tvGenres: [35],
+        sortBy: "popularity.desc",
+        minVoteAverage: 6.8,
+        minVoteCount: 250,
+      },
+      mysterious: {
+        movieGenres: [9648, 80],
+        tvGenres: [9648, 80],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 7.0,
+        minVoteCount: 250,
+      },
+      "thought-provoking": {
+        movieGenres: [18, 878, 99],
+        tvGenres: [18, 99],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 7.4,
+        minVoteCount: 200,
+      },
+      "adrenaline-filled": {
+        movieGenres: [28, 12, 53],
+        tvGenres: [10759],
+        sortBy: "popularity.desc",
+        minVoteAverage: 6.8,
+        minVoteCount: 300,
+      },
+      "comfort-watching": {
+        movieGenres: [35, 16, 10751],
+        tvGenres: [35, 16, 10751],
+        sortBy: "popularity.desc",
+        minVoteAverage: 7.0,
+        minVoteCount: 200,
+      },
+      psychological: {
+        movieGenres: [53, 9648, 18],
+        tvGenres: [9648, 18],
+        sortBy: "vote_average.desc",
+        minVoteAverage: 7.2,
+        minVoteCount: 250,
+      },
+    };
+
+    const cfg = MOOD_CONFIGS[normalizedKey] || MOOD_CONFIGS["psychological"];
+
+    const fetchMovie = type === "all" || type === "movie";
+    const fetchTV = type === "all" || type === "tv";
+
+    const movieParams: Record<string, string | number> = {
+      page,
+      sort_by: cfg.sortBy,
+      with_genres: cfg.movieGenres.join(","),
+      "vote_count.gte": cfg.minVoteCount || 150,
+    };
+    if (cfg.minVoteAverage) movieParams["vote_average.gte"] = cfg.minVoteAverage;
+
+    const tvParams: Record<string, string | number> = {
+      page,
+      sort_by: cfg.sortBy,
+      with_genres: cfg.tvGenres.join(","),
+      "vote_count.gte": Math.max(50, Math.floor((cfg.minVoteCount || 150) / 2)),
+    };
+    if (cfg.minVoteAverage) tvParams["vote_average.gte"] = cfg.minVoteAverage;
+
+    const [movieData, tvData] = await Promise.all([
+      fetchMovie
+        ? fetchFromTMDB<{ results: TMDBMovieDTO[]; total_results?: number; total_pages?: number }>(
+            "/discover/movie",
+            movieParams
+          )
+        : Promise.resolve(null),
+      fetchTV
+        ? fetchFromTMDB<{ results: TMDBTVShowDTO[]; total_results?: number; total_pages?: number }>(
+            "/discover/tv",
+            tvParams
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const items: MediaItem[] = [];
+    const rawMovies = (movieData?.results || [])
+      .map((m) => normalizeTMDBMovie(m))
+      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)));
+
+    const rawTVs = (tvData?.results || [])
+      .map((t) => normalizeTMDBTV(t))
+      .filter((t) => Boolean(t.posterUrl && !excludedIds.has(t.id)));
+
+    if (type === "movie") {
+      items.push(...rawMovies);
+    } else if (type === "tv") {
+      items.push(...rawTVs);
+    } else {
+      const maxLen = Math.max(rawMovies.length, rawTVs.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (i < rawMovies.length) items.push(rawMovies[i]);
+        if (i < rawTVs.length) items.push(rawTVs[i]);
+      }
+    }
+
+    const totalResults = (movieData?.total_results || 0) + (tvData?.total_results || 0);
+    const totalPages = Math.min(Math.max(movieData?.total_pages || 1, tvData?.total_pages || 1), 500);
+
+    return {
+      results: items,
+      totalResults,
+      totalPages,
+      page,
+    };
+  },
+
+  /**
+   * Real This or That Head-to-Head Arena Generator
+   * Pairs real acclaimed titles from TMDB into thematic matchups.
+   */
+  async getThisOrThatMatchups(
+    type: "all" | "movie" | "tv" = "all",
+    page: number = 1
+  ): Promise<any[]> {
+    const isTV = type === "tv";
+    const isMovie = type === "movie";
+
+    const [topMovies, topTVs] = await Promise.all([
+      !isTV
+        ? fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
+            page,
+            sort_by: "vote_average.desc",
+            "vote_count.gte": 1500,
+            with_genres: "18,53,878,80,28",
+          })
+        : Promise.resolve(null),
+      !isMovie
+        ? fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/discover/tv", {
+            page,
+            sort_by: "vote_average.desc",
+            "vote_count.gte": 800,
+            with_genres: "18,80,9648,10765",
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const normalizedMovies = (topMovies?.results || [])
+      .map((m) => normalizeTMDBMovie(m))
+      .filter((m) => Boolean(m.posterUrl && m.backdropUrl));
+
+    const normalizedTVs = (topTVs?.results || [])
+      .map((t) => normalizeTMDBTV(t))
+      .filter((t) => Boolean(t.posterUrl && t.backdropUrl));
+
+    const pool: MediaItem[] = [];
+    if (type === "movie") {
+      pool.push(...normalizedMovies);
+    } else if (type === "tv") {
+      pool.push(...normalizedTVs);
+    } else {
+      const maxLen = Math.max(normalizedMovies.length, normalizedTVs.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (i < normalizedMovies.length) pool.push(normalizedMovies[i]);
+        if (i < normalizedTVs.length) pool.push(normalizedTVs[i]);
+      }
+    }
+
+    const matchups: any[] = [];
+    for (let i = 0; i < pool.length - 1; i += 2) {
+      const a = pool[i];
+      const b = pool[i + 1];
+      if (!a || !b) break;
+
+      const sharedGenre = a.genres.find((g) => b.genres.includes(g)) || "Cinematic Masterpieces";
+      const category = `${sharedGenre} Arena`;
+
+      matchups.push({
+        id: `matchup-${a.id}-vs-${b.id}`,
+        category,
+        itemA: {
+          id: a.id,
+          title: a.title,
+          type: a.type,
+          year: a.releaseYear,
+          posterUrl: a.posterUrl,
+          backdropUrl: a.backdropUrl || a.posterUrl,
+          genres: a.genres,
+          communityRating: a.communityRating,
+          tagline: a.tagline || "",
+          synopsis: a.synopsis,
+          highlights: [...a.themes, ...a.storytellingPreferences].slice(0, 3),
+        },
+        itemB: {
+          id: b.id,
+          title: b.title,
+          type: b.type,
+          year: b.releaseYear,
+          posterUrl: b.posterUrl,
+          backdropUrl: b.backdropUrl || b.posterUrl,
+          genres: b.genres,
+          communityRating: b.communityRating,
+          tagline: b.tagline || "",
+          synopsis: b.synopsis,
+          highlights: [...b.themes, ...b.storytellingPreferences].slice(0, 3),
+        },
+      });
+    }
+
+    return matchups;
+  },
+
+  /**
+   * Real Personalized Recommendations Generator
+   * Discovers movies and shows tailored to user profile across 5 distinct categories.
+   */
+  async getPersonalizedRecommendations(
+    topGenres: string[] = ["Thriller", "Drama", "Mystery"],
+    preferredThemes: string[] = ["Identity", "Morality"],
+    avoidedGenres: string[] = [],
+    excludedIds: Set<string> = new Set()
+  ): Promise<{
+    movies: any[];
+    tvShows: any[];
+    hiddenGems: any[];
+    strongestMatches: any[];
+    outsideUsualTaste: any[];
+  }> {
+    const genreMap: Record<string, number> = {
+      Action: 28,
+      Adventure: 12,
+      Animation: 16,
+      Comedy: 35,
+      Crime: 80,
+      Documentary: 99,
+      Drama: 18,
+      Family: 10751,
+      Fantasy: 14,
+      History: 36,
+      Horror: 27,
+      Music: 10402,
+      Mystery: 9648,
+      Romance: 10749,
+      "Science Fiction": 878,
+      "Sci-Fi": 878,
+      Thriller: 53,
+      War: 10752,
+      Western: 37,
+    };
+
+    const targetGenreIds = topGenres
+      .map((g) => genreMap[g])
+      .filter(Boolean)
+      .slice(0, 3);
+    const withGenresParam = targetGenreIds.length > 0 ? targetGenreIds.join(",") : "53,18";
+
+    // Disallow avoided genres
+    const withoutGenresParam = avoidedGenres
+      .map((g) => genreMap[g])
+      .filter(Boolean)
+      .join(",");
+
+    const [popMovies, popTV, gemsMovie, altMovie] = await Promise.all([
+      fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
+        sort_by: "vote_average.desc",
+        with_genres: withGenresParam,
+        without_genres: withoutGenresParam,
+        "vote_count.gte": 500,
+        page: 1,
+      }),
+      fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/discover/tv", {
+        sort_by: "vote_average.desc",
+        with_genres: "18,80,9648",
+        without_genres: withoutGenresParam,
+        "vote_count.gte": 300,
+        page: 1,
+      }),
+      fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
+        sort_by: "vote_average.desc",
+        "vote_count.gte": 150,
+        "vote_count.lte": 2000,
+        "vote_average.gte": 7.8,
+        page: 1,
+      }),
+      fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
+        sort_by: "popularity.desc",
+        without_genres: withGenresParam,
+        "vote_average.gte": 7.5,
+        "vote_count.gte": 600,
+        page: 1,
+      }),
+    ]);
+
+    const formatRec = (
+      media: MediaItem,
+      category: "movie" | "tv" | "hidden_gem" | "strongest_match" | "outside_taste",
+      baseScore: number
+    ) => {
+      const genreMatches = media.genres.filter((g) => topGenres.includes(g));
+      const whyMatch =
+        genreMatches.length > 0
+          ? `Aligns with your verified preference for ${genreMatches.join(" & ")}.`
+          : `High-caliber ${media.communityRating}★ cinematic masterwork that complements your taste.`;
+
+      const potentialDislike =
+        media.genres.includes("Horror")
+          ? "Features intense visceral suspense that demands tolerance for dread."
+          : media.releaseYear < 1990
+          ? "Slower narrative exposition typical of classical cinema pacing."
+          : "Demands attentive viewing to untangle multi-layered character motivations.";
+
+      const matchScore = Math.min(
+        98,
+        Math.max(72, Math.round(baseScore + genreMatches.length * 6 + (media.communityRating - 7.0) * 8))
+      );
+
+      return {
+        media,
+        category,
+        matchScore,
+        whyMatch,
+        potentialDislike,
+        explanation: `${matchScore}% match based on ${genreMatches.length} overlapping genre signals and strong provider resonance.`,
+      };
+    };
+
+    const moviesList = (popMovies?.results || [])
+      .map((m) => normalizeTMDBMovie(m))
+      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .slice(0, 6)
+      .map((m) => formatRec(m, "movie", 84));
+
+    const tvList = (popTV?.results || [])
+      .map((t) => normalizeTMDBTV(t))
+      .filter((t) => Boolean(t.posterUrl && !excludedIds.has(t.id)))
+      .slice(0, 6)
+      .map((t) => formatRec(t, "tv", 86));
+
+    const hiddenGemsList = (gemsMovie?.results || [])
+      .map((m) => normalizeTMDBMovie(m))
+      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .slice(0, 6)
+      .map((m) => formatRec(m, "hidden_gem", 89));
+
+    const strongestMatchesList = [...moviesList, ...tvList]
+      .sort((a, b) => b.matchScore - a.matchScore)
+      .slice(0, 6)
+      .map((item) => ({ ...item, category: "strongest_match" as const }));
+
+    const outsideList = (altMovie?.results || [])
+      .map((m) => normalizeTMDBMovie(m))
+      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .slice(0, 6)
+      .map((m) => formatRec(m, "outside_taste", 78));
+
+    return {
+      movies: moviesList,
+      tvShows: tvList,
+      hiddenGems: hiddenGemsList,
+      strongestMatches: strongestMatchesList,
+      outsideUsualTaste: outsideList,
     };
   },
 };

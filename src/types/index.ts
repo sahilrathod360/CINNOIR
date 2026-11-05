@@ -212,6 +212,26 @@ export interface ThisOrThatMatchup {
   itemB: ThisOrThatItem;
 }
 
+export interface TasteInterviewAnswers {
+  psychologicalVsEmotional?: "psychological" | "emotional" | "balanced";
+  unpredictableEndings?: "essential" | "preferred" | "indifferent";
+  pacingPreference?: "slow_burn" | "fast_paced" | "moderate";
+  crimeVsSciFi?: "realistic_crime" | "mind_bending_scifi" | "both";
+  characterImportance?: "paramount" | "plot_first" | "balanced";
+  formatPreference?: "movies_only" | "tv_only" | "both";
+  avoidedGenres?: string[];
+  lastUpdated?: string;
+}
+
+export interface PersonalizedRecommendation {
+  media: MediaItem;
+  category: "movie" | "tv" | "hidden_gem" | "strongest_match" | "outside_taste";
+  matchScore: number;
+  whyMatch: string;
+  potentialDislike: string;
+  explanation: string;
+}
+
 export interface TasteProfile {
   archetype: {
     title: string;
@@ -220,8 +240,21 @@ export interface TasteProfile {
     badge: string;
   };
   confidenceScore: number;
+  confidenceLevel: "low" | "medium" | "high";
   totalRated: number;
   minRequiredForHighConfidence: number;
+  primaryGenres: string[];
+  secondaryGenres: string[];
+  leastPreferredGenres: string[];
+  favouriteThemes: string[];
+  pacingPreference: string;
+  storytellingStyle: string;
+  emotionalIntensity: string;
+  twistSuspensePreference: string;
+  characterVsPlot: string;
+  movieVsTvPreference: string;
+  strongDislikes: string[];
+  evidence: { conclusion: string; evidenceText: string }[];
   topGenres: { name: string; count: number; percentage: number; averageRating: number }[];
   favoriteSubgenres: { name: string; count: number }[];
   preferredThemes: { name: string; count: number }[];
@@ -242,6 +275,7 @@ export interface TasteProfile {
   viewingPatterns: string[];
   summaryNote: string;
   isDemoProfile?: boolean;
+  interviewAnswers?: TasteInterviewAnswers;
 }
 
 // ============================================

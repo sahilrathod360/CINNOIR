@@ -27,7 +27,7 @@ export default function SearchCommandPalette() {
   const [isSearching, setIsSearching] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([
     "Oppenheimer",
-    "Severance",
+    "Dune",
     "Christopher Nolan",
     "Psychological Thriller",
   ]);

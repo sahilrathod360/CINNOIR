@@ -86,6 +86,56 @@ export async function GET(
     return NextResponse.json({ source: "tmdb_live", ...results });
   }
 
+  if (endpoint === "mood") {
+    const moodKey = searchParams.get("mood") || "mind-bending";
+    const type = (searchParams.get("type") as "all" | "movie" | "tv") || "all";
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const excludeParam = searchParams.get("exclude") || "";
+    const excludedIds = new Set(excludeParam.split(",").filter(Boolean));
+
+    const results = await MediaDataService.getMoodTitles(moodKey, type, page, excludedIds);
+    return NextResponse.json({
+      source: "tmdb_live",
+      mood: moodKey,
+      ...results,
+    });
+  }
+
+  if (endpoint === "this-or-that") {
+    const type = (searchParams.get("type") as "all" | "movie" | "tv") || "all";
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+
+    const matchups = await MediaDataService.getThisOrThatMatchups(type, page);
+    return NextResponse.json({
+      source: "tmdb_live",
+      matchups,
+    });
+  }
+
+  if (endpoint === "recommendations") {
+    const genresParam = searchParams.get("genres") || "Thriller,Drama,Mystery";
+    const themesParam = searchParams.get("themes") || "Identity,Morality";
+    const avoidedParam = searchParams.get("avoided") || "";
+    const excludeParam = searchParams.get("exclude") || "";
+
+    const topGenres = genresParam.split(",").map((s) => s.trim()).filter(Boolean);
+    const preferredThemes = themesParam.split(",").map((s) => s.trim()).filter(Boolean);
+    const avoidedGenres = avoidedParam.split(",").map((s) => s.trim()).filter(Boolean);
+    const excludedIds = new Set(excludeParam.split(",").map((s) => s.trim()).filter(Boolean));
+
+    const recs = await MediaDataService.getPersonalizedRecommendations(
+      topGenres,
+      preferredThemes,
+      avoidedGenres,
+      excludedIds
+    );
+
+    return NextResponse.json({
+      source: "tmdb_live",
+      recommendations: recs,
+    });
+  }
+
   if (endpoint === "upcoming-episodes") {
     const results = await MediaDataService.getUpcomingTVEpisodes();
     return NextResponse.json({

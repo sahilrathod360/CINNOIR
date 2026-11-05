@@ -162,12 +162,13 @@ export default function NoirTrackerPage() {
 
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {
+      if (/^tv-\d+$/.test(id)) return;
       if (hydratedRef.current.has(`tv-${id}`)) return;
-      const existing = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+      const existing = mediaCatalog[id];
       if (!existing || !existing.seasons || existing.seasons.length === 0) {
         hydratedRef.current.add(`tv-${id}`);
         try {
-          const rawId = existing?.tmdbId || id.replace("tmdb-tv-", "").replace("tv-", "");
+          const rawId = existing?.tmdbId || id.replace("tmdb-tv-", "");
           const res = await fetch(`/api/media/tv-details/${rawId}`);
           if (res.ok) {
             const data = await res.json();
@@ -182,12 +183,13 @@ export default function NoirTrackerPage() {
     });
 
     Object.keys(trackedMovies).forEach(async (id) => {
+      if (/^m-\d+$/.test(id)) return;
       if (hydratedRef.current.has(`movie-${id}`)) return;
-      const existing = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+      const existing = mediaCatalog[id];
       if (!existing || !existing.releaseDate) {
         hydratedRef.current.add(`movie-${id}`);
         try {
-          const rawId = existing?.tmdbId || id.replace("tmdb-movie-", "").replace("m-", "");
+          const rawId = existing?.tmdbId || id.replace("tmdb-movie-", "");
           const res = await fetch(`/api/media/movie-details/${rawId}`);
           if (res.ok) {
             const data = await res.json();
@@ -417,8 +419,9 @@ export default function NoirTrackerPage() {
   // Collect tracked TV shows
   const trackedShowList = useMemo(() => {
     return Object.entries(trackedShows)
+      .filter(([id]) => !/^tv-\d+$/.test(id))
       .map(([id, record]) => {
-        const media = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+        const media = mediaCatalog[id];
         if (!media) return null;
         const progress = getShowProgress(id);
         return {
@@ -437,8 +440,9 @@ export default function NoirTrackerPage() {
   // Collect tracked Movies
   const trackedMovieList = useMemo(() => {
     return Object.entries(trackedMovies)
+      .filter(([id]) => !/^m-\d+$/.test(id))
       .map(([id, record]) => {
-        const media = mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id);
+        const media = mediaCatalog[id];
         if (!media) return null;
         return {
           media,

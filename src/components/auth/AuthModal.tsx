@@ -31,33 +31,10 @@ export default function AuthModal({
 
   if (!isOpen) return null;
 
-  const handleEnterPersonalVault = async () => {
-    setLoading(true);
+  const handleSelectCuratorAccount = () => {
+    setMode("login");
+    setEmail("sahil360@gmail.com");
     setErrorMessage(null);
-    try {
-      const res = await fetch("/api/auth/personal-session", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to activate personal vault");
-      }
-      const username = data.profile?.username || data.user?.email?.split("@")[0] || "sahil360";
-      const displayName = data.profile?.display_name || "Sahil Rathod";
-      const avatarUrl = data.profile?.avatar_url || "";
-      setCurrentUser({
-        id: data.user.id,
-        email: data.user.email,
-        username,
-        displayName,
-        avatarUrl,
-      });
-      showToast("Personal Vault Activated", `Welcome to your private cinema archive, ${displayName}.`, "gold");
-      onClose();
-      checkAuth();
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to activate personal vault");
-    } finally {
-      setLoading(false);
-    }
   };
 
   const handleResendConfirmation = async () => {
@@ -252,23 +229,22 @@ export default function AuthModal({
             </p>
           </div>
 
-          {/* Primary 1-Click Personal Vault Access */}
+          {/* Curator Account Quick Selector */}
           {mode !== "recover" && (
             <div className="space-y-3">
               <button
                 type="button"
-                onClick={handleEnterPersonalVault}
-                disabled={loading}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] text-[#09090B] font-cinzel text-xs font-bold uppercase tracking-widest shadow-[0_0_25px_rgba(197,164,109,0.35)] hover:opacity-95 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                onClick={handleSelectCuratorAccount}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#17171B] border border-[#C5A46D]/40 text-[#C5A46D] font-cinzel text-xs font-bold uppercase tracking-wider hover:border-[#C5A46D] hover:bg-[#C5A46D]/10 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Sparkles className="w-4 h-4 fill-current" />
-                <span>{loading ? "Activating Vault..." : "Enter Personal Curator Vault"}</span>
+                <Sparkles className="w-3.5 h-3.5 text-[#C5A46D]" />
+                <span>Select Curator: sahil360@gmail.com</span>
               </button>
 
               <div className="relative flex py-1 items-center">
                 <div className="flex-grow border-t border-white/8" />
                 <span className="flex-shrink mx-3 text-[10px] font-mono text-[#77777F] uppercase tracking-wider">
-                  or sign in with password
+                  credentials required
                 </span>
                 <div className="flex-grow border-t border-white/8" />
               </div>

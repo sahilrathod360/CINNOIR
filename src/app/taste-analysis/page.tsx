@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -11,496 +11,726 @@ import {
   Tv,
   Star,
   CheckCircle2,
-  Info,
-  Sliders,
-  TrendingUp,
+  AlertCircle,
+  HelpCircle,
   BarChart3,
   Flame,
   ArrowRight,
   RefreshCw,
+  Search,
+  Bookmark,
+  Check,
+  ChevronDown,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { SAMPLE_TASTE_PROFILE, MOCK_MEDIA } from "@/data/mockData";
-import { TasteProfile, StarRatingValue } from "@/types";
-import StarRatingWidget from "@/components/media/StarRatingWidget";
+import { TasteProfile, PersonalizedRecommendation } from "@/types";
+import MediaImage from "@/components/media/MediaImage";
+
+const INTERVIEW_QUESTIONS = [
+  {
+    id: "psychologicalVsEmotional",
+    title: "1. Psychological Complexity vs Emotional Storytelling",
+    question: "When selecting cinema, what intellectual or visceral experience do you primarily seek?",
+    options: [
+      { value: "psychological", label: "Cerebral Complexity", desc: "Mind-bending puzzle boxes, moral ambiguity, unreliable narrators." },
+      { value: "emotional", label: "Emotional Resonance", desc: "Profound human vulnerability, deep catharsis, relational stakes." },
+      { value: "balanced", label: "Equilibrium", desc: "Rich character psychology grounded in intricate narrative architecture." },
+    ],
+  },
+  {
+    id: "unpredictableEndings",
+    title: "2. Narrative Conclusions & Twists",
+    question: "How critical are subversive, unexpected endings to your satisfaction?",
+    options: [
+      { value: "essential", label: "Essential Twists", desc: "I crave shocking paradigm shifts that force me to re-evaluate the entire story." },
+      { value: "preferred", label: "Measured Mystery", desc: "I enjoy unexpected turns, but only when organically earned by character actions." },
+      { value: "indifferent", label: "Inevitable Arcs", desc: "I prefer inevitable, tragic, or quiet conclusions over gimmicky final twists." },
+    ],
+  },
+  {
+    id: "pacingPreference",
+    title: "3. Narrative Pacing Rhythm",
+    question: "Which tempo allows you to immerse most deeply into a film or television work?",
+    options: [
+      { value: "slow_burn", label: "Atmospheric Slow-Burn", desc: "Deliberate framing, lingering silence, tension built layer-by-layer." },
+      { value: "fast_paced", label: "Kinetic Momentum", desc: "Rapid exposition, high urgency, relentless escalation without dead space." },
+      { value: "moderate", label: "Dynamic Rhythm", desc: "Pulsing tempo that alternates quiet introspection with sudden bursts of impact." },
+    ],
+  },
+  {
+    id: "crimeVsSciFi",
+    title: "4. Grounded Realism vs Speculative Fiction",
+    question: "Between procedural realism and mind-expanding speculative concepts, where does your loyalty lie?",
+    options: [
+      { value: "realistic_crime", label: "Grounded Crime & Neo-Noir", desc: "Gritty street-level morality, police procedurals, underworld politics." },
+      { value: "mind_bending_scifi", label: "Speculative High-Concept", desc: "Time paradoxes, alternate realities, existential questions of consciousness." },
+      { value: "both", label: "Transcendent Synthesis", desc: "Speculative noir where futuristic tech collides with classical detective grit." },
+    ],
+  },
+  {
+    id: "characterImportance",
+    title: "5. Character Psychology vs Plot Mechanics",
+    question: "Would you rather watch a brilliant character study with a minimal plot, or a thrilling plot with serviceable characters?",
+    options: [
+      { value: "paramount", label: "Character Above All", desc: "Flawed, complex humans drive my fascination regardless of plot density." },
+      { value: "plot_first", label: "Labyrinthine Plot", desc: "I admire clockwork ingenuity, clever setups, and intricate problem-solving." },
+      { value: "balanced", label: "Symbiotic Fusion", desc: "Great plots only matter when characters have genuine psychological depth." },
+    ],
+  },
+  {
+    id: "formatPreference",
+    title: "6. Cinema Formats",
+    question: "Do you prefer the concentrated closure of feature films or the multi-hour expansion of serialized television?",
+    options: [
+      { value: "movies_only", label: "Feature Cinema", desc: "The focused thematic discipline of a 2-hour auteur vision." },
+      { value: "tv_only", label: "Serialized Television", desc: "Deep multi-season character evolution and long-arc world building." },
+      { value: "both", label: "Dual Cinephile", desc: "I seamlessly enjoy both depending on the scope of the storytelling." },
+    ],
+  },
+];
+
+const AVOID_GENRE_OPTIONS = [
+  "Horror",
+  "Romance",
+  "Comedy",
+  "Musical",
+  "Action",
+  "Documentary",
+  "Animation",
+  "Fantasy",
+  "Western",
+];
 
 export default function TasteAnalysisPage() {
-  const { userRatings, calculateLiveTasteProfile, setRating } = useCinnoirStore();
+  const {
+    userRatings,
+    watchlist,
+    interviewAnswers,
+    saveInterviewAnswers,
+    calculateLiveTasteProfile,
+    setWatchlistStatus,
+    trackMovie,
+    trackShow,
+    showToast,
+  } = useCinnoirStore();
 
-  // Mode: "live" (calculated from user ratings) or "sample" (curated demo profile)
-  const [viewMode, setViewMode] = useState<"live" | "sample">("live");
-
-  const liveProfile = useMemo(() => {
-    return calculateLiveTasteProfile();
-  }, [userRatings, calculateLiveTasteProfile]);
+  const [activeTab, setActiveTab] = useState<"profile" | "interview" | "recommendations">("profile");
+  const [recommendations, setRecommendations] = useState<{
+    movies: PersonalizedRecommendation[];
+    tvShows: PersonalizedRecommendation[];
+    hiddenGems: PersonalizedRecommendation[];
+    strongestMatches: PersonalizedRecommendation[];
+    outsideUsualTaste: PersonalizedRecommendation[];
+  } | null>(null);
+  const [recLoading, setRecLoading] = useState(false);
 
   const ratedCount = Object.keys(userRatings).length;
   const isDataSufficient = ratedCount >= 3;
 
-  // Active profile to render
-  const activeProfile: TasteProfile =
-    viewMode === "sample" || !liveProfile
-      ? (SAMPLE_TASTE_PROFILE as TasteProfile)
-      : liveProfile;
+  const liveProfile: TasteProfile | null = useMemo(() => {
+    return calculateLiveTasteProfile();
+  }, [userRatings, calculateLiveTasteProfile]);
 
-  const isViewingSample = viewMode === "sample" || !liveProfile;
+  // Fetch real personalized recommendations from TMDB
+  useEffect(() => {
+    if (activeTab === "recommendations" && !recommendations && !recLoading) {
+      setRecLoading(true);
+      const topGenres = liveProfile?.primaryGenres?.join(",") || "Thriller,Drama,Mystery";
+      const themes = liveProfile?.favouriteThemes?.join(",") || "Identity,Morality";
+      const avoided = interviewAnswers?.avoidedGenres?.join(",") || "";
+      const exclude = [...Object.keys(userRatings), ...Object.keys(watchlist)].join(",");
 
-  // Suggested titles for quick rating to increase data sufficiency
-  const unratedTitles = MOCK_MEDIA.filter((m) => !userRatings[m.id]).slice(0, 4);
+      const url = `/api/media/recommendations?genres=${encodeURIComponent(topGenres)}&themes=${encodeURIComponent(
+        themes
+      )}&avoided=${encodeURIComponent(avoided)}&exclude=${encodeURIComponent(exclude)}`;
+
+      fetch(url)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.recommendations) {
+            setRecommendations(data.recommendations);
+          }
+        })
+        .catch((err) => console.warn("Failed loading recommendations:", err))
+        .finally(() => setRecLoading(false));
+    }
+  }, [activeTab, liveProfile, userRatings, watchlist, interviewAnswers, recommendations, recLoading]);
+
+  const handleToggleAvoidGenre = (genre: string) => {
+    const current = interviewAnswers?.avoidedGenres || [];
+    const next = current.includes(genre)
+      ? current.filter((g) => g !== genre)
+      : [...current, genre];
+    saveInterviewAnswers({ avoidedGenres: next });
+  };
 
   return (
-    <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-12 relative z-1">
-      {/* Top Banner & Mode Toggle */}
+    <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10 relative z-1">
+      {/* 1. TOP EDITORIAL BANNER */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-white/8">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/30 text-[#C5A46D] text-[10px] font-semibold tracking-widest uppercase mb-3">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>CINNOIR SIGNATURE ENGINE</span>
+            <span>CINNOIR SIGNATURE INTELLIGENCE</span>
           </div>
           <h1 className="font-cinzel text-3xl sm:text-4xl md:text-5xl font-bold text-[#EDEAE3]">
-            CINEMATIC TASTE ANALYSIS
+            CINEMATIC DNA & TASTE PROFILE
           </h1>
           <p className="text-sm text-[#77777F] mt-2 max-w-2xl leading-relaxed">
-            Every story you rate leaves a trace. We decompose your ratings across themes, storytelling tropes, and psychological subgenres to map your cinematic consciousness.
+            Your taste profile is constructed mathematically from verified ratings, watchlist habits, and your interactive interview. No fabricated traits or arbitrary descriptions.
           </p>
         </div>
 
-        {/* Profile Switcher: Live Calculated vs Curated Demo */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 shrink-0">
-          <div className="p-1 rounded-xl bg-[#17171B] border border-white/10 flex items-center">
-            <button
-              onClick={() => setViewMode("live")}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold tracking-wider uppercase transition-all ${
-                viewMode === "live"
-                  ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                  : "text-[#77777F] hover:text-[#EDEAE3]"
+        {/* Confidence Meter Pill */}
+        <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-1.5 shrink-0 min-w-[200px]">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#77777F] uppercase font-mono text-[10px]">Confidence Level</span>
+            <span
+              className={`font-mono font-semibold uppercase text-xs ${
+                liveProfile?.confidenceLevel === "high"
+                  ? "text-[#C5A46D]"
+                  : liveProfile?.confidenceLevel === "medium"
+                  ? "text-[#DFCA9F]"
+                  : "text-[#77777F]"
               }`}
             >
-              My Real Profile ({ratedCount})
-            </button>
-            <button
-              onClick={() => setViewMode("sample")}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold tracking-wider uppercase transition-all ${
-                viewMode === "sample"
-                  ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                  : "text-[#77777F] hover:text-[#EDEAE3]"
-              }`}
-            >
-              Curated Sample Profile
-            </button>
+              {liveProfile?.confidenceLevel || "Low"}
+            </span>
           </div>
-        </div>
-      </div>
-
-      {/* Profile Origin Notice Banner */}
-      <div
-        className={`p-4 rounded-xl border flex items-center justify-between text-xs ${
-          isViewingSample
-            ? "bg-[#17171B]/80 border-white/10 text-[#77777F]"
-            : "bg-[#C5A46D]/10 border-[#C5A46D]/30 text-[#EDEAE3]"
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <Info className="w-4 h-4 text-[#C5A46D] shrink-0" />
-          <span>
-            {isViewingSample ? (
-              <>
-                <strong className="text-[#EDEAE3]">Viewing Curated Sample Archetype:</strong> High-density demo profile showcasing 42 rated international films.{" "}
-                {ratedCount > 0 && (
-                  <button
-                    onClick={() => setViewMode("live")}
-                    className="text-[#C5A46D] underline hover:text-[#DFCA9F] ml-1 font-semibold"
-                  >
-                    Switch to your live data ({ratedCount} ratings)
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <strong className="text-[#C5A46D]">Live Dynamic Profile:</strong> Calculated in real-time from your{" "}
-                <strong>{ratedCount}</strong> personal library ratings.
-              </>
-            )}
-          </span>
-        </div>
-
-        {/* Confidence Gauge */}
-        <div className="hidden sm:flex items-center gap-2 font-mono text-[11px]">
-          <span>Confidence:</span>
-          <span className="text-[#C5A46D] font-bold">{activeProfile.confidenceScore}%</span>
-        </div>
-      </div>
-
-      {/* Data Sufficiency & Quick-Rate Bar if low ratings in live mode */}
-      {viewMode === "live" && ratedCount < 15 && (
-        <div className="p-6 rounded-2xl bg-[#17171B]/90 border border-white/8 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h3 className="font-cinzel text-base font-bold text-[#EDEAE3]">
-                DATA SUFFICIENCY METER ({ratedCount}/15 TITLES)
-              </h3>
-              <p className="text-xs text-[#77777F] mt-0.5">
-                {ratedCount < 3
-                  ? "At least 3 ratings are needed to generate an initial profile. Rate titles below to watch your analysis update live."
-                  : `Solid foundation! Rate ${15 - ratedCount} more titles to achieve deep 90%+ profile confidence.`}
-              </p>
-            </div>
-            <div className="text-right text-xs font-mono text-[#C5A46D]">
-              {Math.min(100, Math.round((ratedCount / 15) * 100))}% Calibrated
-            </div>
-          </div>
-
-          {/* Progress Bar */}
-          <div className="w-full h-2 rounded-full bg-[#09090B] overflow-hidden border border-white/5">
+          <div className="w-full h-1.5 rounded-full bg-[#09090B] overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-[#8E6E3A] via-[#C5A46D] to-[#DFCA9F] transition-all duration-500"
-              style={{ width: `${Math.min(100, Math.max(8, (ratedCount / 15) * 100))}%` }}
+              className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D] transition-all duration-500"
+              style={{ width: `${liveProfile?.confidenceScore || 15}%` }}
             />
           </div>
+          <span className="text-[10px] text-[#77777F] font-mono block">
+            {ratedCount} Verified Ratings • {interviewAnswers?.lastUpdated ? "Interview Saved" : "Interview Pending"}
+          </span>
+        </div>
+      </div>
 
-          {/* Quick Rating Carousel for Instant Recalculation */}
-          {unratedTitles.length > 0 && (
-            <div className="pt-2">
-              <div className="text-[11px] uppercase tracking-wider text-[#77777F] mb-3">
-                Rate these acclaimed titles to refine your profile:
+      {/* 2. NAVIGATION TABS */}
+      <div className="flex items-center gap-2 border-b border-white/8 pb-1">
+        <button
+          onClick={() => setActiveTab("profile")}
+          className={`flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+            activeTab === "profile"
+              ? "bg-[#17171B] text-[#C5A46D] border border-[#C5A46D]/30 shadow-[0_0_15px_rgba(197,164,109,0.1)]"
+              : "text-[#77777F] hover:text-[#EDEAE3]"
+          }`}
+        >
+          <Brain className="w-4 h-4" />
+          <span>Taste Profile & Evidence</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab("interview")}
+          className={`flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+            activeTab === "interview"
+              ? "bg-[#17171B] text-[#C5A46D] border border-[#C5A46D]/30 shadow-[0_0_15px_rgba(197,164,109,0.1)]"
+              : "text-[#77777F] hover:text-[#EDEAE3]"
+          }`}
+        >
+          <HelpCircle className="w-4 h-4" />
+          <span>Taste Interview ({interviewAnswers?.lastUpdated ? "Updated" : "Pending"})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab("recommendations")}
+          className={`flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+            activeTab === "recommendations"
+              ? "bg-[#17171B] text-[#C5A46D] border border-[#C5A46D]/30 shadow-[0_0_15px_rgba(197,164,109,0.1)]"
+              : "text-[#77777F] hover:text-[#EDEAE3]"
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>Tailored Recommendations</span>
+        </button>
+      </div>
+
+      {/* TAB 1: TASTE PROFILE OVERVIEW & EVIDENCE */}
+      {activeTab === "profile" && (
+        <div className="space-y-10 animate-fade-in">
+          {/* Insufficient Data Warning Banner */}
+          {!isDataSufficient && (
+            <div className="p-6 rounded-2xl bg-[#17171B] border border-[#C5A46D]/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-[#C5A46D] shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h4 className="text-sm font-semibold text-[#EDEAE3]">
+                    Preliminary Analysis: {ratedCount} Rated Titles
+                  </h4>
+                  <p className="text-xs text-[#77777F] leading-relaxed max-w-xl">
+                    CINNOIR never invents personality types from a single title. To unlock high-confidence archetype mapping and deep evidence trails, rate at least 3 titles or complete the interactive interview.
+                  </p>
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {unratedTitles.map((title) => (
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveTab("interview")}
+                  className="px-4 py-2 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider hover:bg-[#DFCA9F] transition-all cursor-pointer"
+                >
+                  Take Interview
+                </button>
+                <Link
+                  href="/discover"
+                  className="px-4 py-2 rounded-xl bg-[#222228] text-[#EDEAE3] text-xs font-semibold uppercase tracking-wider hover:bg-[#303038] transition-all"
+                >
+                  Rate Films
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {/* Archetype Hero Card */}
+          {liveProfile && (
+            <div className="p-8 sm:p-10 rounded-3xl bg-gradient-to-br from-[#17171B] via-[#141418] to-[#09090B] border border-[#C5A46D]/30 shadow-[0_20px_50px_rgba(0,0,0,0.8)] space-y-6">
+              <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                <div className="space-y-2">
+                  <span className="text-[10px] font-mono tracking-widest text-[#C5A46D] uppercase block">
+                    {liveProfile.archetype.badge}
+                  </span>
+                  <h2 className="font-cinzel text-3xl sm:text-4xl font-bold text-[#EDEAE3]">
+                    {liveProfile.archetype.title}
+                  </h2>
+                  <p className="text-xs sm:text-sm font-semibold text-[#DFCA9F]">
+                    {liveProfile.archetype.subtitle}
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#77777F] max-w-2xl leading-relaxed">
+                    {liveProfile.archetype.description}
+                  </p>
+                </div>
+
+                <div className="flex flex-col items-end shrink-0 text-right">
+                  <span className="text-[10px] font-mono text-[#77777F] uppercase">Format Allocation</span>
+                  <span className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                    {liveProfile.mediaDistribution.moviePercentage}% Movies • {liveProfile.mediaDistribution.tvPercentage}% TV
+                  </span>
+                </div>
+              </div>
+
+              {/* Core Pillars Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-white/6 text-xs">
+                <div className="p-4 rounded-xl bg-[#09090B]/60 border border-white/5 space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-[#77777F] block">Primary Genres</span>
+                  <span className="font-cinzel text-sm font-bold text-[#EDEAE3] block truncate">
+                    {liveProfile.primaryGenres.join(", ")}
+                  </span>
+                </div>
+                <div className="p-4 rounded-xl bg-[#09090B]/60 border border-white/5 space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-[#77777F] block">Pacing Cadence</span>
+                  <span className="font-cinzel text-sm font-bold text-[#C5A46D] block truncate">
+                    {liveProfile.pacingPreference}
+                  </span>
+                </div>
+                <div className="p-4 rounded-xl bg-[#09090B]/60 border border-white/5 space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-[#77777F] block">Storytelling Philosophy</span>
+                  <span className="font-cinzel text-sm font-bold text-[#EDEAE3] block truncate">
+                    {liveProfile.storytellingStyle}
+                  </span>
+                </div>
+                <div className="p-4 rounded-xl bg-[#09090B]/60 border border-white/5 space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-[#77777F] block">Suspense & Twists</span>
+                  <span className="font-cinzel text-sm font-bold text-[#DFCA9F] block truncate">
+                    {liveProfile.twistSuspensePreference}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Evidence Trail Card */}
+          {liveProfile && liveProfile.evidence.length > 0 && (
+            <div className="p-6 sm:p-8 rounded-3xl bg-[#17171B] border border-white/8 space-y-5">
+              <div className="flex items-center gap-2 pb-3 border-b border-white/6">
+                <ShieldCheck className="w-4 h-4 text-[#C5A46D]" />
+                <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                  TRANSPARENT EVIDENCE TRAIL
+                </h3>
+              </div>
+              <p className="text-xs text-[#77777F]">
+                Every major conclusion in your cinematic profile is grounded in exact user actions:
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {liveProfile.evidence.map((ev, idx) => (
                   <div
-                    key={title.id}
-                    className="p-3 rounded-xl bg-[#09090B]/60 border border-white/5 flex items-center gap-3"
+                    key={idx}
+                    className="p-4 rounded-xl bg-[#09090B]/70 border border-white/5 space-y-1 text-xs"
                   >
-                    <div className="relative w-10 h-14 rounded overflow-hidden shrink-0 bg-neutral-900">
-                      <Image
-                        src={title.posterUrl}
-                        alt={title.title}
-                        fill
-                        className="object-cover"
-                      />
+                    <div className="flex items-center gap-2 text-[#C5A46D] font-semibold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D]" />
+                      <span>{ev.conclusion}</span>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-semibold text-[#EDEAE3] truncate">
-                        {title.title}
-                      </div>
-                      <div className="text-[10px] text-[#77777F] mb-1.5 truncate">
-                        {title.genres[0]} • {title.releaseYear}
-                      </div>
-                      <StarRatingWidget
-                        mediaId={title.id}
-                        size="sm"
-                        showFeedbackText={false}
-                      />
-                    </div>
+                    <p className="text-[#77777F] leading-relaxed pl-3.5">{ev.evidenceText}</p>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Genre Breakdown & Ratings Distribution */}
+          {liveProfile && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Genre Frequency & Mean Rating */}
+              <div className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4">
+                <h4 className="font-cinzel text-base font-bold text-[#EDEAE3] flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-[#C5A46D]" />
+                  <span>Verified Genre Affinity</span>
+                </h4>
+                {liveProfile.topGenres.length > 0 ? (
+                  <div className="space-y-3">
+                    {liveProfile.topGenres.map((g) => (
+                      <div key={g.name} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between text-[#EDEAE3]">
+                          <span className="font-medium">{g.name}</span>
+                          <span className="font-mono text-[#C5A46D]">
+                            {g.averageRating}★ ({g.count} rated)
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[#09090B] overflow-hidden">
+                          <div
+                            className="h-full bg-[#C5A46D]"
+                            style={{ width: `${Math.min(100, (g.averageRating / 5) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#77777F]">No ratings recorded yet to calculate genre frequencies.</p>
+                )}
+              </div>
+
+              {/* Star Rating Distribution */}
+              <div className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4">
+                <h4 className="font-cinzel text-base font-bold text-[#EDEAE3] flex items-center gap-2">
+                  <Star className="w-4 h-4 text-[#C5A46D]" />
+                  <span>Rating Scale Distribution</span>
+                </h4>
+                <div className="space-y-2.5">
+                  {liveProfile.ratingDistribution.map((rd) => (
+                    <div key={rd.star} className="flex items-center gap-3 text-xs">
+                      <span className="w-12 font-mono text-[#77777F]">{rd.star} Stars</span>
+                      <div className="flex-1 h-2 rounded-full bg-[#09090B] overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D]"
+                          style={{ width: `${rd.percentage}%` }}
+                        />
+                      </div>
+                      <span className="w-10 text-right font-mono text-[#EDEAE3]">{rd.count}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}
         </div>
       )}
 
-      {/* SECTION 1 & 2: CINEMATIC PERSONALITY HEADLINE & ARCHETYPE CARD */}
-      <div className="relative rounded-3xl p-8 sm:p-12 bg-gradient-to-br from-[#17171B] via-[#15151A] to-[#09090B] border border-[#C5A46D]/30 shadow-[0_20px_60px_rgba(0,0,0,0.8)] overflow-hidden">
-        {/* Ambient Gold Glow */}
-        <div className="absolute top-0 right-0 w-96 h-96 bg-[#C5A46D]/10 rounded-full blur-[120px] pointer-events-none" />
-
-        <div className="relative z-10 max-w-4xl space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#09090B] border border-[#C5A46D]/30 text-xs font-mono text-[#C5A46D]">
-            {activeProfile.archetype.badge}
-          </div>
-
-          <h2 className="font-cinzel text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-[#EDEAE3] leading-tight">
-            {activeProfile.archetype.title}
-          </h2>
-
-          <p className="font-cinzel text-base sm:text-xl text-[#C5A46D] italic font-light">
-            "{activeProfile.archetype.subtitle}"
-          </p>
-
-          <p className="text-sm sm:text-base text-[#EDEAE3]/80 leading-relaxed font-normal max-w-3xl">
-            {activeProfile.archetype.description}
-          </p>
-
-          {/* Quick Metrics Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-white/8 text-xs">
-            <div>
-              <span className="text-[#77777F] uppercase tracking-wider text-[10px] block">
-                Total Rated
-              </span>
-              <span className="font-cinzel text-xl text-[#EDEAE3] font-bold">
-                {activeProfile.totalRated} Titles
-              </span>
-            </div>
-            <div>
-              <span className="text-[#77777F] uppercase tracking-wider text-[10px] block">
-                Top Genre
-              </span>
-              <span className="font-cinzel text-xl text-[#C5A46D] font-bold">
-                {activeProfile.topGenres[0]?.name || "Psychological"}
-              </span>
-            </div>
-            <div>
-              <span className="text-[#77777F] uppercase tracking-wider text-[10px] block">
-                Movie vs TV
-              </span>
-              <span className="font-cinzel text-xl text-[#EDEAE3] font-bold">
-                {activeProfile.mediaDistribution.moviePercentage}% / {activeProfile.mediaDistribution.tvPercentage}%
-              </span>
-            </div>
-            <div>
-              <span className="text-[#77777F] uppercase tracking-wider text-[10px] block">
-                Profile Confidence
-              </span>
-              <span className="font-cinzel text-xl text-[#DFCA9F] font-bold">
-                {activeProfile.confidenceScore}%
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* SECTION 3 & 4: TOP GENRES & FAVOURITE SUBGENRES */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Top Genres with Average Ratings */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-white/5">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3] tracking-wide">
-              TOP GENRES & AFFINITY
+      {/* TAB 2: INTERACTIVE TASTE INTERVIEW */}
+      {activeTab === "interview" && (
+        <div className="space-y-8 animate-fade-in max-w-4xl">
+          <div className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-2">
+            <h3 className="font-cinzel text-xl font-bold text-[#EDEAE3]">
+              INTERACTIVE TASTE CALIBRATION
             </h3>
-            <span className="text-[11px] text-[#77777F] font-mono">By Frequency & Rating</span>
-          </div>
-
-          <div className="space-y-4">
-            {activeProfile.topGenres.map((genre) => (
-              <div key={genre.name} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#EDEAE3]">{genre.name}</span>
-                  <div className="flex items-center gap-3 text-[#77777F]">
-                    <span className="text-[#C5A46D] font-mono">★ {genre.averageRating}</span>
-                    <span className="font-mono">{genre.count} titles</span>
-                  </div>
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#09090B] overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D] rounded-full"
-                    style={{ width: `${Math.min(100, Math.max(15, genre.percentage))}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Favourite Subgenres & Tropes */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-white/5">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3] tracking-wide">
-              FAVOURITE SUBGENRES
-            </h3>
-            <span className="text-[11px] text-[#77777F] font-mono">Noir & Specialized</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {activeProfile.favoriteSubgenres.map((subgenre, index) => (
-              <div
-                key={subgenre.name}
-                className="p-3.5 rounded-xl bg-[#09090B]/60 border border-white/5 flex items-center justify-between"
-              >
-                <div>
-                  <span className="text-[10px] font-mono text-[#C5A46D]">#0{index + 1}</span>
-                  <div className="text-xs font-semibold text-[#EDEAE3] mt-0.5">
-                    {subgenre.name}
-                  </div>
-                </div>
-                <span className="text-xs font-mono text-[#77777F] px-2 py-0.5 rounded bg-white/5">
-                  {subgenre.count}x
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {/* Preferred Themes Strip */}
-          <div className="pt-2">
-            <span className="text-[11px] uppercase tracking-wider text-[#77777F] block mb-2 font-mono">
-              Recurring Cinematic Themes:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {activeProfile.preferredThemes.map((theme) => (
-                <span
-                  key={theme.name}
-                  className="px-3 py-1 rounded-full bg-[#222228] border border-white/5 text-xs text-[#EDEAE3]"
-                >
-                  {theme.name} ({theme.count})
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* SECTION 5 & 6: STORYTELLING PREFERENCES & MOOD PROFILE */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Storytelling Preferences */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-white/5">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3] tracking-wide">
-              STORYTELLING MECHANICS
-            </h3>
-            <span className="text-[11px] text-[#77777F] font-mono">Narrative Resonance</span>
-          </div>
-
-          <div className="space-y-4">
-            {activeProfile.storytellingPreferences.map((pref) => (
-              <div key={pref.name} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#EDEAE3]">{pref.name}</span>
-                  <span className="text-[#C5A46D] font-mono">{pref.percentage}%</span>
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#09090B] overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#722D35] via-[#C5A46D] to-[#DFCA9F] rounded-full"
-                    style={{ width: `${pref.percentage}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Mood Preferences & Distribution */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-white/5">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3] tracking-wide">
-              MOOD & TONAL EQUILIBRIUM
-            </h3>
-            <span className="text-[11px] text-[#77777F] font-mono">Atmospheric Intensity</span>
-          </div>
-
-          <div className="space-y-4">
-            {activeProfile.moodProfile.map((mood) => (
-              <div key={mood.mood} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#EDEAE3]">{mood.mood}</span>
-                  <span className="text-[#DFCA9F] font-mono">{mood.intensity}/100</span>
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#09090B] overflow-hidden">
-                  <div
-                    className="h-full bg-[#C5A46D] rounded-full opacity-80"
-                    style={{ width: `${mood.intensity}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Film vs Television Ratio Display */}
-          <div className="pt-4 border-t border-white/5">
-            <div className="flex items-center justify-between text-xs mb-2">
-              <span className="text-[#EDEAE3] font-medium flex items-center gap-1.5">
-                <Film className="w-3.5 h-3.5 text-[#C5A46D]" /> Movies ({activeProfile.mediaDistribution.moviePercentage}%)
-              </span>
-              <span className="text-[#EDEAE3] font-medium flex items-center gap-1.5">
-                <Tv className="w-3.5 h-3.5 text-[#722D35]" /> TV Series ({activeProfile.mediaDistribution.tvPercentage}%)
-              </span>
-            </div>
-            <div className="w-full h-3 rounded-full bg-[#09090B] overflow-hidden flex">
-              <div
-                className="h-full bg-[#C5A46D]"
-                style={{ width: `${activeProfile.mediaDistribution.moviePercentage}%` }}
-              />
-              <div
-                className="h-full bg-[#722D35]"
-                style={{ width: `${activeProfile.mediaDistribution.tvPercentage}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* SECTION 7: RATING DISTRIBUTION & VIEWING PATTERNS */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Rating Distribution (1 to 5 Stars) */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-white/5">
-            <h3 className="font-cinzel text-base font-bold text-[#EDEAE3]">
-              RATING DISTRIBUTION
-            </h3>
-            <span className="text-xs text-[#77777F]">5-Star Scale</span>
-          </div>
-
-          <div className="space-y-3 pt-2">
-            {activeProfile.ratingDistribution.map((dist) => (
-              <div key={dist.star} className="flex items-center gap-3 text-xs">
-                <span className="w-12 text-[#C5A46D] font-mono font-medium flex items-center gap-1">
-                  {dist.star} ★
-                </span>
-                <div className="flex-1 h-2 rounded-full bg-[#09090B] overflow-hidden">
-                  <div
-                    className="h-full bg-[#C5A46D]"
-                    style={{ width: `${Math.min(100, Math.max(0, dist.percentage))}%` }}
-                  />
-                </div>
-                <span className="w-10 text-right text-[#77777F] font-mono">
-                  {dist.count}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Interesting Viewing Patterns (Editorial Insights) */}
-        <div className="lg:col-span-2 p-6 sm:p-8 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-white/5">
-            <h3 className="font-cinzel text-base font-bold text-[#EDEAE3]">
-              NOTABLE VIEWING PATTERNS
-            </h3>
-            <span className="text-xs text-[#C5A46D] font-mono">Algorithmic Takeaways</span>
-          </div>
-
-          <div className="space-y-3 pt-1">
-            {activeProfile.viewingPatterns.map((pattern, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 rounded-xl bg-[#09090B]/60 border border-white/5 flex items-start gap-3"
-              >
-                <span className="font-mono text-xs text-[#C5A46D] mt-0.5">0{idx + 1}.</span>
-                <p className="text-xs text-[#EDEAE3]/80 leading-relaxed font-normal">
-                  {pattern}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          {/* Personal Taste Summary Footer */}
-          <div className="mt-4 p-4 rounded-xl bg-[#C5A46D]/10 border border-[#C5A46D]/20 text-xs text-[#EDEAE3]">
-            <strong className="text-[#C5A46D] uppercase tracking-wider font-mono text-[11px] block mb-1">
-              Curator's Assessment:
-            </strong>
-            <p className="italic text-[#EDEAE3]/90 leading-relaxed">
-              "{activeProfile.summaryNote}"
+            <p className="text-xs text-[#77777F] leading-relaxed">
+              Answer these 6 core cinema questions to bridge gaps in numerical rating data. Your answers save immediately and persist into your personal vault. You may update them at any time.
             </p>
           </div>
+
+          <div className="space-y-6">
+            {INTERVIEW_QUESTIONS.map((q) => {
+              const currentVal = (interviewAnswers as Record<string, string | undefined>)[q.id];
+              return (
+                <div
+                  key={q.id}
+                  className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4"
+                >
+                  <div>
+                    <h4 className="font-cinzel text-base font-bold text-[#EDEAE3]">{q.title}</h4>
+                    <p className="text-xs text-[#77777F] mt-1">{q.question}</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {q.options.map((opt) => {
+                      const isSelected = currentVal === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => saveInterviewAnswers({ [q.id]: opt.value })}
+                          className={`p-4 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-between space-y-2 ${
+                            isSelected
+                              ? "bg-[#C5A46D]/15 border-[#C5A46D] shadow-[0_0_20px_rgba(197,164,109,0.2)]"
+                              : "bg-[#09090B]/60 border-white/6 hover:border-white/20"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={`text-xs font-bold uppercase tracking-wider ${
+                                isSelected ? "text-[#C5A46D]" : "text-[#EDEAE3]"
+                              }`}
+                            >
+                              {opt.label}
+                            </span>
+                            {isSelected && <Check className="w-4 h-4 text-[#C5A46D]" />}
+                          </div>
+                          <p className="text-[11px] text-[#77777F] leading-relaxed">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Avoided Genres Multi-Select */}
+            <div className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4">
+              <div>
+                <h4 className="font-cinzel text-base font-bold text-[#EDEAE3]">
+                  7. Actively Avoided Genres
+                </h4>
+                <p className="text-xs text-[#77777F] mt-1">
+                  Select genres you intentionally avoid. The recommendation engine will filter them out of recommendations.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {AVOID_GENRE_OPTIONS.map((g) => {
+                  const isAvoided = interviewAnswers?.avoidedGenres?.includes(g);
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => handleToggleAvoidGenre(g)}
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer border ${
+                        isAvoided
+                          ? "bg-[#722D35]/40 border-[#722D35] text-[#EDEAE3]"
+                          : "bg-[#09090B]/60 border-white/10 text-[#77777F] hover:text-[#EDEAE3]"
+                      }`}
+                    >
+                      {isAvoided ? `✕ Avoid ${g}` : `+ ${g}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: TAILORED RECOMMENDATIONS */}
+      {activeTab === "recommendations" && (
+        <div className="space-y-12 animate-fade-in">
+          {recLoading ? (
+            <div className="p-16 rounded-2xl bg-[#17171B]/50 border border-white/6 text-center space-y-4">
+              <RefreshCw className="w-8 h-8 animate-spin mx-auto text-[#C5A46D]" />
+              <p className="text-sm text-[#77777F] font-mono">
+                Synthesizing Personalized Recommendations from TMDB...
+              </p>
+            </div>
+          ) : recommendations ? (
+            <>
+              {/* Section 1: Strongest Matches */}
+              <RecommendationSection
+                title="Strongest Algorithmic Matches"
+                subtitle="Highest composite alignment across your rated genres and interview choices."
+                items={recommendations.strongestMatches}
+                onWatchlist={setWatchlistStatus}
+                onTrackMovie={trackMovie}
+                onTrackShow={trackShow}
+                badge="PEAK RESONANCE"
+              />
+
+              {/* Section 2: Feature Cinema */}
+              <RecommendationSection
+                title="Feature Film Discoveries"
+                subtitle="Top-rated cinematic works matching your primary narrative pillars."
+                items={recommendations.movies}
+                onWatchlist={setWatchlistStatus}
+                onTrackMovie={trackMovie}
+                onTrackShow={trackShow}
+                badge="FEATURE CINEMA"
+              />
+
+              {/* Section 3: Television Series */}
+              <RecommendationSection
+                title="Television & Serialized Arcs"
+                subtitle="Prestige television series with deep character arcs and complex world-building."
+                items={recommendations.tvShows}
+                onWatchlist={setWatchlistStatus}
+                onTrackMovie={trackMovie}
+                onTrackShow={trackShow}
+                badge="TELEVISION"
+              />
+
+              {/* Section 4: Hidden Gems */}
+              <RecommendationSection
+                title="Cinephile Hidden Gems"
+                subtitle="High critical rating (≥7.8★) with smaller community footprints for true discovery."
+                items={recommendations.hiddenGems}
+                onWatchlist={setWatchlistStatus}
+                onTrackMovie={trackMovie}
+                onTrackShow={trackShow}
+                badge="HIDDEN GEM"
+              />
+
+              {/* Section 5: Outside Usual Taste */}
+              <RecommendationSection
+                title="Beyond Your Normal Orbit"
+                subtitle="Universally acclaimed masterworks in genres you rarely explore."
+                items={recommendations.outsideUsualTaste}
+                onWatchlist={setWatchlistStatus}
+                onTrackMovie={trackMovie}
+                onTrackShow={trackShow}
+                badge="HORIZON EXPANSION"
+              />
+            </>
+          ) : (
+            <div className="p-12 rounded-2xl bg-[#17171B]/60 border border-white/8 text-center space-y-3">
+              <p className="text-sm text-[#77777F]">Recommendations could not be retrieved.</p>
+              <button
+                onClick={() => setRecommendations(null)}
+                className="text-xs text-[#C5A46D] hover:underline cursor-pointer"
+              >
+                Retry Recommendation Engine
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecommendationSection({
+  title,
+  subtitle,
+  items,
+  badge,
+  onWatchlist,
+  onTrackMovie,
+  onTrackShow,
+}: {
+  title: string;
+  subtitle: string;
+  items: PersonalizedRecommendation[];
+  badge: string;
+  onWatchlist: (id: string, status: "want_to_watch") => void;
+  onTrackMovie: (id: string, date?: string) => void;
+  onTrackShow: (id: string) => void;
+}) {
+  if (!items || items.length === 0) return null;
+
+  return (
+    <section className="space-y-6">
+      <div className="flex items-end justify-between border-b border-white/6 pb-3">
+        <div>
+          <span className="text-[10px] font-mono tracking-widest uppercase text-[#C5A46D] block">
+            {badge}
+          </span>
+          <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3] mt-0.5">
+            {title}
+          </h3>
+          <p className="text-xs text-[#77777F] mt-1">{subtitle}</p>
         </div>
       </div>
 
-      {/* Call to action for This or That */}
-      <div className="p-8 rounded-2xl bg-gradient-to-r from-[#17171B] to-[#222228] border border-white/8 flex flex-col sm:flex-row items-center justify-between gap-6">
-        <div>
-          <h3 className="font-cinzel text-xl font-bold text-[#EDEAE3]">
-            WANT TO TEST YOUR CINEMATIC INSTINCTS?
-          </h3>
-          <p className="text-xs text-[#77777F] mt-1 max-w-lg">
-            Jump into head-to-head This or That showdowns and see how your voting choices match against other cinephiles.
-          </p>
-        </div>
-        <Link
-          href="/this-or-that"
-          className="px-6 py-3.5 rounded-xl bg-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wider uppercase hover:bg-[#DFCA9F] transition-all shrink-0 flex items-center gap-2"
-        >
-          <span>Play This or That</span>
-          <ArrowRight className="w-4 h-4" />
-        </Link>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {items.map(({ media, matchScore, whyMatch, potentialDislike }) => (
+          <div
+            key={media.id}
+            className="p-5 rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-all flex flex-col justify-between space-y-4"
+          >
+            <div className="flex gap-4">
+              <div className="relative w-20 h-28 sm:w-24 sm:h-36 rounded-xl overflow-hidden shrink-0 bg-[#09090B] border border-white/10">
+                <MediaImage
+                  src={media.posterUrl}
+                  alt={media.title}
+                  fill
+                  className="object-cover"
+                  mediaType={media.type}
+                />
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] font-semibold">
+                    {matchScore}% MATCH
+                  </span>
+                  <div className="flex items-center gap-1 text-xs text-[#C5A46D]">
+                    <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
+                    <span>{media.communityRating.toFixed(1)}</span>
+                  </div>
+                </div>
+
+                <Link
+                  href={`/${media.type}/${media.slug}`}
+                  className="block font-cinzel text-base font-bold text-[#EDEAE3] hover:text-[#C5A46D] transition-colors truncate"
+                >
+                  {media.title}
+                </Link>
+
+                <div className="flex items-center gap-2 text-[11px] text-[#77777F]">
+                  <span>{media.releaseYear}</span>
+                  <span>•</span>
+                  <span className="capitalize">{media.type}</span>
+                  <span>•</span>
+                  <span className="truncate">{media.genres[0]}</span>
+                </div>
+
+                <p className="text-[11px] text-[#77777F] line-clamp-2 leading-relaxed">
+                  {media.synopsis}
+                </p>
+              </div>
+            </div>
+
+            {/* Why it matches & Potential Dislike */}
+            <div className="pt-3 border-t border-white/5 space-y-2 text-xs">
+              <div className="p-2.5 rounded-xl bg-[#09090B]/60 border border-white/5 space-y-0.5">
+                <span className="text-[10px] font-mono uppercase text-[#C5A46D] block font-semibold">
+                  Why It Matches Your Taste:
+                </span>
+                <p className="text-[11px] text-[#EDEAE3]/80 leading-relaxed">{whyMatch}</p>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-[#09090B]/40 border border-white/5 space-y-0.5">
+                <span className="text-[10px] font-mono uppercase text-[#77777F] block font-semibold">
+                  Potential Friction:
+                </span>
+                <p className="text-[11px] text-[#77777F] leading-relaxed">{potentialDislike}</p>
+              </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onWatchlist(media.id, "want_to_watch")}
+                className="flex-1 py-2 rounded-xl bg-[#222228] hover:bg-[#303038] text-xs font-semibold text-[#EDEAE3] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Bookmark className="w-3.5 h-3.5 text-[#C5A46D]" />
+                <span>Watchlist</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  media.type === "tv"
+                    ? onTrackShow(media.id)
+                    : onTrackMovie(media.id, media.releaseDate)
+                }
+                className="flex-1 py-2 rounded-xl bg-[#C5A46D] text-[#09090B] hover:bg-[#DFCA9F] text-xs font-semibold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>+ Track</span>
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
-    </div>
+    </section>
   );
 }

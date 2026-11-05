@@ -5,7 +5,7 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
 
-    // Check if user already has an active session
+    // 1. Check if user already has an active session from valid cookies
     const {
       data: { user: existingUser },
     } = await supabase.auth.getUser();
@@ -31,9 +31,23 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Authenticate the primary personal curator workspace
+    // 2. Security Guard: Prevent unauthorized public invocation
+    const body = await req.json().catch(() => ({}));
+    const secretProvided = req.headers.get("x-curator-secret") || body.secret || body.password;
+    const requiredSecret = process.env.PERSONAL_CURATOR_SECRET || process.env.PERSONAL_CURATOR_PASSWORD;
+
+    if (!requiredSecret || secretProvided !== requiredSecret) {
+      return NextResponse.json(
+        {
+          error: "Unauthorized: Personal Curator access requires valid curator credentials.",
+          code: "curator_secret_required",
+        },
+        { status: 401 }
+      );
+    }
+
     const personalEmail = process.env.PERSONAL_CURATOR_EMAIL || "sahil360@gmail.com";
-    const personalPassword = process.env.PERSONAL_CURATOR_PASSWORD || "CinemaCurator2026!";
+    const personalPassword = process.env.PERSONAL_CURATOR_PASSWORD || secretProvided;
 
     const { data, error } = await supabase.auth.signInWithPassword({
       email: personalEmail,
@@ -70,8 +84,4 @@ export async function POST(req: NextRequest) {
     const message = err instanceof Error ? err.message : "Internal server error";
     return NextResponse.json({ error: message }, { status: 500 });
   }
-}
-
-export async function GET(req: NextRequest) {
-  return POST(req);
 }
