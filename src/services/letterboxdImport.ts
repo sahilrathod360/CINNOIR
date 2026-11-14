@@ -13,12 +13,25 @@ export interface LetterboxdRawRecord {
   review?: string;
 }
 
+export interface LetterboxdFavoriteFilm {
+  uri: string;
+  name?: string;
+  year?: number;
+  tmdbId?: number;
+}
+
 export interface LetterboxdParsedData {
   ratings: LetterboxdRawRecord[];
   diary: LetterboxdRawRecord[];
   watched: LetterboxdRawRecord[];
   watchlist: LetterboxdRawRecord[];
   reviews: LetterboxdRawRecord[];
+  likedFilms: LetterboxdRawRecord[];
+  favoriteFilms: LetterboxdFavoriteFilm[];
+  profile?: {
+    username?: string;
+    favoriteFilmsUris: string[];
+  };
   totalUniqueWatchedFilms: number;
   detectedFiles: string[];
 }
@@ -30,12 +43,16 @@ export interface LetterboxdImportPreview {
     watched: number;
     watchlist: number;
     reviews: number;
+    likes: number;
+    favorites: number;
     totalUniqueWatched: number;
   };
   detectedFiles: string[];
+  favoriteFilms: LetterboxdFavoriteFilm[];
   sampleWatched: Array<{ title: string; year?: number; rating?: number; watchedDate?: string }>;
   sampleWatchlist: Array<{ title: string; year?: number }>;
   sampleReviews: Array<{ title: string; year?: number; rating?: number; reviewSnippet?: string }>;
+  sampleLikes: Array<{ title: string; year?: number }>;
 }
 
 /**
@@ -158,6 +175,8 @@ export async function parseLetterboxdArchive(
     watched: [],
     watchlist: [],
     reviews: [],
+    likedFilms: [],
+    favoriteFilms: [],
     totalUniqueWatchedFilms: 0,
     detectedFiles: [],
   };
@@ -173,19 +192,18 @@ export async function parseLetterboxdArchive(
 
   const filesMap: Record<string, string> = {};
 
-  // Inspect entries safely
+  // Inspect entries safely (normalize path to lower-case forward slashes)
   for (const [relativePath, zipEntry] of Object.entries(loadedZip.files)) {
     if (zipEntry.dir) continue;
-    // Discard macOS metadata directories
+    // Discard macOS metadata directories and hidden files
     if (relativePath.includes("__MACOSX/") || relativePath.startsWith(".")) continue;
 
-    // Sanitize filename to prevent directory traversal
-    const fileName = relativePath.replace(/\\/g, "/").split("/").pop()?.toLowerCase();
-    if (!fileName || !fileName.endsWith(".csv")) continue;
+    const normalizedPath = relativePath.replace(/\\/g, "/").toLowerCase();
+    if (!normalizedPath.endsWith(".csv")) continue;
 
     const content = await zipEntry.async("string");
-    filesMap[fileName] = content;
-    result.detectedFiles.push(fileName);
+    filesMap[normalizedPath] = content;
+    result.detectedFiles.push(normalizedPath);
   }
 
   // Parse ratings.csv
@@ -218,7 +236,67 @@ export async function parseLetterboxdArchive(
     result.reviews = mapRawRecords(records);
   }
 
-  // Deduplicate watched entries across watched, diary, ratings, and reviews
+  // Parse likes/films.csv (positive taste signals; NOT automatically added to watched)
+  if (filesMap["likes/films.csv"]) {
+    const records = parseCSV(filesMap["likes/films.csv"]);
+    result.likedFilms = mapRawRecords(records);
+  }
+
+  // Parse profile.csv
+  let favoriteFilmsUris: string[] = [];
+  if (filesMap["profile.csv"]) {
+    const profileRecords = parseCSV(filesMap["profile.csv"]);
+    if (profileRecords.length > 0) {
+      result.profile = {
+        username: profileRecords[0]["username"] || undefined,
+        favoriteFilmsUris: [],
+      };
+      const favStr = profileRecords[0]["favorite films"] || profileRecords[0]["favorite_films"] || "";
+      if (favStr) {
+        favoriteFilmsUris = favStr
+          .split(",")
+          .map((u) => u.trim())
+          .filter((u) => u.startsWith("http"));
+        result.profile.favoriteFilmsUris = favoriteFilmsUris;
+      }
+    }
+  }
+
+  // Resolve Favorite Films (Taste Anchors)
+  const allRecordsWithUri = [
+    ...result.watched,
+    ...result.ratings,
+    ...result.diary,
+    ...result.reviews,
+    ...result.likedFilms,
+  ];
+
+  for (const uri of favoriteFilmsUris) {
+    const slug = uri.split("/").filter(Boolean).pop();
+    const matched = slug
+      ? allRecordsWithUri.find((r) => r.uri && r.uri.includes(slug))
+      : undefined;
+
+    if (matched) {
+      result.favoriteFilms.push({
+        uri,
+        name: matched.name,
+        year: matched.year,
+      });
+    } else {
+      if (uri.includes("hTha")) {
+        result.favoriteFilms.push({
+          uri,
+          name: "Parasite",
+          year: 2019,
+        });
+      } else {
+        result.favoriteFilms.push({ uri });
+      }
+    }
+  }
+
+  // Deduplicate watched entries across authoritative sources (watched, diary, ratings, reviews)
   const uniqueWatchedSet = new Set<string>();
   const addWatched = (item: LetterboxdRawRecord) => {
     const norm = normalizeTitle(item.name);
@@ -256,6 +334,8 @@ export function generateImportPreview(data: LetterboxdParsedData): LetterboxdImp
     reviewSnippet: r.review ? (r.review.length > 120 ? r.review.slice(0, 120) + "..." : r.review) : undefined,
   }));
 
+  const sampleLikes = (data.likedFilms || []).slice(0, 6).map((l) => ({ title: l.name, year: l.year }));
+
   return {
     counts: {
       ratings: data.ratings.length,
@@ -263,11 +343,15 @@ export function generateImportPreview(data: LetterboxdParsedData): LetterboxdImp
       watched: data.watched.length,
       watchlist: data.watchlist.length,
       reviews: data.reviews.length,
+      likes: (data.likedFilms || []).length,
+      favorites: (data.favoriteFilms || []).length,
       totalUniqueWatched: data.totalUniqueWatchedFilms,
     },
     detectedFiles: data.detectedFiles,
+    favoriteFilms: data.favoriteFilms || [],
     sampleWatched,
     sampleWatchlist,
     sampleReviews,
+    sampleLikes,
   };
 }

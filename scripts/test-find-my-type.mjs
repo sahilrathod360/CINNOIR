@@ -585,6 +585,115 @@ async function runFindMyTypeSuite() {
     assert(false, 15, "Zero-Hallucination Invariant", err.message);
   }
 
+  // TEST 16: Real User Letterboxd Archive Full Integrity Verification
+  try {
+    const userZipPath =
+      "C:/Users/sahil rathod/.gemini/antigravity/brain/753cd80d-42f5-48c9-90e1-e2ad84190f48/.user_uploaded/media_1794668571157_52827396.zip";
+    if (fs.existsSync(userZipPath)) {
+      const userZipBuf = fs.readFileSync(userZipPath);
+      const unzipped = await JSZip.loadAsync(userZipBuf);
+
+      const filesMap = {};
+      for (const [relPath, zipEntry] of Object.entries(unzipped.files)) {
+        if (zipEntry.dir) continue;
+        if (relPath.includes("__MACOSX/") || relPath.startsWith(".")) continue;
+        const normPath = relPath.replace(/\\/g, "/").toLowerCase();
+        if (normPath.endsWith(".csv")) {
+          filesMap[normPath] = await zipEntry.async("string");
+        }
+      }
+
+      function parseRFC4180(text) {
+        const rows = [];
+        let currentRow = [];
+        let currentField = "";
+        let inQuotes = false;
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+          const nextChar = text[i + 1];
+          if (char === '"') {
+            if (inQuotes && nextChar === '"') {
+              currentField += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (char === "," && !inQuotes) {
+            currentRow.push(currentField);
+            currentField = "";
+          } else if ((char === "\r" || char === "\n") && !inQuotes) {
+            if (char === "\r" && nextChar === "\n") i++;
+            currentRow.push(currentField);
+            currentField = "";
+            if (currentRow.length > 0 && currentRow.some((f) => f.trim().length > 0)) {
+              rows.push(currentRow);
+            }
+            currentRow = [];
+          } else {
+            currentField += char;
+          }
+        }
+        if (currentField.length > 0 || currentRow.length > 0) {
+          currentRow.push(currentField);
+          if (currentRow.some((f) => f.trim().length > 0)) rows.push(currentRow);
+        }
+        if (rows.length < 2) return [];
+        const headers = rows[0].map((h) => h.trim().toLowerCase());
+        return rows.slice(1).map((row) => {
+          const obj = {};
+          headers.forEach((h, idx) => (obj[h] = (row[idx] || "").trim()));
+          return obj;
+        });
+      }
+
+      const watched = parseRFC4180(filesMap["watched.csv"] || "");
+      const ratings = parseRFC4180(filesMap["ratings.csv"] || "");
+      const diary = parseRFC4180(filesMap["diary.csv"] || "");
+      const reviews = parseRFC4180(filesMap["reviews.csv"] || "");
+      const watchlist = parseRFC4180(filesMap["watchlist.csv"] || "");
+      const likes = parseRFC4180(filesMap["likes/films.csv"] || "");
+      const profile = parseRFC4180(filesMap["profile.csv"] || "");
+
+      // Check unique watched
+      const watchedSet = new Set();
+      const normalize = (t) => t.trim().toLowerCase().replace(/^(the|a|an)\s+/i, "").replace(/[^\w\s]/g, "").trim();
+      watched.forEach((w) => watchedSet.add(`${normalize(w.name)}::${w.year}`));
+      ratings.forEach((r) => watchedSet.add(`${normalize(r.name)}::${r.year}`));
+      diary.forEach((d) => watchedSet.add(`${normalize(d.name)}::${d.year}`));
+      reviews.forEach((rv) => watchedSet.add(`${normalize(rv.name)}::${rv.year}`));
+
+      // Check Watchlist isolation
+      let watchlistWatchedCount = 0;
+      watchlist.forEach((wl) => {
+        if (watchedSet.has(`${normalize(wl.name)}::${wl.year}`)) watchlistWatchedCount++;
+      });
+
+      // Check Favorite Films from Profile
+      const favUris = profile[0]?.["favorite films"]?.split(",").map((u) => u.trim()) || [];
+      const hasFourFavs = favUris.length === 4;
+
+      const countsMatch =
+        watched.length === 353 &&
+        ratings.length === 353 &&
+        diary.length === 353 &&
+        reviews.length === 243 &&
+        watchlist.length === 29 &&
+        likes.length === 45 &&
+        profile.length === 1;
+
+      assert(
+        countsMatch && watchedSet.size === 353 && watchlistWatchedCount === 0 && hasFourFavs,
+        16,
+        "User Letterboxd Export Archive Integrity",
+        `Parsed actual export: 353 watched, 353 ratings, 353 diary, 243 reviews, 29 unwatched watchlist, 45 likes, 4 profile favorites`
+      );
+    } else {
+      assert(false, 16, "User Letterboxd Export Archive Integrity", "User ZIP file not found on disk");
+    }
+  } catch (err) {
+    assert(false, 16, "User Letterboxd Export Archive Integrity", err.message);
+  }
+
   // SUMMARY REPORT
   console.log("\n==================================================");
   console.log("FIND MY TYPE VERIFICATION SUITE SUMMARY");

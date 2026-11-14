@@ -32,6 +32,9 @@ export async function POST(req: NextRequest) {
           watched: parsedData.watched,
           watchlist: parsedData.watchlist,
           reviews: parsedData.reviews,
+          likedFilms: parsedData.likedFilms,
+          favoriteFilms: parsedData.favoriteFilms,
+          profile: parsedData.profile,
           totalUniqueWatchedFilms: parsedData.totalUniqueWatchedFilms,
         },
       });

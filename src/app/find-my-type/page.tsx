@@ -379,6 +379,21 @@ export default function FindMyTypePage() {
       }
     }
 
+    // Auto-calibrate Profile Top 4 Favorites as Taste Anchors
+    if (Array.isArray(parsedRawData.favoriteFilms)) {
+      for (const fav of parsedRawData.favoriteFilms) {
+        if (fav.name) {
+          addTasteAnchor({
+            title: fav.name,
+            year: fav.year,
+            mediaType: "movie",
+            weight: 1.0,
+            notes: "Letterboxd Profile Top 4 Favorite",
+          });
+        }
+      }
+    }
+
     commitLetterboxdImport({
       importedAt: new Date().toISOString(),
       ratingsCount: uploadPreview.counts.ratings,
@@ -1117,9 +1132,43 @@ export default function FindMyTypePage() {
                       <span className="block text-sm font-bold text-[#EDEAE3] font-mono">
                         {uploadPreview.counts.watchlist}
                       </span>
-                      <span className="text-[10px] text-[#77777F] uppercase font-mono">Watchlist</span>
+                      <span className="text-[10px] text-[#77777F] uppercase font-mono">Watchlist (Unwatched)</span>
                     </div>
                   </div>
+
+                  {/* Profile Top 4 Favorites as Taste Anchors */}
+                  {uploadPreview.favoriteFilms && uploadPreview.favoriteFilms.length > 0 && (
+                    <div className="p-3 rounded-xl bg-[#17171B] border border-[#C5A46D]/20 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-[#C5A46D]">
+                        <span className="flex items-center gap-1.5">
+                          <Anchor className="w-3.5 h-3.5" />
+                          Profile Top 4 Favorites Detected
+                        </span>
+                        <span className="text-[10px] text-[#77777F]">Auto-Calibrated as Anchors</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {uploadPreview.favoriteFilms.map((fav, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] font-medium"
+                          >
+                            ★ {fav.name || fav.uri} {fav.year ? `(${fav.year})` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Liked Films Signal */}
+                  {uploadPreview.counts.likes > 0 && (
+                    <div className="px-3 py-2 rounded-xl bg-[#17171B] border border-white/5 flex items-center justify-between text-xs">
+                      <span className="text-[#77777F] flex items-center gap-1.5">
+                        <Heart className="w-3.5 h-3.5 text-rose-400" />
+                        <span>{uploadPreview.counts.likes} Liked Films</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-[#C5A46D]">Positive Preference Signals</span>
+                    </div>
+                  )}
 
                   {uploadPreview.sampleWatched.length > 0 && (
                     <div className="space-y-1.5 pt-2">
