@@ -40,11 +40,11 @@ export default function HomeFeatureTeasers() {
             </div>
 
             <h3 className="font-cinzel text-2xl sm:text-3xl font-bold text-[#EDEAE3] leading-tight mb-3">
-              TASTE ANALYSIS
+              FIND MY TYPE
             </h3>
 
             <p className="text-sm text-[#77777F] leading-relaxed mb-6 font-normal">
-              An intelligent cinematic fingerprint engine. We analyze your ratings across narrative structures, subgenres, and psychological themes to reveal your true viewing archetype.
+              An intelligent narrative discovery engine. We calibrate your ratings, Letterboxd imports, and taste anchors to uncover verified catalogue recommendations matching your cinematic archetype.
             </p>
 
             {/* Visual Archetype Preview Pill */}
@@ -78,10 +78,10 @@ export default function HomeFeatureTeasers() {
           </div>
 
           <Link
-            href="/taste-analysis"
+            href="/find-my-type"
             className="inline-flex items-center justify-between p-4 rounded-xl bg-[#222228]/80 hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] border border-white/10 hover:border-[#C5A46D] font-semibold text-xs tracking-wider uppercase transition-all duration-300 group/btn"
           >
-            <span>Analyze Your Cinema Profile</span>
+            <span>Launch Find My Type Engine</span>
             <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
           </Link>
         </div>

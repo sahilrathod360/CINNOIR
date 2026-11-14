@@ -68,10 +68,10 @@ export default function HomePersonalizedDiscovery() {
         </div>
 
         <Link
-          href="/taste-analysis"
+          href="/find-my-type"
           className="text-xs text-[#C5A46D] hover:underline font-mono uppercase tracking-wider flex items-center gap-1.5"
         >
-          <span>Recalculate Taste Profile</span>
+          <span>Open Find My Type</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>

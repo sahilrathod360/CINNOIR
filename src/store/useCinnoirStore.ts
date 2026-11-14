@@ -15,6 +15,9 @@ import {
   NotificationItem,
   UserSettings,
   TasteInterviewAnswers,
+  LetterboxdImportSummary,
+  TasteAnchorItem,
+  RecommendationFeedbackType,
 } from "@/types";
 import {
   MOCK_REVIEWS,
@@ -183,6 +186,17 @@ interface CinnoirStoreState {
   interviewAnswers: TasteInterviewAnswers;
   saveInterviewAnswers: (answers: Partial<TasteInterviewAnswers>) => void;
   calculateLiveTasteProfile: () => TasteProfile | null;
+
+  // Find My Type & Letterboxd Imports
+  letterboxdImport: LetterboxdImportSummary | null;
+  commitLetterboxdImport: (data: LetterboxdImportSummary) => void;
+  clearLetterboxdImport: () => void;
+  tasteAnchors: TasteAnchorItem[];
+  setTasteAnchors: (anchors: TasteAnchorItem[]) => void;
+  addTasteAnchor: (anchor: TasteAnchorItem) => void;
+  removeTasteAnchor: (title: string, year?: number) => void;
+  recommendationFeedback: Record<string, RecommendationFeedbackType>;
+  recordRecommendationFeedback: (key: string, feedback: RecommendationFeedbackType) => void;
 }
 
 type PersistedCinnoirState = Partial<
@@ -201,6 +215,9 @@ type PersistedCinnoirState = Partial<
     | "trackedMovies"
     | "trackedShows"
     | "interviewAnswers"
+    | "letterboxdImport"
+    | "tasteAnchors"
+    | "recommendationFeedback"
   >
 >;
 
@@ -1434,10 +1451,91 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           interviewAnswers,
         };
       },
+
+      // Find My Type & Letterboxd Imports
+      letterboxdImport: null,
+      commitLetterboxdImport: (data) => {
+        set({ letterboxdImport: data });
+        get().showToast(
+          "Letterboxd Imported",
+          `Successfully processed ${data.items.length} titles from your Letterboxd archive into your exclusion & taste engine.`,
+          "gold"
+        );
+      },
+      clearLetterboxdImport: () => {
+        set({ letterboxdImport: null });
+        get().showToast("Import Cleared", "Letterboxd archive cleared from recommendation exclusions.", "default");
+      },
+
+      tasteAnchors: [
+        {
+          title: "Blade Runner 2049",
+          year: 2017,
+          tmdbId: 335984,
+          mediaType: "movie",
+          weight: 1.0,
+          notes: "Atmospheric existential sci-fi neo-noir",
+        },
+        {
+          title: "Parasite",
+          year: 2019,
+          tmdbId: 496243,
+          mediaType: "movie",
+          weight: 0.95,
+          notes: "Masterful tension, dark class critique, razor-sharp pacing",
+        },
+        {
+          title: "Severance",
+          year: 2022,
+          tmdbId: 114472,
+          mediaType: "tv",
+          weight: 1.0,
+          notes: "Psychological corporate mystery, pristine framing, slow-burn dread",
+        },
+      ],
+      setTasteAnchors: (anchors) => {
+        set({ tasteAnchors: anchors });
+      },
+      addTasteAnchor: (anchor) => {
+        set((state) => {
+          const exists = state.tasteAnchors.some(
+            (a) =>
+              (a.tmdbId && anchor.tmdbId && a.tmdbId === anchor.tmdbId) ||
+              (a.title.toLowerCase() === anchor.title.toLowerCase() && a.year === anchor.year)
+          );
+          if (exists) return state;
+          return { tasteAnchors: [anchor, ...state.tasteAnchors] };
+        });
+        get().showToast("Taste Anchor Added", `"${anchor.title}" calibrated into your taste profile.`, "gold");
+      },
+      removeTasteAnchor: (title, year) => {
+        set((state) => ({
+          tasteAnchors: state.tasteAnchors.filter(
+            (a) => !(a.title.toLowerCase() === title.toLowerCase() && (year ? a.year === year : true))
+          ),
+        }));
+      },
+
+      recommendationFeedback: {},
+      recordRecommendationFeedback: (key, feedback) => {
+        set((state) => ({
+          recommendationFeedback: {
+            ...state.recommendationFeedback,
+            [key]: feedback,
+          },
+        }));
+        const labelMap: Record<RecommendationFeedbackType, string> = {
+          loved: "Loved it — calibrated to find similar masterpieces",
+          interested: "Saved interest to personal radar",
+          watched: "Marked as already watched (excluded from future discovery)",
+          not_for_me: "Excluded — won't show similar narrative patterns",
+        };
+        get().showToast("Feedback Logged", labelMap[feedback], "gold");
+      },
     }),
     {
       name: "cinnoir-user-store-v4",
-      version: 6,
+      version: 7,
       migrate: (persistedState, version) => {
         const state = persistedState as PersistedCinnoirState;
         const isLegacyMockKey = (key: string) => /^(m|tv)-\d+$/.test(key);
@@ -1513,6 +1611,9 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         trackedMovies: state.trackedMovies,
         trackedShows: state.trackedShows,
         interviewAnswers: state.interviewAnswers,
+        letterboxdImport: state.letterboxdImport,
+        tasteAnchors: state.tasteAnchors,
+        recommendationFeedback: state.recommendationFeedback,
       }) as PersistedCinnoirState,
     }
   )

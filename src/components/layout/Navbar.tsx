@@ -86,7 +86,7 @@ export default function Navbar() {
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
-    { href: "/taste-analysis", label: "Taste Analysis" },
+    { href: "/find-my-type", label: "Find My Type" },
     { href: "/moods", label: "Moods" },
     { href: "/calendar", label: "Calendar" },
   ];
@@ -96,7 +96,7 @@ export default function Navbar() {
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
-    { href: "/taste-analysis", label: "Taste Analysis" },
+    { href: "/find-my-type", label: "Find My Type" },
     { href: "/moods", label: "Moods" },
     { href: "/calendar", label: "Calendar" },
     { href: "/this-or-that", label: "This or That", isVs: true },

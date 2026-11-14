@@ -58,8 +58,8 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/taste-analysis" className="hover:text-[#C5A46D] transition-colors flex items-center gap-1.5">
-                  <span>Taste Analysis</span>
+                <Link href="/find-my-type" className="hover:text-[#C5A46D] transition-colors flex items-center gap-1.5">
+                  <span>Find My Type</span>
                   <span className="text-[9px] px-1 rounded bg-[#C5A46D]/20 text-[#C5A46D]">AI</span>
                 </Link>
               </li>

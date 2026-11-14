@@ -305,11 +305,11 @@ export default function Cinematic3DHero() {
           </Link>
 
           <Link
-            href="/taste-analysis"
+            href="/find-my-type"
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl text-xs uppercase tracking-wider text-[#77777F] hover:text-[#EDEAE3] transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#C5A46D]" />
-            <span>Taste Analysis</span>
+            <span>Find My Type</span>
           </Link>
         </div>
 

@@ -166,6 +166,29 @@ export default function TasteAnalysisPage() {
 
   return (
     <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10 relative z-1">
+      {/* FIND MY TYPE SPOTLIGHT BANNER */}
+      <div className="p-6 rounded-3xl bg-gradient-to-r from-[#C5A46D]/15 via-[#17171B] to-[#09090B] border border-[#C5A46D]/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-[0_10px_30px_rgba(197,164,109,0.15)]">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#C5A46D]">
+            <Sparkles className="w-4 h-4" />
+            <span>New Recommendation System</span>
+          </div>
+          <h2 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3]">
+            FIND MY TYPE: High-Precision Personalized Discovery
+          </h2>
+          <p className="text-xs text-[#77777F] leading-relaxed">
+            Import your Letterboxd archive, strictly exclude watched movies & TV, filter across 24+ languages, and discover catalogue-verified recommendations grounded in dual Gemini & Groq narrative analysis.
+          </p>
+        </div>
+        <Link
+          href="/find-my-type"
+          className="shrink-0 px-6 py-3 rounded-2xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 shadow-lg"
+        >
+          <span>Launch Find My Type</span>
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+      </div>
+
       {/* 1. TOP EDITORIAL BANNER */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-white/8">
         <div>

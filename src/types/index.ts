@@ -383,3 +383,39 @@ export interface UserSettings {
     largeText: boolean;
   };
 }
+
+// ============================================
+// FIND MY TYPE & LETTERBOXD IMPORT TYPES
+// ============================================
+
+export interface LetterboxdImportedItem {
+  title: string;
+  year?: number;
+  tmdbId?: number;
+  mediaType?: "movie" | "tv";
+  rating?: number;
+  watchedDate?: string;
+  review?: string;
+}
+
+export interface LetterboxdImportSummary {
+  importedAt: string;
+  ratingsCount: number;
+  watchedCount: number;
+  diaryCount: number;
+  watchlistCount: number;
+  items: LetterboxdImportedItem[];
+}
+
+export interface TasteAnchorItem {
+  id?: string;
+  tmdbId?: number;
+  title: string;
+  year?: number;
+  mediaType: "movie" | "tv";
+  weight: number; // 0.1 to 1.0
+  notes?: string;
+}
+
+export type RecommendationFeedbackType = "loved" | "interested" | "watched" | "not_for_me";
+
