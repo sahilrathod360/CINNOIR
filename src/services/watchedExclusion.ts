@@ -2,16 +2,24 @@ import { MediaItem, MediaType } from "@/types";
 import { getCanonicalKeys, normalizeTitle } from "./canonicalMedia";
 
 export interface UserViewingHistory {
-  // Sets of IDs / Keys
-  watchedMediaIds?: string[]; // direct IDs e.g. "m-1", "tmdb-movie-550"
+  // Flat string IDs
+  watchedMediaIds?: string[];
   ratedMediaIds?: string[];
   reviewedMediaIds?: string[];
   trackedWatchedMovieIds?: string[];
-  trackedShowIds?: string[]; // series where user watched episodes or has status 'watching'/'completed'
-  watchlistWatchedIds?: string[]; // only watchlist entries with status 'watched' | 'completed'
+  trackedShowIds?: string[];
+  watchlistWatchedIds?: string[];
   journalWatchedIds?: string[];
   letterboxdWatchedTitles?: Array<{ title: string; year?: number; tmdbId?: number; imdbId?: string }>;
   feedbackExcludedIds?: string[];
+
+  // Structured history objects from UI/Store
+  ratings?: Array<{ mediaId: string; rating?: number; ratedAt?: string }>;
+  tracker?: Array<{ mediaId: string; mediaType?: MediaType; isWatched?: boolean }>;
+  watchlist?: Array<{ mediaId: string; status?: string }>;
+  reviews?: Array<{ mediaId: string; rating?: number; content?: string }>;
+  letterboxdWatched?: Array<{ title: string; year?: number; tmdbId?: number; imdbId?: string }>;
+  feedbackAlreadyWatched?: string[];
 }
 
 export class WatchedExclusionEngine {
@@ -35,61 +43,94 @@ export class WatchedExclusionEngine {
    * Ingest all sources of viewing history into the multi-index exclusion sets.
    */
   public ingestHistory(history: UserViewingHistory): void {
-    // 1. Direct ID collections
-    const directIdCollections = [
-      history.watchedMediaIds,
-      history.ratedMediaIds,
-      history.reviewedMediaIds,
-      history.trackedWatchedMovieIds,
-      history.trackedShowIds,
-      history.watchlistWatchedIds,
-      history.journalWatchedIds,
-      history.feedbackExcludedIds,
-    ];
+    // 1. Direct ID collections (flat and structured)
+    const rawIds: string[] = [];
+    if (history.watchedMediaIds) rawIds.push(...history.watchedMediaIds);
+    if (history.ratedMediaIds) rawIds.push(...history.ratedMediaIds);
+    if (history.reviewedMediaIds) rawIds.push(...history.reviewedMediaIds);
+    if (history.trackedWatchedMovieIds) rawIds.push(...history.trackedWatchedMovieIds);
+    if (history.trackedShowIds) rawIds.push(...history.trackedShowIds);
+    if (history.watchlistWatchedIds) rawIds.push(...history.watchlistWatchedIds);
+    if (history.journalWatchedIds) rawIds.push(...history.journalWatchedIds);
+    if (history.feedbackExcludedIds) rawIds.push(...history.feedbackExcludedIds);
 
-    for (const collection of directIdCollections) {
-      if (!collection) continue;
-      for (const id of collection) {
-        if (!id) continue;
-        const cleanId = String(id).toLowerCase().trim();
-        this.excludedKeys.add(cleanId);
+    // From structured objects
+    if (history.ratings) {
+      history.ratings.forEach((r) => {
+        if (r?.mediaId) rawIds.push(r.mediaId);
+      });
+    }
+    if (history.tracker) {
+      history.tracker.forEach((t) => {
+        if (t?.mediaId && t.isWatched !== false) rawIds.push(t.mediaId);
+      });
+    }
+    if (history.watchlist) {
+      history.watchlist.forEach((w) => {
+        if (w?.mediaId && (w.status === "watched" || w.status === "completed")) {
+          rawIds.push(w.mediaId);
+        }
+      });
+    }
+    if (history.reviews) {
+      history.reviews.forEach((rv) => {
+        if (rv?.mediaId) rawIds.push(rv.mediaId);
+      });
+    }
+    if (history.feedbackAlreadyWatched) {
+      rawIds.push(...history.feedbackAlreadyWatched);
+    }
 
-        // If ID has numeric TMDB format e.g. "tmdb-movie-550" or "550"
-        const numMatch = cleanId.match(/\d+/);
-        if (numMatch) {
-          const tmdbNum = parseInt(numMatch[0], 10);
-          if (tmdbNum > 0) {
-            this.excludedTmdbIds.add(tmdbNum);
-            this.excludedKeys.add(`tmdb:${tmdbNum}`);
-            this.excludedKeys.add(`tmdb:movie:${tmdbNum}`);
-            this.excludedKeys.add(`tmdb:tv:${tmdbNum}`);
-          }
+    for (const id of rawIds) {
+      if (!id) continue;
+      const cleanId = String(id).toLowerCase().trim();
+      this.excludedKeys.add(cleanId);
+
+      // If ID has numeric TMDB format e.g. "tmdb-movie-550" or "550"
+      const numMatch = cleanId.match(/\d+/);
+      if (numMatch) {
+        const tmdbNum = parseInt(numMatch[0], 10);
+        if (tmdbNum > 0) {
+          this.excludedTmdbIds.add(tmdbNum);
+          this.excludedKeys.add(`tmdb:${tmdbNum}`);
+          this.excludedKeys.add(`tmdb:movie:${tmdbNum}`);
+          this.excludedKeys.add(`tmdb:tv:${tmdbNum}`);
         }
       }
     }
 
     // 2. Letterboxd imported watched history (title + year + optional IDs)
-    if (history.letterboxdWatchedTitles && Array.isArray(history.letterboxdWatchedTitles)) {
-      for (const item of history.letterboxdWatchedTitles) {
-        if (!item) continue;
-        if (item.tmdbId && item.tmdbId > 0) {
-          this.excludedTmdbIds.add(item.tmdbId);
-          this.excludedKeys.add(`tmdb:${item.tmdbId}`);
-          this.excludedKeys.add(`tmdb:movie:${item.tmdbId}`);
-        }
-        if (item.imdbId) {
-          this.excludedImdbIds.add(item.imdbId.toLowerCase().trim());
-          this.excludedKeys.add(`imdb:${item.imdbId.toLowerCase().trim()}`);
-        }
-        if (item.title) {
-          const normTitle = normalizeTitle(item.title);
-          if (normTitle) {
-            if (item.year && item.year > 1800) {
-              this.excludedTitleYears.add(`title_year:${normTitle}:${item.year}`);
-              this.excludedTitleYears.add(`title_year:movie:${normTitle}:${item.year}`);
-            }
-            this.excludedKeys.add(`title:movie:${normTitle}`);
+    const lbItems = [
+      ...(history.letterboxdWatchedTitles || []),
+      ...(history.letterboxdWatched || []),
+    ];
+
+    for (const item of lbItems) {
+      if (!item) continue;
+      if (item.tmdbId && item.tmdbId > 0) {
+        this.excludedTmdbIds.add(item.tmdbId);
+        this.excludedKeys.add(`tmdb:${item.tmdbId}`);
+        this.excludedKeys.add(`tmdb:movie:${item.tmdbId}`);
+        this.excludedKeys.add(`tmdb:tv:${item.tmdbId}`);
+      }
+      if (item.imdbId) {
+        this.excludedImdbIds.add(item.imdbId.toLowerCase().trim());
+        this.excludedKeys.add(`imdb:${item.imdbId.toLowerCase().trim()}`);
+      }
+      if (item.title) {
+        const normTitle = normalizeTitle(item.title);
+        if (normTitle) {
+          if (item.year && item.year > 1800) {
+            this.excludedTitleYears.add(`title_year:${normTitle}:${item.year}`);
+            this.excludedTitleYears.add(`title_year:movie:${normTitle}:${item.year}`);
+            this.excludedTitleYears.add(`title_year:tv:${normTitle}:${item.year}`);
+            // Also tolerate ±1 year release window discrepancies
+            this.excludedTitleYears.add(`title_year:${normTitle}:${item.year - 1}`);
+            this.excludedTitleYears.add(`title_year:${normTitle}:${item.year + 1}`);
           }
+          this.excludedKeys.add(`title:${normTitle}`);
+          this.excludedKeys.add(`title:movie:${normTitle}`);
+          this.excludedKeys.add(`title:tv:${normTitle}`);
         }
       }
     }
@@ -153,17 +194,28 @@ export class WatchedExclusionEngine {
       return true;
     }
 
-    // Check 4: Title + Year exact match
+    // Check 4: Title + Year exact and tolerance match
     const normTitle = normalizeTitle(candidate.title);
-    if (normTitle && candidate.releaseYear) {
-      const tyKey = `title_year:${normTitle}:${candidate.releaseYear}`;
+    const year =
+      candidate.releaseYear ||
+      ((candidate as any).releaseDate ? parseInt((candidate as any).releaseDate.slice(0, 4), 10) : undefined);
+
+    if (normTitle && year) {
+      const tyKey = `title_year:${normTitle}:${year}`;
       if (this.excludedTitleYears.has(tyKey)) {
         return true;
       }
     }
 
+    if (normTitle && this.excludedKeys.has(`title:${normTitle}`)) {
+      return true;
+    }
+
     // Check 5: Canonical key intersection
-    const candidateKeys = getCanonicalKeys(candidate);
+    const candidateKeys = getCanonicalKeys({
+      ...candidate,
+      releaseYear: year,
+    });
     for (const key of candidateKeys) {
       if (this.excludedKeys.has(key)) {
         return true;
