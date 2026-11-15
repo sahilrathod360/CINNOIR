@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const FollowSchema = z.object({
   targetUserId: z.string().uuid("Invalid targetUserId format"),
@@ -50,6 +51,9 @@ export async function POST(req: NextRequest) {
       action === "follow" || (action === "toggle" && !isFollowing);
 
     if (shouldFollow) {
+      // Ensure follower profile row exists to satisfy foreign key constraint on user_follows.follower_id
+      await ensureUserProfile(supabase, user);
+
       const { error: insertError } = await supabase
         .from("user_follows")
         .upsert(

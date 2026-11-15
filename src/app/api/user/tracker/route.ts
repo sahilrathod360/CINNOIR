@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const TrackerActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -101,6 +102,9 @@ export async function POST(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // Ensure profile row exists to satisfy foreign key constraint on tracked tables
+    await ensureUserProfile(supabase, user);
 
     const body = await req.json();
     const parsed = TrackerActionSchema.safeParse(body);

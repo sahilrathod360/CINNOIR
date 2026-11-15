@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const ReactionSchema = z.object({
   targetType: z.enum(["review", "comment", "list"]),
@@ -79,6 +80,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { targetType, targetId, reactionType } = parsed.data;
+
+    // Ensure profile row exists to satisfy foreign key constraint on reactions.user_id
+    await ensureUserProfile(supabase, user);
 
     // Check if reaction already exists
     const { data: existing } = await supabase

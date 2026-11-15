@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { MediaDataService } from "@/services/tmdb";
 import { CentralTasteEngine, UserLibraryItem, PairwiseChoice } from "@/services/centralTasteEngine";
 import { ThisOrThatMatchup, ThisOrThatItem } from "@/types";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 export async function GET(req: NextRequest) {
   try {
@@ -113,6 +114,9 @@ export async function POST(req: NextRequest) {
     if (!itemAId || !itemBId || !chosenItemId) {
       return NextResponse.json({ error: "itemAId, itemBId, and chosenItemId are required" }, { status: 400 });
     }
+
+    // Ensure profile row exists to satisfy foreign key constraint on this_or_that_choices & user_taste_profiles
+    await ensureUserProfile(supabase, user);
 
     // 1. Record pairwise choice to public.this_or_that_choices
     const { error: choiceErr } = await supabase.from("this_or_that_choices").insert({

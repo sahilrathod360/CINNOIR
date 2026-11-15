@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { UserLibraryItem } from "@/services/centralTasteEngine";
 import { MediaDataService } from "@/services/tmdb";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 export async function GET(req: NextRequest) {
   try {
@@ -24,6 +25,9 @@ export async function GET(req: NextRequest) {
     const sortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") || "30", 10)));
+
+    // Ensure profile row exists for authenticated user to guarantee valid relationships
+    await ensureUserProfile(supabase, user);
 
     // 1. Attempt query on public.user_library_items
     let libraryQuery = supabase

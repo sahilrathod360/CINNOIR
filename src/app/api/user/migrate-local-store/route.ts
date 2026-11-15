@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const MigrateStoreSchema = z.object({
   userRatings: z
@@ -80,6 +81,9 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    // Ensure profile row exists before migrating store data to satisfy foreign keys
+    await ensureUserProfile(supabase, user);
 
     const { userRatings, watchlist, trackedShows, trackedMovies } = parsed.data;
     let ratingsMigrated = 0;

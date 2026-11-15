@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const WatchlistSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
@@ -84,6 +85,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { mediaId, status, priority, note, category, mood } = parsed.data;
+
+    // Ensure profile row exists to satisfy foreign key constraint
+    await ensureUserProfile(supabase, user);
 
     const { data, error } = await supabase
       .from("watchlist_items")

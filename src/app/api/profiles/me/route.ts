@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const UpdateProfileSchema = z.object({
   displayName: z.string().min(1).max(60).optional(),
@@ -25,17 +26,16 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const [profileRes, settingsRes] = await Promise.all([
-      supabase.from("profiles").select("*").eq("id", user.id).single(),
-      supabase.from("user_settings").select("*").eq("user_id", user.id).maybeSingle(),
-    ]);
+    const profile = await ensureUserProfile(supabase, user);
 
-    if (profileRes.error) {
-      return NextResponse.json({ error: profileRes.error.message }, { status: 500 });
-    }
+    const settingsRes = await supabase
+      .from("user_settings")
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle();
 
     return NextResponse.json({
-      profile: profileRes.data,
+      profile,
       settings: settingsRes.data || null,
     });
   } catch (err: unknown) {
@@ -55,6 +55,9 @@ export async function PATCH(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // Ensure profile row exists to allow updates
+    await ensureUserProfile(supabase, user);
 
     const body = await req.json();
     const parsed = UpdateProfileSchema.safeParse(body);

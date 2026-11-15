@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const CreateReviewSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
@@ -91,6 +92,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { mediaId, rating, reviewText, containsSpoilers, tags } = parsed.data;
+
+    // Ensure profile row exists to satisfy foreign key constraint on reviews.user_id
+    await ensureUserProfile(supabase, user);
 
     const { data, error } = await supabase
       .from("reviews")

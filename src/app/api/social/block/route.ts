@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const BlockSchema = z.object({
   targetUserId: z.string().uuid("Invalid targetUserId format"),
@@ -49,6 +50,9 @@ export async function POST(req: NextRequest) {
       action === "block" || (action === "toggle" && !isBlocked);
 
     if (shouldBlock) {
+      // Ensure blocker profile row exists to satisfy foreign key constraint on user_blocks.blocker_id
+      await ensureUserProfile(supabase, user);
+
       const { error: insertError } = await supabase
         .from("user_blocks")
         .upsert(

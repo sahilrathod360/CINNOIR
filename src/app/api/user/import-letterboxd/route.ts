@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseLetterboxdArchive, generateImportPreview, LetterboxdParsedData, LetterboxdRawRecord } from "@/services/letterboxdImport";
 import { createClient } from "@/lib/supabase/server";
 import { CentralTasteEngine, UserLibraryItem } from "@/services/centralTasteEngine";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 function generateSlug(title: string, year?: number): string {
   const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -232,6 +233,21 @@ export async function POST(req: NextRequest) {
         importSource: "letterboxd",
       }));
 
+      // Ensure profile row exists in database before inserting foreign-key dependent records
+      const profile = await ensureUserProfile(supabase, user);
+      if (!profile) {
+        return NextResponse.json(
+          { error: "Could not initialize user profile in database. Please run the self-healing migration." },
+          { status: 500 }
+        );
+      }
+
+      let actualWatchlistStored = 0;
+      let actualRatingsStored = 0;
+      let actualReviewsStored = 0;
+      let actualFailures = 0;
+      const dbErrors: string[] = [];
+
       // 8. Dual-Path Storage: First attempt public.user_library_items
       const batchSize = 50;
       let libraryItemsStored = 0;
@@ -263,8 +279,7 @@ export async function POST(req: NextRequest) {
           .upsert(slice, { onConflict: "user_id,media_id" });
 
         if (insertErr) {
-          console.warn("user_library_items batch upsert notice:", insertErr.message);
-          // If table not present in schema cache, don't crash - dual-path handles it below
+          // user_library_items is an optional high-performance table; dual-path handles standard tables below
           break;
         } else {
           libraryItemsStored += slice.length;
@@ -290,7 +305,11 @@ export async function POST(req: NextRequest) {
           .from("watchlist_items")
           .upsert(slice, { onConflict: "user_id,media_id" });
         if (wlErr) {
-          console.warn("watchlist_items batch upsert notice:", wlErr.message);
+          actualFailures += slice.length;
+          dbErrors.push(wlErr.message);
+          console.error("watchlist_items batch upsert error:", wlErr.message);
+        } else {
+          actualWatchlistStored += slice.length;
         }
       }
 
@@ -311,7 +330,11 @@ export async function POST(req: NextRequest) {
           .from("user_ratings")
           .upsert(slice, { onConflict: "user_id,media_id" });
         if (rtErr) {
-          console.warn("user_ratings batch upsert notice:", rtErr.message);
+          actualFailures += slice.length;
+          dbErrors.push(rtErr.message);
+          console.error("user_ratings batch upsert error:", rtErr.message);
+        } else {
+          actualRatingsStored += slice.length;
         }
       }
 
@@ -344,7 +367,11 @@ export async function POST(req: NextRequest) {
           const slice = newReviewRows.slice(i, i + batchSize);
           const { error: revErr } = await supabase.from("reviews").insert(slice);
           if (revErr) {
-            console.warn("reviews batch insert notice:", revErr.message);
+            actualFailures += slice.length;
+            dbErrors.push(revErr.message);
+            console.error("reviews batch insert error:", revErr.message);
+          } else {
+            actualReviewsStored += slice.length;
           }
         }
       }
@@ -384,14 +411,18 @@ export async function POST(req: NextRequest) {
         console.warn("user_taste_profiles upsert notice:", profileErr.message);
       }
 
+      const isOverallSuccess = (actualWatchlistStored > 0 || actualRatingsStored > 0 || libraryItemsStored > 0) && actualFailures === 0;
+
       return NextResponse.json({
-        success: true,
-        importedCount: libraryItems.length,
-        watchedCount: libraryItems.filter((i) => i.isWatched).length,
-        ratingsCount: libraryItems.filter((i) => i.rating).length,
-        reviewsCount: libraryItems.filter((i) => i.reviewText).length,
+        success: isOverallSuccess,
+        importedCount: libraryItemsStored > 0 ? libraryItemsStored : (actualWatchlistStored + actualRatingsStored),
+        watchedCount: actualWatchlistStored,
+        ratingsCount: actualRatingsStored,
+        reviewsCount: actualReviewsStored,
         watchlistCount: libraryItems.filter((i) => i.inWatchlist).length,
         favoritesCount: libraryItems.filter((i) => i.isFavorite).length,
+        failedCount: actualFailures,
+        errors: dbErrors.length > 0 ? [...new Set(dbErrors)].slice(0, 3) : undefined,
         archetype: tasteResult.archetype,
         dominantTraits: tasteResult.dominantTraits,
         topGenres: tasteResult.tasteProfile.topGenres,

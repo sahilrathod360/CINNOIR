@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 export async function POST(
   _req: NextRequest,
@@ -43,6 +44,9 @@ export async function POST(
       }
       liked = false;
     } else {
+      // Ensure user profile row exists to satisfy foreign key constraint on review_likes.user_id
+      await ensureUserProfile(supabase, user);
+
       // Insert like
       const { error: insertError } = await supabase
         .from("review_likes")

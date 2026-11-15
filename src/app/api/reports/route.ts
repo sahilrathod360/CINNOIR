@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
 const ReportSchema = z.object({
   targetType: z.enum(["review", "comment", "list", "profile"]),
@@ -38,6 +39,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { targetType, targetId, reason, details } = parsed.data;
+
+    // Ensure reporter profile row exists to satisfy foreign key constraint on content_reports.reporter_id
+    await ensureUserProfile(supabase, user);
 
     const { data, error } = await supabase
       .from("content_reports")
