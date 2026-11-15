@@ -96,6 +96,56 @@ ALTER TABLE public.this_or_that_choices ENABLE ROW LEVEL SECURITY;
 -- ----------------------------------------------------------------------------
 -- STEP 2: HARDEN PRIVILEGE ESCALATION PROTECTION TRIGGER (BEFORE INSERT OR UPDATE)
 -- ----------------------------------------------------------------------------
+
+-- 2A: Dedicated Administrator Authorization Helper
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_role text;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RETURN false;
+    END IF;
+
+    SELECT role INTO v_role
+    FROM public.profiles
+    WHERE id = auth.uid();
+
+    RETURN v_role = 'admin';
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated, service_role;
+
+-- 2B: Moderator/Admin Combined Authorization Helper (for general read/moderation policies)
+CREATE OR REPLACE FUNCTION public.is_admin_or_moderator()
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_role text;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RETURN false;
+    END IF;
+
+    SELECT role INTO v_role
+    FROM public.profiles
+    WHERE id = auth.uid();
+
+    RETURN v_role IN ('admin', 'moderator');
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.is_admin_or_moderator() TO anon, authenticated, service_role;
+
+-- 2C: Restrained Privilege Protection Trigger Function
 CREATE OR REPLACE FUNCTION public.protect_profile_privileged_fields()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -105,30 +155,57 @@ AS $$
 DECLARE
     v_is_service_role boolean;
     v_is_admin boolean;
+    v_is_moderator boolean;
 BEGIN
-    -- Explicitly verify caller credentials:
-    -- 1. Service-role token via JWT claim
-    -- 2. Verified admin/moderator via public.is_admin_or_moderator()
-    -- NOTE: Never check current_user or session_user, as inside a SECURITY DEFINER function
-    -- current_user resolves to the function owner (postgres), which would allow regular users to bypass protection.
+    -- 1. Explicitly verify caller credentials via PostgREST JWT claims and database roles
+    -- NEVER check current_user or session_user, as inside a SECURITY DEFINER function
+    -- current_user resolves to the function owner (postgres).
     v_is_service_role := (COALESCE(auth.jwt()->>'role', auth.role()) = 'service_role');
-    v_is_admin := public.is_admin_or_moderator();
+    v_is_admin := public.is_admin();
 
+    -- 2. Genuine Administrator or Service Role: Full bypass
     IF v_is_service_role OR v_is_admin THEN
         RETURN NEW;
     END IF;
 
+    -- 3. Check if caller is a moderator
+    v_is_moderator := public.is_admin_or_moderator();
+
+    -- 4. INSERT protection
     IF TG_OP = 'INSERT' THEN
-        -- Non-admins cannot insert admin/moderator roles or alter banned state
+        -- Neither ordinary users nor moderators can insert non-user roles or banned status
         NEW.role := 'user';
         NEW.is_banned := false;
-    ELSIF TG_OP = 'UPDATE' THEN
-        -- Non-admins cannot elevate their own role, unban themselves, change id or created_at
-        NEW.role := OLD.role;
-        NEW.is_banned := OLD.is_banned;
+        RETURN NEW;
+    END IF;
+
+    -- 5. UPDATE protection
+    IF TG_OP = 'UPDATE' THEN
+        -- Immutable identity fields: id and created_at are locked for all non-admins
         NEW.id := OLD.id;
         NEW.created_at := OLD.created_at;
+
+        -- Role lock: non-admins (including moderators) can NEVER change role
+        NEW.role := OLD.role;
+
+        -- Moderation rules:
+        IF v_is_moderator THEN
+            -- A moderator can only moderate ordinary users (role = 'user'), never admins or fellow moderators
+            IF OLD.role != 'user' THEN
+                NEW.is_banned := OLD.is_banned;
+            END IF;
+            -- A moderator can never alter their own is_banned status (cannot unban themselves)
+            IF (SELECT auth.uid()) = OLD.id THEN
+                NEW.is_banned := OLD.is_banned;
+            END IF;
+        ELSE
+            -- Ordinary users can never modify their own is_banned status
+            NEW.is_banned := OLD.is_banned;
+        END IF;
+
+        RETURN NEW;
     END IF;
+
     RETURN NEW;
 END;
 $$;
@@ -152,6 +229,22 @@ BEGIN
                 AND (role IS NULL OR role = 'user')
                 AND (is_banned IS NULL OR is_banned = false)
             );
+    END IF;
+
+    -- Admins can update any profile
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND policyname = 'Admins can update any profile') THEN
+        CREATE POLICY "Admins can update any profile"
+            ON public.profiles FOR UPDATE
+            USING (public.is_admin())
+            WITH CHECK (public.is_admin());
+    END IF;
+
+    -- Moderators can moderate ordinary user profiles
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND policyname = 'Moderators can moderate user profiles') THEN
+        CREATE POLICY "Moderators can moderate user profiles"
+            ON public.profiles FOR UPDATE
+            USING (public.is_admin_or_moderator() AND role = 'user')
+            WITH CHECK (public.is_admin_or_moderator() AND role = 'user');
     END IF;
 
     -- user_settings INSERT policy
@@ -260,34 +353,61 @@ BEGIN
 END $$;
 
 -- ----------------------------------------------------------------------------
--- STEP 5: VERIFY & ATTACH REGISTRATION TRIGGER ON AUTH.USERS (NO SWALLOWED ERRORS)
+-- STEP 5: VERIFY & ATTACH REGISTRATION TRIGGER ON AUTH.USERS (FOUR-CASE REPAIR)
 -- ----------------------------------------------------------------------------
 DO $$
 DECLARE
-    v_tgname text;
+    v_tg_exists boolean := false;
     v_proname text;
+    v_nspname text;
     v_enabled char(1);
+    v_is_correct boolean := false;
 BEGIN
-    SELECT t.tgname, p.proname, t.tgenabled INTO v_tgname, v_proname, v_enabled
+    -- Query pg_trigger and pg_proc to inspect current trigger state
+    SELECT 
+        true,
+        p.proname,
+        pn.nspname,
+        t.tgenabled
+    INTO 
+        v_tg_exists,
+        v_proname,
+        v_nspname,
+        v_enabled
     FROM pg_trigger t
     JOIN pg_class c ON c.oid = t.tgrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    JOIN pg_proc p ON p.oid = t.tgfoid
-    JOIN pg_namespace pn ON pn.oid = p.pronamespace
+    LEFT JOIN pg_proc p ON p.oid = t.tgfoid
+    LEFT JOIN pg_namespace pn ON pn.oid = p.pronamespace
     WHERE n.nspname = 'auth' 
       AND c.relname = 'users' 
-      AND t.tgname = 'on_auth_user_created'
-      AND pn.nspname = 'public';
+      AND t.tgname = 'on_auth_user_created';
 
-    IF v_tgname IS NULL THEN
-        CREATE OR REPLACE TRIGGER on_auth_user_created
+    v_tg_exists := COALESCE(v_tg_exists, false);
+    v_is_correct := (v_tg_exists AND v_proname = 'handle_new_user' AND v_nspname = 'public');
+
+    -- CASE 1: Missing trigger -> Create it
+    IF NOT v_tg_exists THEN
+        CREATE TRIGGER on_auth_user_created
             AFTER INSERT ON auth.users
             FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
-        RAISE NOTICE 'Created and attached missing on_auth_user_created trigger on auth.users pointing to public.handle_new_user()';
+        RAISE NOTICE 'Case 1: Created missing on_auth_user_created trigger on auth.users pointing to public.handle_new_user()';
+
+    -- CASE 3: Existing trigger with incorrect function -> Safely replace it
+    ELSIF NOT v_is_correct THEN
+        DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+        CREATE TRIGGER on_auth_user_created
+            AFTER INSERT ON auth.users
+            FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+        RAISE NOTICE 'Case 3: Safely replaced incorrect trigger (was pointing to %.%) with public.handle_new_user()', v_nspname, v_proname;
+
+    -- CASE 2: Correct function but disabled trigger -> Enable it
     ELSIF v_enabled != 'O' THEN
         ALTER TABLE auth.users ENABLE TRIGGER on_auth_user_created;
-        RAISE NOTICE 'Enabled existing on_auth_user_created trigger on auth.users';
+        RAISE NOTICE 'Case 2: Enabled existing on_auth_user_created trigger on auth.users';
+
+    -- CASE 4: Correct and enabled trigger -> Leave unchanged
     ELSE
-        RAISE NOTICE 'Trigger on_auth_user_created is already active and properly points to public.handle_new_user() on auth.users';
+        RAISE NOTICE 'Case 4: Trigger on_auth_user_created is already active, enabled, and correctly pointing to public.handle_new_user()';
     END IF;
 END $$;
