@@ -18,8 +18,8 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
 
       const userProfile = profile || {
-        username: existingUser.user_metadata?.username || "sahil360",
-        display_name: existingUser.user_metadata?.display_name || "Sahil Rathod",
+        username: existingUser.user_metadata?.username || existingUser.email?.split("@")[0] || "member",
+        display_name: existingUser.user_metadata?.display_name || existingUser.email?.split("@")[0] || "Cinephile",
         avatar_url: existingUser.user_metadata?.avatar_url || null,
       };
 
@@ -46,7 +46,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const personalEmail = process.env.PERSONAL_CURATOR_EMAIL || "sahil360@gmail.com";
+    const personalEmail = process.env.PERSONAL_CURATOR_EMAIL;
+    if (!personalEmail) {
+      return NextResponse.json(
+        { error: "Personal curator email not configured.", code: "curator_email_missing" },
+        { status: 500 }
+      );
+    }
     const personalPassword = process.env.PERSONAL_CURATOR_PASSWORD || secretProvided;
 
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -68,8 +74,8 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
 
     const userProfile = profile || {
-      username: data.user.user_metadata?.username || "sahil360",
-      display_name: data.user.user_metadata?.display_name || "Sahil Rathod",
+      username: data.user.user_metadata?.username || data.user.email?.split("@")[0] || "member",
+      display_name: data.user.user_metadata?.display_name || data.user.email?.split("@")[0] || "Cinephile",
       avatar_url: data.user.user_metadata?.avatar_url || null,
     };
 

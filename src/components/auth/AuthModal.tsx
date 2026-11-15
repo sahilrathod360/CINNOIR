@@ -31,12 +31,6 @@ export default function AuthModal({
 
   if (!isOpen) return null;
 
-  const handleSelectCuratorAccount = () => {
-    setMode("login");
-    setEmail("sahil360@gmail.com");
-    setErrorMessage(null);
-  };
-
   const handleResendConfirmation = async () => {
     if (!email) {
       setErrorMessage("Please enter your email address to resend confirmation.");
@@ -228,28 +222,6 @@ export default function AuthModal({
                 : "Enter your credentials to unlock your private cinema archive."}
             </p>
           </div>
-
-          {/* Curator Account Quick Selector */}
-          {mode !== "recover" && (
-            <div className="space-y-3">
-              <button
-                type="button"
-                onClick={handleSelectCuratorAccount}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#17171B] border border-[#C5A46D]/40 text-[#C5A46D] font-cinzel text-xs font-bold uppercase tracking-wider hover:border-[#C5A46D] hover:bg-[#C5A46D]/10 transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#C5A46D]" />
-                <span>Select Curator: sahil360@gmail.com</span>
-              </button>
-
-              <div className="relative flex py-1 items-center">
-                <div className="flex-grow border-t border-white/8" />
-                <span className="flex-shrink mx-3 text-[10px] font-mono text-[#77777F] uppercase tracking-wider">
-                  credentials required
-                </span>
-                <div className="flex-grow border-t border-white/8" />
-              </div>
-            </div>
-          )}
 
           {/* Mode Switcher Tabs */}
           {mode !== "recover" ? (

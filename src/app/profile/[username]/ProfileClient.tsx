@@ -65,7 +65,7 @@ const normalizeFavoriteIds = (ids: string[] | undefined): string[] =>
   Array.from(new Set(ids || [])).slice(0, 5);
 
 export default function ProfileClient({
-  username = "sahilrathod",
+  username = "",
   isOwnProfile = true,
 }: ProfileClientProps) {
   const {
@@ -90,6 +90,81 @@ export default function ProfileClient({
     "overview" | "library" | "analytics" | "rated" | "reviews" | "lists"
   >("overview");
   const [initialOpenImport, setInitialOpenImport] = useState(false);
+
+  // Live Database-Backed Library State
+  const [libraryData, setLibraryData] = useState<{
+    items: any[];
+    stats: {
+      totalItems: number;
+      totalWatched: number;
+      totalRatings: number;
+      totalReviews: number;
+      totalWatchlist: number;
+      totalFavorites: number;
+      totalLiked: number;
+      averageRating: number;
+    };
+  } | null>(null);
+  const [isLibraryLoading, setIsLibraryLoading] = useState(false);
+
+  const fetchProfileLibrary = useCallback(async () => {
+    setIsLibraryLoading(true);
+    try {
+      const res = await fetch("/api/user/library?pageSize=100");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.stats) {
+          setLibraryData(data);
+
+          // Synchronize Zustand store with central database library
+          if (data.items && Array.isArray(data.items)) {
+            const ratingsMap: Record<string, { mediaId: string; rating: StarRatingValue; ratedAt: string }> = {};
+            const watchlistMap: Record<string, any> = {};
+
+            data.items.forEach((item: any) => {
+              if (item.rating) {
+                ratingsMap[item.mediaId] = {
+                  mediaId: item.mediaId,
+                  rating: Math.min(5, Math.max(1, Math.round(item.rating))) as StarRatingValue,
+                  ratedAt: item.watchedDate || new Date().toISOString(),
+                };
+              }
+              if (item.isWatched) {
+                watchlistMap[item.mediaId] = {
+                  mediaId: item.mediaId,
+                  status: "watched",
+                  addedAt: item.watchedDate || new Date().toISOString(),
+                  priority: 2,
+                };
+              } else if (item.inWatchlist) {
+                watchlistMap[item.mediaId] = {
+                  mediaId: item.mediaId,
+                  status: "want_to_watch",
+                  addedAt: new Date().toISOString(),
+                  priority: 2,
+                };
+              }
+            });
+
+            useCinnoirStore.setState((prev) => ({
+              userRatings: { ...prev.userRatings, ...ratingsMap },
+              watchlist: { ...prev.watchlist, ...watchlistMap },
+            }));
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load profile library:", err);
+    } finally {
+      setIsLibraryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOwnProfile) {
+      fetchProfileLibrary();
+    }
+  }, [isOwnProfile, fetchProfileLibrary]);
 
   useEffect(() => {
     const tabParam = searchParams?.get("tab");
@@ -197,16 +272,41 @@ export default function ProfileClient({
   const [listIsPrivate, setListIsPrivate] = useState(false);
   const [selectedMediaForList, setSelectedMediaForList] = useState<string[]>([]);
 
-  // 1. Calculate Real Metrics from Zustand Store
-  const totalRatingsCount = Object.keys(userRatings).length;
-  const userReviews = reviews.filter(
-    (r) => r.authorUsername === userProfile.username || r.authorUsername === "sahilrathod"
-  );
-  const totalReviewsCount = userReviews.length;
+  // 1. Calculate Real Metrics from Central Database Library or Zustand Store
+  const totalRatingsCount = libraryData?.stats
+    ? libraryData.stats.totalRatings
+    : Object.keys(userRatings).length;
 
-  const watchedMoviesCount = Object.values(watchlist).filter(
-    (item) => item.status === "watched"
-  ).length;
+  const userReviews = useMemo(() => {
+    if (libraryData?.items && libraryData.items.length > 0) {
+      const itemsWithReviews = libraryData.items
+        .filter((it: any) => it.reviewText && it.reviewText.trim().length > 0)
+        .map((it: any) => ({
+          id: `rev-${it.mediaId}`,
+          mediaId: it.mediaId,
+          mediaTitle: it.title,
+          mediaYear: it.releaseYear || (it.watchedDate ? new Date(it.watchedDate).getFullYear() : 2024),
+          rating: it.rating || 5,
+          reviewText: it.reviewText,
+          createdAt: it.watchedDate || new Date().toISOString(),
+          authorUsername: userProfile.username,
+        }));
+      if (itemsWithReviews.length > 0) return itemsWithReviews;
+    }
+    return reviews.filter(
+      (r) => r.authorUsername === userProfile.username
+    );
+  }, [libraryData, reviews, userProfile.username]);
+
+  const totalReviewsCount = libraryData?.stats
+    ? libraryData.stats.totalReviews
+    : userReviews.length;
+
+  const watchedMoviesCount = libraryData?.stats
+    ? libraryData.stats.totalWatched
+    : Object.values(watchlist).filter(
+        (item) => item.status === "watched" || (item.status as string) === "completed"
+      ).length;
 
   const watchingShowsCount = Object.values(trackedShows).filter(
     (s) => s.status === "watching" || s.status === "completed"
@@ -226,8 +326,39 @@ export default function ProfileClient({
     [calculateLiveTasteProfile, userRatings]
   );
 
-  // 2. Rated Media Items resolved from catalog
+  // 2. Rated Media Items resolved from libraryData or catalog
   const ratedItems = useMemo(() => {
+    if (libraryData?.items && libraryData.items.length > 0) {
+      const fromLib = libraryData.items
+        .filter((it: any) => typeof it.rating === "number" && it.rating > 0)
+        .map((it: any) => {
+          const item: MediaItem = mediaCatalog[it.mediaId] || {
+            id: it.mediaId,
+            title: it.title,
+            type: (it.mediaType === "tv" ? "tv" : "movie") as "movie" | "tv",
+            year: it.releaseYear || (it.watchedDate ? new Date(it.watchedDate).getFullYear() : 2024),
+            rating: it.rating,
+            genres: it.genres && it.genres.length > 0 ? it.genres : ["Drama"],
+            synopsis: "",
+            poster: it.posterPath?.startsWith("http")
+              ? it.posterPath
+              : it.posterPath
+              ? `https://image.tmdb.org/t/p/w500${it.posterPath}`
+              : "/images/placeholder.jpg",
+            runtime: 120,
+            cast: [],
+            director: "",
+            language: "en",
+          };
+          return {
+            media: item,
+            rating: Math.min(5, Math.max(1, Math.round(it.rating))) as StarRatingValue,
+            ratedAt: it.watchedDate || new Date().toISOString(),
+          };
+        });
+      if (fromLib.length > 0) return fromLib;
+    }
+
     return Object.entries(userRatings)
       .map(([mediaId, rec]) => {
         const item = mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
@@ -240,7 +371,7 @@ export default function ProfileClient({
           : null;
       })
       .filter(Boolean) as { media: MediaItem; rating: StarRatingValue; ratedAt: string }[];
-  }, [userRatings, mediaCatalog]);
+  }, [libraryData, userRatings, mediaCatalog]);
 
   // 3. Rating Analytics Calculations (1-5 stars)
   const ratingDistribution = useMemo(() => {
@@ -259,11 +390,14 @@ export default function ProfileClient({
   }, [userRatings]);
 
   const averagePersonalRating = useMemo(() => {
+    if (libraryData?.stats && typeof libraryData.stats.averageRating === "number" && libraryData.stats.averageRating > 0) {
+      return Number(libraryData.stats.averageRating.toFixed(1));
+    }
     const ratings = Object.values(userRatings);
     if (ratings.length === 0) return 0;
     const sum = ratings.reduce((acc, curr) => acc + curr.rating, 0);
     return Number((sum / ratings.length).toFixed(1));
-  }, [userRatings]);
+  }, [libraryData, userRatings]);
 
   // 4. Genre Breakdown from actual rated items
   const genreBreakdown = useMemo(() => {
@@ -343,9 +477,35 @@ export default function ProfileClient({
   const favoriteMedia = useCallback(
     (ids: string[]) =>
       ids
-        .map((id) => mediaCatalog[id] || MOCK_MEDIA.find((item) => item.id === id))
+        .map((id) => {
+          if (mediaCatalog[id]) return mediaCatalog[id];
+          const mock = MOCK_MEDIA.find((item) => item.id === id);
+          if (mock) return mock;
+          const libItem = libraryData?.items?.find((item: any) => item.mediaId === id);
+          if (libItem) {
+            return {
+              id: libItem.mediaId,
+              title: libItem.title,
+              type: (libItem.mediaType === "tv" ? "tv" : "movie") as "movie" | "tv",
+              year: libItem.releaseYear || 2024,
+              rating: libItem.rating || 4.5,
+              genres: libItem.genres && libItem.genres.length > 0 ? libItem.genres : ["Drama"],
+              synopsis: "",
+              poster: libItem.posterPath?.startsWith("http")
+                ? libItem.posterPath
+                : libItem.posterPath
+                ? `https://image.tmdb.org/t/p/w500${libItem.posterPath}`
+                : "/images/placeholder.jpg",
+              runtime: 120,
+              cast: [],
+              director: "",
+              language: "en",
+            } as unknown as MediaItem;
+          }
+          return null;
+        })
         .filter((item): item is MediaItem => Boolean(item)),
-    [mediaCatalog]
+    [mediaCatalog, libraryData]
   );
 
   const handleCreateList = (e: React.FormEvent) => {
@@ -851,6 +1011,7 @@ export default function ProfileClient({
           isOwnProfile={isOwnProfile}
           username={username}
           initialOpenImport={initialOpenImport}
+          onLibraryUpdated={fetchProfileLibrary}
         />
       )}
 

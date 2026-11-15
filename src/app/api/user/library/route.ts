@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { UserLibraryItem } from "@/services/centralTasteEngine";
+import { MediaDataService } from "@/services/tmdb";
 
 export async function GET(req: NextRequest) {
   try {
@@ -123,12 +124,18 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 2. Resilient Fallback to existing Supabase tables (user_ratings, reviews, watchlist_items, tracked_movies)
-    const [ratingsRes, reviewsRes, watchlistRes, trackedRes] = await Promise.all([
+    // 2. Resilient Fallback to existing Supabase tables (user_ratings, reviews, watchlist_items, tracked_movies, profiles)
+    const [ratingsRes, reviewsRes, watchlistRes, trackedRes, profileRes] = await Promise.all([
       supabase.from("user_ratings").select("*").eq("user_id", user.id),
       supabase.from("reviews").select("*").eq("user_id", user.id),
       supabase.from("watchlist_items").select("*").eq("user_id", user.id),
       supabase.from("tracked_movies").select("*").eq("user_id", user.id),
+      supabase.from("profiles").select("favorite_movie_ids, favorite_tv_ids").eq("id", user.id).maybeSingle(),
+    ]);
+
+    const favoriteIds = new Set<string>([
+      ...(profileRes.data?.favorite_movie_ids || []),
+      ...(profileRes.data?.favorite_tv_ids || []),
     ]);
 
     const fallbackMap = new Map<string, Partial<UserLibraryItem>>();
@@ -152,8 +159,11 @@ export async function GET(req: NextRequest) {
 
     for (const w of watchlistRes.data || []) {
       const existing: Partial<UserLibraryItem> = fallbackMap.get(w.media_id) || { mediaId: w.media_id };
-      if (w.status === "watched") existing.isWatched = true;
-      else if (w.status === "want_to_watch") existing.inWatchlist = true;
+      if (w.status === "watched" || w.status === "completed") {
+        existing.isWatched = true;
+      } else if (w.status === "want_to_watch" || w.status === "plan_to_watch") {
+        existing.inWatchlist = true;
+      }
       fallbackMap.set(w.media_id, existing);
     }
 
@@ -163,45 +173,111 @@ export async function GET(req: NextRequest) {
       fallbackMap.set(t.media_id, existing);
     }
 
-    let fallbackItems: UserLibraryItem[] = Array.from(fallbackMap.values()).map((item, idx) => ({
-      id: `fallback-${idx}`,
-      userId: user.id,
-      mediaId: item.mediaId || `item-${idx}`,
-      mediaType: item.mediaId?.includes("tv") ? "tv" : "movie",
-      title: item.title || item.mediaId?.replace("tmdb-movie-", "Movie #") || "Unknown Title",
-      genres: [],
-      isWatched: item.isWatched ?? false,
-      isLiked: item.isLiked ?? false,
-      isFavorite: item.isFavorite ?? false,
-      inWatchlist: item.inWatchlist ?? false,
-      rating: item.rating,
-      watchedDate: item.watchedDate,
-      rewatch: false,
-      reviewText: item.reviewText,
-      importSource: "tmdb",
-    }));
+    // Mark favorites from profile
+    for (const [id, item] of fallbackMap.entries()) {
+      if (favoriteIds.has(id)) {
+        item.isFavorite = true;
+      }
+    }
+
+    let fallbackItems: UserLibraryItem[] = Array.from(fallbackMap.values()).map((item, idx) => {
+      const isTv = item.mediaId?.includes("tv");
+      return {
+        id: `fallback-${idx}`,
+        userId: user.id,
+        mediaId: item.mediaId || `item-${idx}`,
+        mediaType: isTv ? "tv" : "movie",
+        title: item.title || item.mediaId?.replace("tmdb-movie-", "Movie #").replace("tmdb-tv-", "Series #") || "Unknown Title",
+        genres: [],
+        isWatched: item.isWatched ?? false,
+        isLiked: item.isLiked ?? false,
+        isFavorite: item.isFavorite ?? false,
+        inWatchlist: item.inWatchlist ?? false,
+        rating: item.rating,
+        watchedDate: item.watchedDate,
+        rewatch: false,
+        reviewText: item.reviewText,
+        importSource: item.mediaId?.startsWith("letterboxd") ? "letterboxd" : "tmdb",
+      };
+    });
 
     if (status === "watched") fallbackItems = fallbackItems.filter((i) => i.isWatched);
     else if (status === "watchlist") fallbackItems = fallbackItems.filter((i) => i.inWatchlist);
+    else if (status === "favorites") fallbackItems = fallbackItems.filter((i) => i.isFavorite);
+    else if (status === "liked") fallbackItems = fallbackItems.filter((i) => i.isLiked);
     else if (status === "reviews") fallbackItems = fallbackItems.filter((i) => Boolean(i.reviewText));
+
+    if (minRating) {
+      fallbackItems = fallbackItems.filter((i) => i.rating && i.rating >= minRating);
+    }
+
+    if (search) {
+      fallbackItems = fallbackItems.filter((i) => i.title.toLowerCase().includes(search));
+    }
+
+    // Compute genuine metrics
+    const allFallback = Array.from(fallbackMap.values());
+    const ratedFallback = allFallback.filter((i) => typeof i.rating === "number" && i.rating > 0);
+    const avgRating =
+      ratedFallback.length > 0
+        ? Number((ratedFallback.reduce((acc, curr) => acc + (curr.rating || 0), 0) / ratedFallback.length).toFixed(2))
+        : 0;
+
+    const stats = {
+      totalItems: allFallback.length,
+      totalWatched: allFallback.filter((i) => i.isWatched).length,
+      totalWatchlist: allFallback.filter((i) => i.inWatchlist).length,
+      totalFavorites: allFallback.filter((i) => i.isFavorite).length,
+      totalLiked: allFallback.filter((i) => i.isLiked).length,
+      totalReviews: allFallback.filter((i) => Boolean(i.reviewText)).length,
+      totalRatings: ratedFallback.length,
+      averageRating: avgRating,
+    };
+
+    const pagedSlice = fallbackItems.slice(fromIndex, toIndex);
+
+    // Enrich page slice with TMDB metadata for display
+    await Promise.all(
+      pagedSlice.map(async (item) => {
+        try {
+          const match = item.mediaId.match(/tmdb-(movie|tv)-(\d+)/);
+          if (match) {
+            const rawType = match[1];
+            const rawId = match[2];
+            if (rawType === "movie") {
+              const details = await MediaDataService.getMovieDetails(rawId);
+              if (details?.movie) {
+                item.title = details.movie.title;
+                item.posterPath = details.movie.posterUrl;
+                item.releaseYear = details.movie.releaseYear;
+                item.genres = details.movie.genres;
+                item.overview = details.movie.synopsis;
+              }
+            } else if (rawType === "tv") {
+              const details = await MediaDataService.getTVDetails(rawId);
+              if (details?.show) {
+                item.title = details.show.title;
+                item.posterPath = details.show.posterUrl;
+                item.releaseYear = details.show.releaseYear;
+                item.genres = details.show.genres;
+                item.overview = details.show.synopsis;
+              }
+            }
+          }
+        } catch {
+          // Gracefully keep fallback title
+        }
+      })
+    );
 
     return NextResponse.json({
       success: true,
-      items: fallbackItems.slice(fromIndex, toIndex),
+      items: pagedSlice,
       page,
       pageSize,
       totalCount: fallbackItems.length,
-      totalPages: Math.ceil(fallbackItems.length / pageSize),
-      stats: {
-        totalItems: fallbackItems.length,
-        totalWatched: fallbackItems.filter((i) => i.isWatched).length,
-        totalWatchlist: fallbackItems.filter((i) => i.inWatchlist).length,
-        totalFavorites: 0,
-        totalLiked: 0,
-        totalReviews: fallbackItems.filter((i) => Boolean(i.reviewText)).length,
-        totalRatings: fallbackItems.filter((i) => Boolean(i.rating)).length,
-        averageRating: 3.5,
-      },
+      totalPages: Math.max(1, Math.ceil(fallbackItems.length / pageSize)),
+      stats,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";
@@ -299,6 +375,32 @@ export async function POST(req: NextRequest) {
           },
           { onConflict: "user_id,media_id" }
         );
+      }
+      if (isWatched) {
+        await supabase.from("watchlist_items").upsert(
+          {
+            user_id: user.id,
+            media_id: mediaId,
+            status: "watched",
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,media_id" }
+        );
+      } else if (inWatchlist) {
+        await supabase.from("watchlist_items").upsert(
+          {
+            user_id: user.id,
+            media_id: mediaId,
+            status: "want_to_watch",
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,media_id" }
+        );
+      }
+      if (isFavorite) {
+        const { data: prof } = await supabase.from("profiles").select("favorite_movie_ids").eq("id", user.id).maybeSingle();
+        const favs = Array.from(new Set([...(prof?.favorite_movie_ids || []), mediaId])).slice(0, 5);
+        await supabase.from("profiles").update({ favorite_movie_ids: favs }).eq("id", user.id);
       }
     }
 

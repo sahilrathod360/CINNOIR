@@ -232,8 +232,9 @@ export async function POST(req: NextRequest) {
         importSource: "letterboxd",
       }));
 
-      // 8. Persist to public.user_library_items (in batches of 50)
+      // 8. Dual-Path Storage: First attempt public.user_library_items
       const batchSize = 50;
+      let libraryItemsStored = 0;
       for (let i = 0; i < libraryItems.length; i += batchSize) {
         const slice = libraryItems.slice(i, i + batchSize).map((item) => ({
           user_id: user.id,
@@ -263,12 +264,92 @@ export async function POST(req: NextRequest) {
 
         if (insertErr) {
           console.warn("user_library_items batch upsert notice:", insertErr.message);
-          // If table not in cache, break early to avoid spamming
+          // If table not present in schema cache, don't crash - dual-path handles it below
           break;
+        } else {
+          libraryItemsStored += slice.length;
         }
       }
 
-      // 9. Sync favorites to profiles table
+      // 9. Dual-Path Storage: Ingest into active production tables (watchlist_items, user_ratings, reviews)
+      // A. Watchlist & Watched items
+      const watchlistRows = libraryItems
+        .filter((i) => i.isWatched || i.inWatchlist)
+        .map((item) => ({
+          user_id: user.id,
+          media_id: item.mediaId,
+          status: item.isWatched ? "watched" : "want_to_watch",
+          priority: 2,
+          added_at: item.watchedDate ? new Date(item.watchedDate).toISOString() : new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }));
+
+      for (let i = 0; i < watchlistRows.length; i += batchSize) {
+        const slice = watchlistRows.slice(i, i + batchSize);
+        const { error: wlErr } = await supabase
+          .from("watchlist_items")
+          .upsert(slice, { onConflict: "user_id,media_id" });
+        if (wlErr) {
+          console.warn("watchlist_items batch upsert notice:", wlErr.message);
+        }
+      }
+
+      // B. User Ratings (rounded to integer 1-5 for user_ratings table)
+      const ratingRows = libraryItems
+        .filter((i) => typeof i.rating === "number" && i.rating > 0)
+        .map((item) => ({
+          user_id: user.id,
+          media_id: item.mediaId,
+          rating: Math.min(5, Math.max(1, Math.round(item.rating as number))),
+          rated_at: item.watchedDate ? new Date(item.watchedDate).toISOString() : new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }));
+
+      for (let i = 0; i < ratingRows.length; i += batchSize) {
+        const slice = ratingRows.slice(i, i + batchSize);
+        const { error: rtErr } = await supabase
+          .from("user_ratings")
+          .upsert(slice, { onConflict: "user_id,media_id" });
+        if (rtErr) {
+          console.warn("user_ratings batch upsert notice:", rtErr.message);
+        }
+      }
+
+      // C. Reviews (ingest new reviews, avoiding duplicates)
+      const reviewCandidates = libraryItems.filter(
+        (i) => i.reviewText && i.reviewText.trim().length >= 3
+      );
+      if (reviewCandidates.length > 0) {
+        const { data: existingRevData } = await supabase
+          .from("reviews")
+          .select("media_id")
+          .eq("user_id", user.id);
+        const existingMediaIds = new Set(
+          (existingRevData || []).map((r: { media_id: string }) => r.media_id)
+        );
+
+        const newReviewRows = reviewCandidates
+          .filter((item) => !existingMediaIds.has(item.mediaId))
+          .map((item) => ({
+            user_id: user.id,
+            media_id: item.mediaId,
+            rating: Math.min(5, Math.max(1, Math.round(item.rating || 5))),
+            review_text: item.reviewText!.trim(),
+            contains_spoilers: false,
+            created_at: item.watchedDate ? new Date(item.watchedDate).toISOString() : new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }));
+
+        for (let i = 0; i < newReviewRows.length; i += batchSize) {
+          const slice = newReviewRows.slice(i, i + batchSize);
+          const { error: revErr } = await supabase.from("reviews").insert(slice);
+          if (revErr) {
+            console.warn("reviews batch insert notice:", revErr.message);
+          }
+        }
+      }
+
+      // 10. Sync favorites to profiles table
       const favoriteIds = libraryItems.filter((i) => i.isFavorite).map((i) => i.mediaId);
       if (favoriteIds.length > 0) {
         await supabase
@@ -277,10 +358,10 @@ export async function POST(req: NextRequest) {
           .eq("id", user.id);
       }
 
-      // 10. Compute Central Taste Profile
+      // 11. Compute Central Taste Profile
       const tasteResult = CentralTasteEngine.compute(libraryItems);
 
-      // 11. Persist to public.user_taste_profiles
+      // 12. Persist to public.user_taste_profiles (if table exists)
       const { error: profileErr } = await supabase.from("user_taste_profiles").upsert(
         {
           user_id: user.id,

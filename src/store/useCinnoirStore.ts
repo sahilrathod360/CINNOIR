@@ -222,17 +222,17 @@ type PersistedCinnoirState = Partial<
 >;
 
 export const INITIAL_USER_PROFILE: UserProfile = {
-  username: "sahilrathod",
-  displayName: "Sahil Rathod",
-  bio: "Senior product architect and cinephile. Dedicated to deep character studies, atmospheric neo-noir, and philosophical science fiction.",
+  username: "",
+  displayName: "Guest Cinephile",
+  bio: "Exploring cinematic archives and personal taste profiles on CINNOIR.",
   avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
-  location: "Mumbai, India",
-  favoriteGenres: ["Psychological Thriller", "Science Fiction", "Crime", "Mystery"],
+  location: "",
+  favoriteGenres: [],
   favoriteMediaIds: [],
   favoriteMovieIds: [],
   favoriteTVIds: [],
   isPrivate: false,
-  joinedDate: "October 2026",
+  joinedDate: "2026",
 };
 
 export const INITIAL_USER_RATINGS: Record<string, StoredRating> = {};
@@ -341,8 +341,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       // User Settings State
       userSettings: {
         account: {
-          username: "sahilrathod",
-          displayName: "Sahil Rathod",
+          username: "",
+          displayName: "Guest Cinephile",
           isPrivate: false,
         },
         appearance: {
@@ -412,12 +412,13 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               data.profile?.username ||
               data.user.user_metadata?.username ||
               data.user.email?.split("@")[0] ||
-              "sahil360";
+              "cinephile";
             const displayName =
               data.profile?.display_name ||
               data.profile?.displayName ||
               data.user.user_metadata?.display_name ||
-              "Sahil Rathod";
+              username ||
+              "Cinephile";
             const avatarUrl =
                 data.profile?.avatar_url ||
                 data.profile?.avatarUrl ||
@@ -456,9 +457,16 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                   if (watchlistData?.items && Array.isArray(watchlistData.items) && watchlistData.items.length > 0) {
                     const watchMap: Record<string, StoredWatchlistItem> = {};
                     watchlistData.items.forEach((item: { media_id: string; status: string; priority: number; note: string | null; added_at: string }) => {
+                      const rawStatus = item.status;
+                      const mappedStatus: WatchlistStatus =
+                        rawStatus === "plan_to_watch"
+                          ? "want_to_watch"
+                          : rawStatus === "completed"
+                          ? "watched"
+                          : (rawStatus as WatchlistStatus);
                       watchMap[item.media_id] = {
                         mediaId: item.media_id,
-                        status: item.status as WatchlistStatus,
+                        status: mappedStatus,
                         priority: (item.priority || 2) as 1 | 2 | 3,
                         note: item.note || undefined,
                         addedAt: item.added_at,
@@ -828,13 +836,29 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       },
 
       setMovieWatched: (mediaId, isWatched) => {
-        const record = get().trackedMovies[mediaId];
-        if (!record) return;
+        const record = get().trackedMovies[mediaId] || {
+          mediaId,
+          releaseDate: "",
+          releaseType: "theatrical",
+          country: "US",
+          reminderEnabled: false,
+          isWatched: false,
+          trackedAt: new Date().toISOString(),
+        };
 
         set((state) => ({
           trackedMovies: {
             ...state.trackedMovies,
             [mediaId]: { ...record, isWatched },
+          },
+          watchlist: {
+            ...state.watchlist,
+            [mediaId]: {
+              mediaId,
+              status: isWatched ? "watched" : "want_to_watch",
+              addedAt: new Date().toISOString(),
+              priority: (state.watchlist[mediaId]?.priority || 2) as 1 | 2 | 3,
+            },
           },
         }));
 
@@ -843,6 +867,15 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "update_movie", mediaId, isWatched }),
+          }).catch(() => {});
+
+          fetch("/api/user/watchlist", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mediaId,
+              status: isWatched ? "watched" : "want_to_watch",
+            }),
           }).catch(() => {});
         }
 

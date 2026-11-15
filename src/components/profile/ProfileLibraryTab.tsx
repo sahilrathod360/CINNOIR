@@ -30,12 +30,14 @@ interface ProfileLibraryTabProps {
   isOwnProfile?: boolean;
   username?: string;
   initialOpenImport?: boolean;
+  onLibraryUpdated?: () => void;
 }
 
 export default function ProfileLibraryTab({
   isOwnProfile = true,
   username,
   initialOpenImport = false,
+  onLibraryUpdated,
 }: ProfileLibraryTabProps) {
   // Library items state
   const [items, setItems] = useState<UserLibraryItem[]>([]);
@@ -187,6 +189,7 @@ export default function ProfileLibraryTab({
       setImportFile(null);
       // Refresh user's library view
       fetchLibrary();
+      onLibraryUpdated?.();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to persist import.";
       setImportError(msg);
