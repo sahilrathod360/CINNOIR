@@ -7,6 +7,7 @@ import GenreGridSection from "@/components/home/GenreGridSection";
 import HomeCommunityReviews from "@/components/home/HomeCommunityReviews";
 import HomeRecentActivity from "@/components/home/HomeRecentActivity";
 import HomePersonalizedDiscovery from "@/components/home/HomePersonalizedDiscovery";
+import HomeIndiaOTTDiscovery from "@/components/home/HomeIndiaOTTDiscovery";
 import HomeNoirTrackerShowcase from "@/components/home/HomeNoirTrackerShowcase";
 import HomeFeatureTeasers from "@/components/home/HomeFeatureTeasers";
 import HomeWatchlistShowcase from "@/components/home/HomeWatchlistShowcase";
@@ -138,7 +139,10 @@ export default async function HomePage() {
       {/* 13. Personalized Discovery based on Taste AI */}
       <HomePersonalizedDiscovery />
 
-      {/* 14. NOIRTRACKER Signature Feature Showcase */}
+      {/* 14. Verified Indian OTT Streaming Discovery */}
+      <HomeIndiaOTTDiscovery />
+
+      {/* 15. NOIRTRACKER Signature Feature Showcase */}
       <HomeNoirTrackerShowcase />
 
       {/* 15 & 16. Taste Analysis & This or That Showcases */}

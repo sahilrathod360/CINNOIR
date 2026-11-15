@@ -291,11 +291,20 @@ export default function FindMyTypePage() {
     ]
   );
 
-  // Initial load or when switching Movie / TV
+  // Initial load and reactive query refresh when any filter changes
   useEffect(() => {
-    setSelectedGenreId(undefined); // Reset genre filter when switching media type
     fetchRecommendations(1);
-  }, [mediaType]);
+  }, [
+    mediaType,
+    selectedLanguage,
+    selectedCountry,
+    selectedGenreId,
+    minRating,
+    yearMin,
+    yearMax,
+    hiddenGemsOnly,
+    rewatchMode,
+  ]);
 
   // Handle Letterboxd File Upload
   const handleLetterboxdFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -478,30 +487,22 @@ export default function FindMyTypePage() {
               <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#17171B] border border-white/8 text-xs font-mono">
                 <div className="flex items-center gap-1.5 text-[#C5A46D]">
                   <Eye className="w-4 h-4" />
-                  <span>{totalExcludedCount} Excluded</span>
+                  <span>{totalExcludedCount} Watched Excluded</span>
                 </div>
                 <div className="w-[1px] h-4 bg-white/10" />
-                <div className="flex items-center gap-1.5 text-[#77777F]">
-                  <Anchor className="w-4 h-4 text-[#EDEAE3]" />
-                  <span>{tasteAnchors.length} Anchors</span>
+                <div className="flex items-center gap-1.5 text-[#EDEAE3]">
+                  <Sparkles className="w-4 h-4 text-[#C5A46D]" />
+                  <span>Natural Taste AI</span>
                 </div>
               </div>
 
-              <button
-                onClick={() => setIsLetterboxdModalOpen(true)}
+              <Link
+                href="/profile?tab=library"
                 className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#17171B] hover:bg-[#202026] text-[#EDEAE3] border border-white/10 hover:border-[#C5A46D]/40 text-xs font-medium tracking-wide transition-all cursor-pointer shadow-sm"
               >
-                <Upload className="w-4 h-4 text-[#C5A46D]" />
-                <span>{letterboxdImport ? "Letterboxd Active" : "Import Letterboxd"}</span>
-              </button>
-
-              <button
-                onClick={() => setIsAnchorsModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#17171B] hover:bg-[#202026] text-[#EDEAE3] border border-white/10 hover:border-[#C5A46D]/40 text-xs font-medium tracking-wide transition-all cursor-pointer shadow-sm"
-              >
-                <Anchor className="w-4 h-4 text-[#C5A46D]" />
-                <span>Taste Anchors</span>
-              </button>
+                <Film className="w-4 h-4 text-[#C5A46D]" />
+                <span>My Film Library</span>
+              </Link>
             </div>
           </div>
 

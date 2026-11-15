@@ -104,6 +104,14 @@ export class FindMyTypeEngine {
     const tmdbParams = buildTMDBDiscoverParams(mergedFilters);
     const endpoint = isTV ? "/discover/tv" : "/discover/movie";
 
+    const meetsMinRating = (item: MediaItem) => {
+      if (mergedFilters.minRating && mergedFilters.minRating > 0) {
+        const rating = item.communityRating || item.tmdbVoteAverage || 0;
+        if (rating < mergedFilters.minRating) return false;
+      }
+      return true;
+    };
+
     const discoverRes = await fetchFromTMDB<{
       results: (TMDBMovieDTO & TMDBTVShowDTO)[];
       total_pages?: number;
@@ -113,7 +121,7 @@ export class FindMyTypeEngine {
     const rawResults = discoverRes?.results || [];
     for (const raw of rawResults) {
       const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-      if (item.type === mediaType && item.posterUrl) {
+      if (item.type === mediaType && item.posterUrl && meetsMinRating(item)) {
         candidatesMap.set(item.id, item);
       }
     }
@@ -128,7 +136,7 @@ export class FindMyTypeEngine {
       );
       for (const raw of nextRes?.results || []) {
         const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-        if (item.type === mediaType && item.posterUrl) {
+        if (item.type === mediaType && item.posterUrl && meetsMinRating(item)) {
           candidatesMap.set(item.id, item);
         }
       }
@@ -149,7 +157,7 @@ export class FindMyTypeEngine {
         );
         for (const raw of (similarRes?.results || []).slice(0, 8)) {
           const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-          if (item.type === mediaType && item.posterUrl) {
+          if (item.type === mediaType && item.posterUrl && meetsMinRating(item)) {
             candidatesMap.set(item.id, item);
           }
         }
@@ -188,6 +196,14 @@ export class FindMyTypeEngine {
     const lovedSet = new Set(tasteIntelligence?.feedbackLovedIds || []);
 
     for (const item of unWatchedCandidates) {
+      // Strict hard filter: minRating assertion
+      if (mergedFilters.minRating && mergedFilters.minRating > 0) {
+        const candidateRating = item.communityRating || item.tmdbVoteAverage || 0;
+        if (candidateRating < mergedFilters.minRating) {
+          continue;
+        }
+      }
+
       let score = 55; // Base neutral calibration
 
       // A. Genre Relevance (up to +20 points)

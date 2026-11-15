@@ -27,6 +27,7 @@ export default function ThisOrThatPage() {
     useCinnoirStore();
 
   const [matchups, setMatchups] = useState<ThisOrThatMatchup[]>([]);
+  const [matchupSource, setMatchupSource] = useState<"personal_watched_library" | "tmdb_live">("tmdb_live");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -35,7 +36,7 @@ export default function ThisOrThatPage() {
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Fetch real TMDB matchups with timeout and fallback handling
+  // Fetch real matchups with user watched library prioritization
   const loadMatchups = useCallback(
     async (type: "all" | "movie" | "tv", pageNum: number) => {
       setLoading(true);
@@ -44,7 +45,7 @@ export default function ThisOrThatPage() {
       const timeoutId = setTimeout(() => controller.abort(), 9000);
 
       try {
-        const res = await fetch(`/api/media/this-or-that?type=${type}&page=${pageNum}`, {
+        const res = await fetch(`/api/user/this-or-that?type=${type}&page=${pageNum}`, {
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
@@ -53,6 +54,7 @@ export default function ThisOrThatPage() {
           const data = await res.json();
           if (Array.isArray(data.matchups) && data.matchups.length > 0) {
             setMatchups(data.matchups);
+            setMatchupSource(data.source === "personal_watched_library" ? "personal_watched_library" : "tmdb_live");
             setCurrentIndex(0);
             setSessionCompleted(false);
             setSelectedInCurrent(null);
@@ -103,6 +105,19 @@ export default function ThisOrThatPage() {
     setSelectedInCurrent(chosenItemId);
     recordThisOrThatVote(currentMatchup.id, chosenItemId, currentMatchup.category);
 
+    // Persist to user taste intelligence database
+    fetch("/api/user/this-or-that", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        itemAId: currentMatchup.itemA.id,
+        itemBId: currentMatchup.itemB.id,
+        chosenItemId,
+        mediaType: currentMatchup.itemA.type || "movie",
+        category: currentMatchup.category,
+      }),
+    }).catch((e) => console.warn("Failed to persist this-or-that choice:", e));
+
     if (currentIndex === matchups.length - 1) {
       confetti({
         particleCount: 60,
@@ -146,9 +161,17 @@ export default function ThisOrThatPage() {
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-white/8">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#722D35]/30 border border-[#722D35] text-[#EDEAE3] text-[10px] font-semibold tracking-widest uppercase mb-3">
-            <Flame className="w-3.5 h-3.5 text-[#C5A46D]" />
-            <span>HEAD-TO-HEAD ARENA</span>
+          <div className="flex items-center gap-2 mb-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#722D35]/30 border border-[#722D35] text-[#EDEAE3] text-[10px] font-semibold tracking-widest uppercase">
+              <Flame className="w-3.5 h-3.5 text-[#C5A46D]" />
+              <span>HEAD-TO-HEAD ARENA</span>
+            </div>
+            {matchupSource === "personal_watched_library" && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-semibold tracking-wider uppercase">
+                <Sparkles className="w-3 h-3 text-[#C5A46D]" />
+                <span>Personal Watched Library</span>
+              </div>
+            )}
           </div>
           <h1 className="font-cinzel text-3xl sm:text-4xl md:text-5xl font-bold text-[#EDEAE3]">
             THIS OR THAT

@@ -38,6 +38,7 @@ import { MediaItem, StarRatingValue } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 import MediaImage from "@/components/media/MediaImage";
 import ShareableTasteCard from "@/components/profile/ShareableTasteCard";
+import ProfileLibraryTab from "@/components/profile/ProfileLibraryTab";
 import { requestJson } from "@/lib/api-client";
 
 // Dynamically import the heavy edit profile modal to keep initial profile page load lightweight
@@ -83,8 +84,25 @@ export default function ProfileClient({
   } = useCinnoirStore();
 
   const [activeTab, setActiveTab] = useState<
-    "overview" | "analytics" | "rated" | "reviews" | "lists"
+    "overview" | "library" | "analytics" | "rated" | "reviews" | "lists"
   >("overview");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get("tab");
+      if (
+        tabParam === "library" ||
+        tabParam === "overview" ||
+        tabParam === "analytics" ||
+        tabParam === "rated" ||
+        tabParam === "reviews" ||
+        tabParam === "lists"
+      ) {
+        setActiveTab(tabParam as any);
+      }
+    }
+  }, []);
 
   // Profile Edit State (Clean, modal handles its own input fields)
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -656,6 +674,7 @@ export default function ProfileClient({
       <div className="flex items-center gap-2 border-b border-white/8 pb-4 overflow-x-auto no-scrollbar">
         {[
           { id: "overview", label: "Vault Overview", icon: Eye },
+          { id: "library", label: "My Film Library", icon: Film },
           { id: "analytics", label: "Rating Analytics", icon: BarChart2 },
           { id: "rated", label: `Rated Titles (${totalRatingsCount})`, icon: Star },
           { id: "reviews", label: `Authored Reviews (${totalReviewsCount})`, icon: MessageSquare },
@@ -751,6 +770,11 @@ export default function ProfileClient({
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB: MY FILM LIBRARY & IMPORTS */}
+      {activeTab === "library" && (
+        <ProfileLibraryTab isOwnProfile={isOwnProfile} username={username} />
       )}
 
       {/* TAB 2: ANALYTICS & GRAPHS (PRIORITY 4.D) */}
