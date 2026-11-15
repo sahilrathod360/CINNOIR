@@ -104,9 +104,19 @@ export class FindMyTypeEngine {
     const tmdbParams = buildTMDBDiscoverParams(mergedFilters);
     const endpoint = isTV ? "/discover/tv" : "/discover/movie";
 
+    const getTenPointRating = (item: MediaItem): number => {
+      if (typeof item.tmdbVoteAverage === "number" && item.tmdbVoteAverage > 0) {
+        return item.tmdbVoteAverage;
+      }
+      if (typeof item.communityRating === "number" && item.communityRating > 0) {
+        return item.communityRating <= 5 ? item.communityRating * 2 : item.communityRating;
+      }
+      return 0;
+    };
+
     const meetsMinRating = (item: MediaItem) => {
       if (mergedFilters.minRating && mergedFilters.minRating > 0) {
-        const rating = item.communityRating || item.tmdbVoteAverage || 0;
+        const rating = getTenPointRating(item);
         if (rating < mergedFilters.minRating) return false;
       }
       return true;
@@ -198,7 +208,7 @@ export class FindMyTypeEngine {
     for (const item of unWatchedCandidates) {
       // Strict hard filter: minRating assertion
       if (mergedFilters.minRating && mergedFilters.minRating > 0) {
-        const candidateRating = item.communityRating || item.tmdbVoteAverage || 0;
+        const candidateRating = getTenPointRating(item);
         if (candidateRating < mergedFilters.minRating) {
           continue;
         }
@@ -224,7 +234,7 @@ export class FindMyTypeEngine {
       score += Math.min(15, matchedTraits.length * 5);
 
       // D. Critical Rating / Quality (up to +15 points)
-      const voteAvg = item.communityRating || item.tmdbVoteAverage || 7.0;
+      const voteAvg = getTenPointRating(item) || 7.0;
       if (voteAvg >= 8.2) score += 15;
       else if (voteAvg >= 7.6) score += 10;
       else if (voteAvg >= 7.0) score += 5;

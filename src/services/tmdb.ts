@@ -1741,16 +1741,16 @@ export const MediaDataService = {
         ? fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
             page,
             sort_by: "vote_average.desc",
-            "vote_count.gte": 1500,
-            with_genres: "18,53,878,80,28",
+            "vote_count.gte": 800,
+            with_genres: "18|53|878|80|28",
           })
         : Promise.resolve(null),
       !isMovie
         ? fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/discover/tv", {
             page,
             sort_by: "vote_average.desc",
-            "vote_count.gte": 800,
-            with_genres: "18,80,9648,10765",
+            "vote_count.gte": 400,
+            with_genres: "18|80|9648|10765",
           })
         : Promise.resolve(null),
     ]);
