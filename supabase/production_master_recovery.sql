@@ -7,7 +7,7 @@
 -- - Fortifies against privilege escalation (blocks role='admin' on INSERT and UPDATE)
 -- - Backfills missing profile & settings for orphaned users (sahil360)
 -- - Creates high-performance user_library_items, user_taste_profiles, this_or_that_choices
--- - Re-attaches on_auth_user_created registration trigger
+-- - Re-attaches on_auth_user_created registration trigger without swallowing errors
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
@@ -77,6 +77,17 @@ CREATE TABLE IF NOT EXISTS public.this_or_that_choices (
 
 CREATE INDEX IF NOT EXISTS idx_this_or_that_user ON public.this_or_that_choices (user_id, chosen_at DESC);
 
+-- Updated_at triggers
+DROP TRIGGER IF EXISTS trigger_user_library_items_updated_at ON public.user_library_items;
+CREATE TRIGGER trigger_user_library_items_updated_at
+    BEFORE UPDATE ON public.user_library_items
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trigger_user_taste_profiles_updated_at ON public.user_taste_profiles;
+CREATE TRIGGER trigger_user_taste_profiles_updated_at
+    BEFORE UPDATE ON public.user_taste_profiles
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
 -- Enable RLS on new tables
 ALTER TABLE public.user_library_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_taste_profiles ENABLE ROW LEVEL SECURITY;
@@ -92,20 +103,21 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+    -- Only superuser (postgres), service_role, or existing genuine admins can alter privileged fields
+    IF (current_user = 'postgres' OR auth.jwt()->>'role' = 'service_role' OR public.is_admin_or_moderator()) THEN
+        RETURN NEW;
+    END IF;
+
     IF TG_OP = 'INSERT' THEN
-        -- Non-admins cannot insert admin or moderator roles or alter banned state
-        IF NOT public.is_admin_or_moderator() THEN
-            NEW.role := 'user';
-            NEW.is_banned := false;
-        END IF;
+        -- Non-admins cannot insert admin/moderator roles or alter banned state
+        NEW.role := 'user';
+        NEW.is_banned := false;
     ELSIF TG_OP = 'UPDATE' THEN
-        -- Non-admins cannot elevate their own role or unban themselves
-        IF NOT public.is_admin_or_moderator() THEN
-            NEW.role := OLD.role;
-            NEW.is_banned := OLD.is_banned;
-            NEW.id := OLD.id;
-            NEW.created_at := OLD.created_at;
-        END IF;
+        -- Non-admins cannot elevate their own role, unban themselves, change id or created_at
+        NEW.role := OLD.role;
+        NEW.is_banned := OLD.is_banned;
+        NEW.id := OLD.id;
+        NEW.created_at := OLD.created_at;
     END IF;
     RETURN NEW;
 END;
@@ -121,7 +133,7 @@ CREATE TRIGGER trigger_protect_profile_fields
 -- ----------------------------------------------------------------------------
 DO $$
 BEGIN
-    -- profiles INSERT
+    -- profiles INSERT policy (strictly limits authenticated users to role='user' and is_banned=false)
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND policyname = 'Users can insert own profile') THEN
         CREATE POLICY "Users can insert own profile"
             ON public.profiles FOR INSERT
@@ -132,7 +144,7 @@ BEGIN
             );
     END IF;
 
-    -- user_settings INSERT
+    -- user_settings INSERT policy
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_settings' AND policyname = 'Users can insert own settings') THEN
         CREATE POLICY "Users can insert own settings"
             ON public.user_settings FOR INSERT
@@ -238,23 +250,28 @@ BEGIN
 END $$;
 
 -- ----------------------------------------------------------------------------
--- STEP 5: VERIFY & ATTACH REGISTRATION TRIGGER ON AUTH.USERS
+-- STEP 5: VERIFY & ATTACH REGISTRATION TRIGGER ON AUTH.USERS (NO SWALLOWED ERRORS)
 -- ----------------------------------------------------------------------------
 DO $$
+DECLARE
+    v_tgname text;
+    v_enabled char(1);
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_trigger t
-        JOIN pg_class c ON c.oid = t.tgrelid
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'auth' AND c.relname = 'users' AND t.tgname = 'on_auth_user_created'
-    ) THEN
+    SELECT t.tgname, t.tgenabled INTO v_tgname, v_enabled
+    FROM pg_trigger t
+    JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'auth' AND c.relname = 'users' AND t.tgname = 'on_auth_user_created';
+
+    IF v_tgname IS NULL THEN
         CREATE TRIGGER on_auth_user_created
             AFTER INSERT ON auth.users
             FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
-        RAISE NOTICE 'Attached missing on_auth_user_created trigger on auth.users';
+        RAISE NOTICE 'Created and attached missing on_auth_user_created trigger on auth.users';
+    ELSIF v_enabled != 'O' THEN
+        ALTER TABLE auth.users ENABLE TRIGGER on_auth_user_created;
+        RAISE NOTICE 'Enabled existing on_auth_user_created trigger on auth.users';
     ELSE
-        RAISE NOTICE 'on_auth_user_created trigger is already active on auth.users';
+        RAISE NOTICE 'Trigger on_auth_user_created is already active and enabled on auth.users';
     END IF;
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'Notice regarding on_auth_user_created trigger: %', SQLERRM;
 END $$;
