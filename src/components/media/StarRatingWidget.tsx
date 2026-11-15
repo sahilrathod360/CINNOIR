@@ -43,26 +43,10 @@ export default function StarRatingWidget({
 
   const handleRate = async (starVal: StarRatingValue) => {
     setRating(mediaId, starVal);
-    try {
-      await fetch("/api/user/ratings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mediaId, rating: starVal }),
-      });
-    } catch {
-      // Offline or guest mode, optimistic store update persists locally
-    }
   };
 
   const handleRemove = async () => {
     removeRating(mediaId);
-    try {
-      await fetch(`/api/user/ratings?mediaId=${encodeURIComponent(mediaId)}`, {
-        method: "DELETE",
-      });
-    } catch {
-      // Offline or guest mode
-    }
   };
 
   return (

@@ -4,6 +4,16 @@ import { UserLibraryItem } from "@/services/centralTasteEngine";
 import { MediaDataService } from "@/services/tmdb";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
+type LibraryAggregateRow = {
+  media_type: "movie" | "tv";
+  is_watched: boolean;
+  in_watchlist: boolean;
+  is_favorite: boolean;
+  is_liked: boolean;
+  rating: number | string | null;
+  review_text: string | null;
+};
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
@@ -47,6 +57,9 @@ export async function GET(req: NextRequest) {
 
     if (search) {
       libraryQuery = libraryQuery.ilike("title", `%${search}%`);
+    }
+    if (genre) {
+      libraryQuery = libraryQuery.contains("genres", [genre]);
     }
 
     // Sort order mapping
@@ -135,24 +148,29 @@ export async function GET(req: NextRequest) {
       // Compute summary metrics for the header
       const { data: allUserItems } = await supabase
         .from("user_library_items")
-        .select("is_watched, in_watchlist, is_favorite, is_liked, rating, review_text")
+        .select("media_type, is_watched, in_watchlist, is_favorite, is_liked, rating, review_text")
         .eq("user_id", user.id);
 
+      const aggregateItems = (allUserItems || []) as LibraryAggregateRow[];
+      const validRatedItems = aggregateItems.filter((item) => {
+        const rating = Number(item.rating);
+        return Number.isFinite(rating) && rating >= 0.5 && rating <= 5;
+      });
       const stats = {
-        totalItems: allUserItems?.length || 0,
-        totalWatched: allUserItems?.filter((i: any) => i.is_watched).length || 0,
-        totalWatchlist: allUserItems?.filter((i: any) => i.in_watchlist).length || 0,
-        totalFavorites: allUserItems?.filter((i: any) => i.is_favorite).length || 0,
-        totalLiked: allUserItems?.filter((i: any) => i.is_liked).length || 0,
-        totalReviews: allUserItems?.filter((i: any) => i.review_text && i.review_text.trim().length > 0).length || 0,
-        totalRatings: allUserItems?.filter((i: any) => i.rating !== null && i.rating !== undefined).length || 0,
+        totalItems: aggregateItems.length,
+        totalWatched: aggregateItems.filter((i) => i.is_watched && i.media_type === "movie").length,
+        totalWatchedTV: aggregateItems.filter((i) => i.is_watched && i.media_type === "tv").length,
+        totalWatchlist: aggregateItems.filter((i) => i.in_watchlist).length,
+        totalFavorites: aggregateItems.filter((i) => i.is_favorite).length,
+        totalLiked: aggregateItems.filter((i) => i.is_liked).length,
+        totalReviews: aggregateItems.filter((i) => i.review_text && i.review_text.trim().length > 0).length,
+        totalRatings: validRatedItems.length,
         averageRating: 0,
       };
 
-      const rated = allUserItems?.filter((i: any) => typeof i.rating === "number" || typeof i.rating === "string") || [];
-      if (rated.length > 0) {
-        const sum = rated.reduce((acc: number, curr: any) => acc + parseFloat(curr.rating || 0), 0);
-        stats.averageRating = Number((sum / rated.length).toFixed(2));
+      if (validRatedItems.length > 0) {
+        const sum = validRatedItems.reduce((acc, curr) => acc + Number(curr.rating), 0);
+        stats.averageRating = Number((sum / validRatedItems.length).toFixed(2));
       }
 
       return NextResponse.json({

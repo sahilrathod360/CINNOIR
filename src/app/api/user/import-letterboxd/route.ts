@@ -1,8 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { parseLetterboxdArchive, generateImportPreview, LetterboxdParsedData, LetterboxdRawRecord } from "@/services/letterboxdImport";
+import { parseLetterboxdArchive, generateImportPreview, LetterboxdParsedData } from "@/services/letterboxdImport";
 import { createClient } from "@/lib/supabase/server";
 import { CentralTasteEngine, UserLibraryItem } from "@/services/centralTasteEngine";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { MediaDataService } from "@/services/tmdb";
+import { normalizeTitle } from "@/services/canonicalMedia";
+
+interface ExistingLibraryRow {
+  id: string;
+  media_id: string;
+  tmdb_id: number | null;
+  media_type: "movie" | "tv";
+  title: string;
+  release_year: number | null;
+  poster_path: string | null;
+  backdrop_path: string | null;
+  genres: string[] | null;
+  overview: string | null;
+  is_watched: boolean;
+  is_liked: boolean;
+  is_favorite: boolean;
+  in_watchlist: boolean;
+  rating: number | string | null;
+  watched_date: string | null;
+  rewatch: boolean;
+  review_text: string | null;
+  letterboxd_uri: string | null;
+  import_source: string;
+}
 
 function generateSlug(title: string, year?: number): string {
   const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -209,30 +234,6 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      const libraryItems: UserLibraryItem[] = Array.from(consolidated.values()).map((row, idx) => ({
-        id: `lib-${idx}`,
-        userId: user.id,
-        mediaId: row.mediaId || `letterboxd-${idx}`,
-        tmdbId: row.tmdbId,
-        mediaType: "movie",
-        title: row.title || "Untitled Film",
-        releaseYear: row.releaseYear,
-        posterPath: row.posterPath,
-        backdropPath: row.backdropPath,
-        genres: row.genres || [],
-        overview: row.overview,
-        isWatched: Boolean(row.isWatched),
-        isLiked: Boolean(row.isLiked),
-        isFavorite: Boolean(row.isFavorite),
-        inWatchlist: Boolean(row.inWatchlist),
-        rating: row.rating,
-        watchedDate: row.watchedDate,
-        rewatch: Boolean(row.rewatch),
-        reviewText: row.reviewText,
-        letterboxdUri: row.letterboxdUri,
-        importSource: "letterboxd",
-      }));
-
       // Ensure profile row exists in database before inserting foreign-key dependent records
       const profile = await ensureUserProfile(supabase, user);
       if (!profile) {
@@ -248,6 +249,93 @@ export async function POST(req: NextRequest) {
       let actualFailures = 0;
       const dbErrors: string[] = [];
 
+      // Merge by stable identity before writing. This prevents a manual record
+      // with richer metadata from being duplicated by a Letterboxd slug.
+      const { data: existingLibraryRows, error: existingLibraryError } = await supabase
+        .from("user_library_items")
+        .select("*")
+        .eq("user_id", user.id);
+      if (existingLibraryError) {
+        dbErrors.push(existingLibraryError.message);
+      }
+
+      const existingByIdentity = new Map<string, ExistingLibraryRow>();
+      for (const existing of (existingLibraryRows || []) as ExistingLibraryRow[]) {
+        existingByIdentity.set(existing.media_id, existing);
+        existingByIdentity.set(
+          `${normalizeTitle(existing.title)}:${existing.release_year || ""}:${existing.media_type}`,
+          existing
+        );
+        if (existing.tmdb_id) {
+          existingByIdentity.set(`tmdb:${existing.tmdb_id}:${existing.media_type}`, existing);
+        }
+      }
+
+      const enrichedRows = await Promise.all(
+        Array.from(consolidated.values()).map(async (row) => {
+          const identityKey = `${normalizeTitle(row.title || "")}:${row.releaseYear || ""}:movie`;
+          const existing =
+            existingByIdentity.get(row.mediaId || "") ||
+            existingByIdentity.get(identityKey) ||
+            (row.tmdbId ? existingByIdentity.get(`tmdb:${row.tmdbId}:movie`) : undefined);
+
+          let enriched = { ...row };
+          if (!existing && (!enriched.tmdbId || !enriched.posterPath)) {
+            const resolved = await MediaDataService.resolveMediaByTitleAndYear(
+              enriched.title || "",
+              enriched.releaseYear,
+              "movie"
+            );
+            if (resolved) {
+              enriched = {
+                ...enriched,
+                tmdbId: resolved.tmdbId,
+                title: resolved.title || enriched.title,
+                releaseYear: resolved.releaseYear || enriched.releaseYear,
+                posterPath: resolved.posterPath || enriched.posterPath,
+                backdropPath: resolved.backdropPath || enriched.backdropPath,
+                genres: resolved.genres.length > 0 ? resolved.genres : enriched.genres,
+                overview: resolved.overview || enriched.overview,
+              };
+            }
+          }
+
+          return {
+            id: existing?.id || enriched.mediaId || "imported-item",
+            userId: user.id,
+            mediaId: existing?.media_id || enriched.mediaId || `letterboxd-${normalizeTitle(enriched.title || "untitled")}`,
+            tmdbId: existing?.tmdb_id || enriched.tmdbId,
+            mediaType: existing?.media_type || "movie",
+            title: existing?.title || enriched.title || "Untitled Film",
+            releaseYear: existing?.release_year || enriched.releaseYear || undefined,
+            posterPath: existing?.poster_path || enriched.posterPath || undefined,
+            backdropPath: existing?.backdrop_path || enriched.backdropPath || undefined,
+            genres: existing?.genres?.length ? existing.genres : enriched.genres || [],
+            overview: existing?.overview || enriched.overview || undefined,
+            isWatched: Boolean(existing?.is_watched || enriched.isWatched),
+            isLiked: Boolean(existing?.is_liked || enriched.isLiked),
+            isFavorite: Boolean(existing?.is_favorite || enriched.isFavorite),
+            inWatchlist: Boolean(existing?.in_watchlist || enriched.inWatchlist),
+            rating:
+              enriched.rating ??
+              (existing?.rating === null || existing?.rating === undefined
+                ? undefined
+                : Number(existing.rating)),
+            watchedDate: enriched.watchedDate || existing?.watched_date || undefined,
+            rewatch: Boolean(existing?.rewatch || enriched.rewatch),
+            reviewText: enriched.reviewText || existing?.review_text || undefined,
+            letterboxdUri: enriched.letterboxdUri || existing?.letterboxd_uri || undefined,
+            importSource:
+              existing?.import_source === "manual" ||
+              existing?.import_source === "tmdb" ||
+              existing?.import_source === "letterboxd"
+                ? existing.import_source
+                : "letterboxd",
+          } satisfies UserLibraryItem;
+        })
+      );
+      const libraryItems: UserLibraryItem[] = enrichedRows;
+
       // 8. Dual-Path Storage: First attempt public.user_library_items
       const batchSize = 50;
       let libraryItemsStored = 0;
@@ -260,6 +348,8 @@ export async function POST(req: NextRequest) {
           title: item.title,
           release_year: item.releaseYear || null,
           poster_path: item.posterPath || null,
+          backdrop_path: item.backdropPath || null,
+          overview: item.overview || null,
           genres: item.genres,
           is_watched: item.isWatched,
           is_liked: item.isLiked,

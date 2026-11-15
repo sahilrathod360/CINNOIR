@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Synchronize to unified user_library_items
-    const isWatched = status === "watched" || status === "completed";
+    const isWatched = status === "watched" || status === "completed" ? true : undefined;
     const inWatchlist = status === "want_to_watch" || status === "plan_to_watch" || status === "watching";
     await syncLibraryItem(supabase, {
       userId: user.id,
@@ -174,7 +174,6 @@ export async function DELETE(req: NextRequest) {
     await syncLibraryItem(supabase, {
       userId: user.id,
       mediaId,
-      isWatched: false,
       inWatchlist: false,
     });
 

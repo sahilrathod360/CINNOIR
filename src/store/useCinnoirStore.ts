@@ -408,6 +408,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           const data = res.ok ? await res.json() : null;
 
           if (data?.user) {
+            const userChanged = get().currentUser?.id !== data.user.id;
             const username =
               data.profile?.username ||
               data.user.user_metadata?.username ||
@@ -432,6 +433,21 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                   displayName,
                   avatarUrl,
                 },
+                ...(userChanged
+                  ? {
+                      userRatings: {},
+                      watchlist: {},
+                      reviews: [...MOCK_REVIEWS],
+                      customLists: [...MOCK_CUSTOM_LISTS],
+                      thisOrThatVotes: [],
+                      trackedMovies: {},
+                      trackedShows: {},
+                      interviewAnswers: {},
+                      letterboxdImport: null,
+                      tasteAnchors: [],
+                      recommendationFeedback: {},
+                    }
+                  : {}),
                 isAuthLoading: false,
               });
 
@@ -569,7 +585,17 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 .catch(() => {});
               return;
             }
-            set({ currentUser: null, isAuthLoading: false });
+            set({
+              currentUser: null,
+              userRatings: {},
+              watchlist: {},
+              reviews: [...MOCK_REVIEWS],
+              customLists: [...MOCK_CUSTOM_LISTS],
+              thisOrThatVotes: [],
+              trackedMovies: {},
+              trackedShows: {},
+              isAuthLoading: false,
+            });
           } catch {
             set({ isAuthLoading: false });
           }
@@ -580,7 +606,20 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         } catch {
           // Continue local cleanup
         }
-        set({ currentUser: null, isAuthLoading: false });
+        set({
+          currentUser: null,
+          userRatings: {},
+          watchlist: {},
+          reviews: [...MOCK_REVIEWS],
+          customLists: [...MOCK_CUSTOM_LISTS],
+          thisOrThatVotes: [],
+          trackedMovies: {},
+          trackedShows: {},
+          letterboxdImport: null,
+          tasteAnchors: [],
+          recommendationFeedback: {},
+          isAuthLoading: false,
+        });
         get().showToast("Signed Out", "You have exited your cinema vault.", "default");
       },
 

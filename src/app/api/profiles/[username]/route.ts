@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
+type CanonicalProfileItem = {
+  media_type: "movie" | "tv";
+  is_watched: boolean;
+  rating: number | string | null;
+  review_text: string | null;
+};
+
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ username: string }> }
@@ -76,6 +83,9 @@ export async function GET(
       ratingsRes,
       watchlistRes,
       reviewsRes,
+      libraryRes,
+      trackedShowsRes,
+      trackedEpisodesRes,
       followersRes,
       followingRes,
       recentReviewsRes,
@@ -83,6 +93,12 @@ export async function GET(
       supabase.from("user_ratings").select("rating", { count: "exact" }).eq("user_id", profile.id),
       supabase.from("watchlist_items").select("id", { count: "exact" }).eq("user_id", profile.id),
       supabase.from("reviews").select("id", { count: "exact" }).eq("user_id", profile.id).eq("is_moderated", false),
+      supabase
+        .from("user_library_items")
+        .select("media_type,is_watched,rating,review_text")
+        .eq("user_id", profile.id),
+      supabase.from("tracked_shows").select("media_id", { count: "exact" }).eq("user_id", profile.id),
+      supabase.from("tracked_episodes").select("id", { count: "exact" }).eq("user_id", profile.id),
       supabase.from("user_follows").select("follower_id", { count: "exact" }).eq("following_id", profile.id),
       supabase.from("user_follows").select("following_id", { count: "exact" }).eq("follower_id", profile.id),
       supabase
@@ -93,6 +109,13 @@ export async function GET(
         .order("created_at", { ascending: false })
         .limit(5),
     ]);
+
+    const canonicalItems = (libraryRes.data || []) as CanonicalProfileItem[];
+    const validRatings = canonicalItems.filter(
+      (item) => Number.isFinite(Number(item.rating)) && Number(item.rating) >= 0.5 && Number(item.rating) <= 5
+    );
+    const watchedMovies = canonicalItems.filter((item) => item.is_watched && item.media_type === "movie");
+    const watchedSeries = canonicalItems.filter((item) => item.is_watched && item.media_type === "tv");
 
     return NextResponse.json({
       profile: {
@@ -108,9 +131,25 @@ export async function GET(
         isFollowing,
         isOwner,
         stats: {
-          ratingsCount: ratingsRes.count || 0,
+          ratingsCount: validRatings.length || ratingsRes.count || 0,
           watchlistCount: watchlistRes.count || 0,
-          reviewsCount: reviewsRes.count || 0,
+          reviewsCount:
+            canonicalItems.filter((item) => typeof item.review_text === "string" && item.review_text.trim()).length ||
+            reviewsRes.count ||
+            0,
+          watchedFilmsCount: watchedMovies.length,
+          watchedSeriesCount: watchedSeries.length,
+          episodesTracked: trackedEpisodesRes.count || 0,
+          meanRating:
+            validRatings.length > 0
+              ? Number(
+                  (
+                    validRatings.reduce((sum, item) => sum + Number(item.rating), 0) /
+                    validRatings.length
+                  ).toFixed(2)
+                )
+              : 0,
+          trackedSeriesCount: trackedShowsRes.count || 0,
           followersCount: followersRes.count || 0,
           followingCount: followingRes.count || 0,
         },
