@@ -81,11 +81,11 @@ async function runAudit() {
   // --------------------------------------------------------------------------
   console.log('\n--- PART 1: GEMINI + GROQ AI ENGINE VERIFICATION ---');
   
-  // 1.1 Gemini Primary Call (gemini-3.8-flash)
+  // 1.1 Gemini Primary Call (gemini-3.5-flash)
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_API_KEY}`;
     const res = await fetch(geminiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -108,12 +108,12 @@ async function runAudit() {
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     const parsed = text ? JSON.parse(text) : null;
     reportCheck(
-      'Gemini 3.8 Flash Primary API (gemini-3.8-flash)',
+      'Gemini 3.5 Flash Primary API (gemini-3.5-flash)',
       parsed && parsed.storytellingArchetype === 'The Existential Detective',
       parsed ? `Parsed response: ${JSON.stringify(parsed)}` : `Status ${res.status}: ${JSON.stringify(data).slice(0, 100)}`
     );
   } catch (err) {
-    reportCheck('Gemini 3.8 Flash Primary API (Network/Availability)', false, `${err.message} (Automatic fallback to Groq activated)`);
+    reportCheck('Gemini 3.5 Flash Primary API', false, `${err.message} (Automatic fallback to Groq activated)`);
   }
 
   // 1.2 Groq Fallback Call (qwen/qwen3.8-27b)

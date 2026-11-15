@@ -175,7 +175,7 @@ export function deterministicExplanation(
 export class GeminiProvider implements AIProvider {
   name: "gemini" = "gemini";
   private apiKey: string;
-  private model = "gemini-3.8-flash";
+  private model = "gemini-3.5-flash";
 
   constructor(apiKey?: string) {
     this.apiKey = apiKey || process.env.GEMINI_API_KEY || "";
