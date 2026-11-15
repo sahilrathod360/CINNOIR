@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:library-profile": "tsx scripts/test-library-profile-repair.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -35,6 +36,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.4",
     "postcss": "^8.5.32",
+    "tsx": "^4.20.6",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

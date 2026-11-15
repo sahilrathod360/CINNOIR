@@ -14,6 +14,28 @@ type LibraryAggregateRow = {
   review_text: string | null;
 };
 
+type LibraryDbRow = LibraryAggregateRow & {
+  id: string;
+  user_id: string;
+  media_id: string;
+  tmdb_id: number | null;
+  title: string;
+  release_year: number | null;
+  poster_path: string | null;
+  backdrop_path: string | null;
+  genres: string[] | null;
+  overview: string | null;
+  is_liked: boolean;
+  is_favorite: boolean;
+  in_watchlist: boolean;
+  watched_date: string | null;
+  rewatch: boolean;
+  letterboxd_uri: string | null;
+  import_source: "letterboxd" | "manual" | "tmdb";
+  created_at: string;
+  updated_at: string;
+};
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
@@ -81,27 +103,27 @@ export async function GET(req: NextRequest) {
     const { data: dbItems, error: dbError, count: dbCount } = await libraryQuery;
 
     if (!dbError && dbItems) {
-      const items: UserLibraryItem[] = dbItems.map((row: any) => ({
+      const items: UserLibraryItem[] = (dbItems as LibraryDbRow[]).map((row) => ({
         id: row.id,
         userId: row.user_id,
         mediaId: row.media_id,
-        tmdbId: row.tmdb_id,
+        tmdbId: row.tmdb_id ?? undefined,
         mediaType: row.media_type,
         title: row.title,
-        releaseYear: row.release_year,
-        posterPath: row.poster_path,
-        backdropPath: row.backdrop_path,
+        releaseYear: row.release_year ?? undefined,
+        posterPath: row.poster_path ?? undefined,
+        backdropPath: row.backdrop_path ?? undefined,
         genres: row.genres || [],
-        overview: row.overview,
+        overview: row.overview ?? undefined,
         isWatched: row.is_watched,
         isLiked: row.is_liked,
         isFavorite: row.is_favorite,
         inWatchlist: row.in_watchlist,
-        rating: row.rating ? parseFloat(row.rating) : undefined,
-        watchedDate: row.watched_date,
+        rating: row.rating !== null ? parseFloat(String(row.rating)) : undefined,
+        watchedDate: row.watched_date ?? undefined,
         rewatch: row.rewatch,
-        reviewText: row.review_text,
-        letterboxdUri: row.letterboxd_uri,
+        reviewText: row.review_text ?? undefined,
+        letterboxdUri: row.letterboxd_uri ?? undefined,
         importSource: row.import_source,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
