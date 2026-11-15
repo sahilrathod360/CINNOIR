@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   User,
   Star,
@@ -31,6 +32,7 @@ import {
   Camera,
   Search,
   Loader2,
+  Upload,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MOCK_MEDIA, MOCK_GENRES } from "@/data/mockData";
@@ -83,26 +85,32 @@ export default function ProfileClient({
     cacheMultipleMedia,
   } = useCinnoirStore();
 
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<
     "overview" | "library" | "analytics" | "rated" | "reviews" | "lists"
   >("overview");
+  const [initialOpenImport, setInitialOpenImport] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get("tab");
-      if (
-        tabParam === "library" ||
-        tabParam === "overview" ||
-        tabParam === "analytics" ||
-        tabParam === "rated" ||
-        tabParam === "reviews" ||
-        tabParam === "lists"
-      ) {
-        setActiveTab(tabParam as any);
-      }
+    const tabParam = searchParams?.get("tab");
+    const importParam = searchParams?.get("import");
+
+    if (
+      tabParam === "library" ||
+      tabParam === "overview" ||
+      tabParam === "analytics" ||
+      tabParam === "rated" ||
+      tabParam === "reviews" ||
+      tabParam === "lists"
+    ) {
+      setActiveTab(tabParam as any);
     }
-  }, []);
+
+    if (importParam === "true") {
+      setActiveTab("library");
+      setInitialOpenImport(true);
+    }
+  }, [searchParams]);
 
   // Profile Edit State (Clean, modal handles its own input fields)
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -427,13 +435,34 @@ export default function ProfileClient({
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-3 self-stretch sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2.5 self-stretch sm:self-auto">
+            {isOwnProfile && (
+              <>
+                <button
+                  onClick={() => {
+                    setActiveTab("library");
+                    setInitialOpenImport(true);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] hover:brightness-110 text-[#09090B] font-bold text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(197,164,109,0.35)] flex items-center gap-2 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Import Letterboxd</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab("library")}
+                  className="px-3.5 py-2.5 rounded-xl bg-[#17171B] border border-[#C5A46D]/30 hover:border-[#C5A46D] text-[#EDEAE3] font-medium text-xs transition-all flex items-center gap-1.5 cursor-pointer hover:bg-white/5"
+                >
+                  <Film className="w-3.5 h-3.5 text-[#C5A46D]" />
+                  <span>My Film Library</span>
+                </button>
+              </>
+            )}
             {isOwnProfile ? (
               <button
                 onClick={() => setIsEditingProfile((prev) => !prev)}
-                className="px-4 py-2.5 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs transition-all shadow-[0_0_15px_rgba(197,164,109,0.2)] flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl bg-[#17171B] border border-white/10 hover:bg-white/5 text-[#EDEAE3] font-medium text-xs transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                <Edit3 className="w-3.5 h-3.5" />
+                <Edit3 className="w-3.5 h-3.5 text-[#77777F]" />
                 <span>Edit Profile</span>
               </button>
             ) : (
@@ -674,7 +703,7 @@ export default function ProfileClient({
       <div className="flex items-center gap-2 border-b border-white/8 pb-4 overflow-x-auto no-scrollbar">
         {[
           { id: "overview", label: "Vault Overview", icon: Eye },
-          { id: "library", label: "My Film Library", icon: Film },
+          { id: "library", label: "My Film Library & Imports", icon: Film, highlight: true },
           { id: "analytics", label: "Rating Analytics", icon: BarChart2 },
           { id: "rated", label: `Rated Titles (${totalRatingsCount})`, icon: Star },
           { id: "reviews", label: `Authored Reviews (${totalReviewsCount})`, icon: MessageSquare },
@@ -689,11 +718,16 @@ export default function ProfileClient({
               className={`px-4 py-2 rounded-xl text-xs font-medium tracking-wide transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
                 isActive
                   ? "bg-[#C5A46D] text-[#09090B] font-semibold shadow-[0_0_15px_rgba(197,164,109,0.3)]"
+                  : tab.highlight
+                  ? "bg-[#17171B] text-[#C5A46D] border border-[#C5A46D]/40 hover:bg-[#C5A46D]/10"
                   : "bg-[#17171B] text-[#77777F] border border-white/8 hover:text-[#EDEAE3]"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
               <span>{tab.label}</span>
+              {tab.highlight && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] animate-pulse" />
+              )}
             </button>
           );
         })}
@@ -704,6 +738,45 @@ export default function ProfileClient({
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
         <div className="space-y-8 animate-fade-in">
+          {/* Spotlight Card: Personal Film Library & Letterboxd Ingestion */}
+          {isOwnProfile && (
+            <div className="p-6 sm:p-7 rounded-3xl bg-gradient-to-r from-[#17171B] via-[#1A1A20] to-[#17171B] border border-[#C5A46D]/30 shadow-[0_4px_25px_rgba(0,0,0,0.5)] relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-80 h-80 bg-[#C5A46D]/5 rounded-full blur-3xl pointer-events-none" />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 relative z-10">
+                <div className="space-y-1.5 max-w-2xl">
+                  <div className="flex items-center gap-2 text-[#C5A46D] text-xs font-mono uppercase tracking-widest">
+                    <Film className="w-4 h-4" />
+                    <span>Personal Film Archive & Letterboxd Ingestion</span>
+                  </div>
+                  <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3]">
+                    Synchronize Your Cinematic Journey
+                  </h3>
+                  <p className="text-xs text-[#77777F] leading-relaxed">
+                    Import your Letterboxd archive (<code className="text-[#EDEAE3]">.zip</code>) to immediately populate your personal vault with all your watched films, star ratings, authored reviews, and diary history. CINNOIR uses this genuine history to train your personal taste archetype and strictly exclude watched titles from recommendations.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <button
+                    onClick={() => {
+                      setActiveTab("library");
+                      setInitialOpenImport(true);
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] hover:brightness-110 text-[#09090B] font-bold text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(197,164,109,0.3)] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Import Letterboxd (.zip)</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveTab("library")}
+                    className="px-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 hover:border-[#C5A46D]/50 text-[#EDEAE3] font-medium text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Open Library</span>
+                    <span>→</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           {/* Taste Analysis Archetype Preview */}
           {tasteProfile && (
             <div className="p-6 sm:p-8 rounded-2xl bg-[#17171B] border border-white/10 space-y-4">
@@ -774,7 +847,11 @@ export default function ProfileClient({
 
       {/* TAB: MY FILM LIBRARY & IMPORTS */}
       {activeTab === "library" && (
-        <ProfileLibraryTab isOwnProfile={isOwnProfile} username={username} />
+        <ProfileLibraryTab
+          isOwnProfile={isOwnProfile}
+          username={username}
+          initialOpenImport={initialOpenImport}
+        />
       )}
 
       {/* TAB 2: ANALYTICS & GRAPHS (PRIORITY 4.D) */}

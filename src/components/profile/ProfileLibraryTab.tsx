@@ -29,9 +29,14 @@ import { LetterboxdImportPreview, LetterboxdParsedData } from "@/services/letter
 interface ProfileLibraryTabProps {
   isOwnProfile?: boolean;
   username?: string;
+  initialOpenImport?: boolean;
 }
 
-export default function ProfileLibraryTab({ isOwnProfile = true, username }: ProfileLibraryTabProps) {
+export default function ProfileLibraryTab({
+  isOwnProfile = true,
+  username,
+  initialOpenImport = false,
+}: ProfileLibraryTabProps) {
   // Library items state
   const [items, setItems] = useState<UserLibraryItem[]>([]);
   const [stats, setStats] = useState({
@@ -59,7 +64,22 @@ export default function ProfileLibraryTab({ isOwnProfile = true, username }: Pro
   const [expandedReviewId, setExpandedReviewId] = useState<string | null>(null);
 
   // Import Modal State
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(initialOpenImport);
+
+  useEffect(() => {
+    if (initialOpenImport) {
+      setIsImportModalOpen(true);
+    }
+  }, [initialOpenImport]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("import") === "true") {
+        setIsImportModalOpen(true);
+      }
+    }
+  }, []);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
