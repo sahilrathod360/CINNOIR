@@ -3,7 +3,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Calendar, Film, ArrowRight } from "lucide-react";
-import { MOCK_MEDIA } from "@/data/mockData";
 import { MediaItem } from "@/types";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
 import { formatReleaseDate } from "@/lib/dateUtils";
@@ -13,12 +12,11 @@ interface HomeUpcomingTheatricalProps {
 }
 
 export default function HomeUpcomingTheatrical({ items }: HomeUpcomingTheatricalProps) {
-  const upcomingMovies =
-    items && items.length > 0
-      ? items
-      : MOCK_MEDIA.filter(
-          (m) => (m.type === "movie" && m.releaseStatus === "upcoming") || m.isUpcoming
-        );
+  const upcomingMovies = items && items.length > 0 ? items : [];
+
+  if (upcomingMovies.length === 0) {
+    return null;
+  }
 
   return (
     <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-6">

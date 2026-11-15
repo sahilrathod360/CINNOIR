@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Bookmark, CheckCircle2, ArrowRight, Layers, Clock } from "lucide-react";
-import { useCinnoirStore, INITIAL_WATCHLIST } from "@/store/useCinnoirStore";
-import { MOCK_MEDIA } from "@/data/mockData";
+import { Bookmark, CheckCircle2, ArrowRight, Layers, Clock, Film } from "lucide-react";
+import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
 
 export default function HomeWatchlistShowcase() {
   const isHydrated = useHydrated();
-  const { watchlist } = useCinnoirStore();
-  const activeWatchlist = isHydrated ? watchlist : INITIAL_WATCHLIST;
+  const { watchlist, mediaCatalog } = useCinnoirStore();
+  const activeWatchlist = isHydrated ? watchlist : {};
   const watchlistEntries = Object.entries(activeWatchlist).slice(0, 4);
 
   return (
@@ -27,7 +26,7 @@ export default function HomeWatchlistShowcase() {
           </h2>
 
           <p className="text-xs sm:text-sm text-[#77777F] leading-relaxed">
-            Separate what you intend to watch from active series and finished masterworks. Our four-tier structure (*Want to Watch*, *Watching*, *Watched*, *Dropped*) keeps your library immaculate with local persistence.
+            Separate what you intend to watch from active series and finished masterworks. Our four-tier structure (*Want to Watch*, *Watching*, *Watched*, *Dropped*) keeps your library immaculate with cloud and local synchronization.
           </p>
 
           <div className="flex flex-wrap gap-3 pt-2">
@@ -42,25 +41,43 @@ export default function HomeWatchlistShowcase() {
         </div>
 
         {/* Visual Mini Shelves Collage */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
-          {watchlistEntries.map(([id, item]) => {
-            const media = MOCK_MEDIA.find((m) => m.id === id);
-            if (!media) return null;
-            return (
-              <div
-                key={id}
-                className="relative aspect-[2/3] w-28 sm:w-32 rounded-xl overflow-hidden bg-[#09090B] border border-white/10 shadow-lg group"
-              >
-                <Image src={media.posterUrl} alt={media.title} fill className="object-cover" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2">
-                  <span className="text-[9px] uppercase font-mono text-[#C5A46D] truncate">
-                    {item.status.replace("_", " ")}
-                  </span>
+        {watchlistEntries.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
+            {watchlistEntries.map(([id, item]) => {
+              const media = mediaCatalog[id];
+              return (
+                <div
+                  key={id}
+                  className="relative aspect-[2/3] w-28 sm:w-32 rounded-xl overflow-hidden bg-[#09090B] border border-white/10 shadow-lg group"
+                >
+                  {media?.posterUrl ? (
+                    <Image src={media.posterUrl} alt={media.title || "Cinema"} fill className="object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-[#17171B]">
+                      <Film className="w-5 h-5 text-[#C5A46D] mb-1" />
+                      <span className="text-[10px] text-[#EDEAE3] font-medium line-clamp-2">
+                        {media?.title || id}
+                      </span>
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2">
+                    <span className="text-[9px] uppercase font-mono text-[#C5A46D] truncate">
+                      {item.status.replace("_", " ")}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-6 rounded-2xl bg-[#09090B]/60 border border-white/5 flex flex-col items-center justify-center text-center max-w-xs shrink-0">
+            <Layers className="w-8 h-8 text-[#C5A46D]/60 mb-2" />
+            <span className="text-xs font-semibold text-[#EDEAE3] block">Vault Ready</span>
+            <p className="text-[11px] text-[#77777F] mt-1">
+              Add any film or series to bookmark it into your personal library.
+            </p>
+          </div>
+        )}
       </div>
     </section>
   );

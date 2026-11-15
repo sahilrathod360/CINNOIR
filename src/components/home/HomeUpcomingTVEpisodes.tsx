@@ -3,7 +3,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Calendar, Tv, ArrowRight } from "lucide-react";
-import { UPCOMING_EPISODES_SCHEDULE } from "@/data/mockData";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
 
 interface UpcomingEpisodeLineupItem {
@@ -25,7 +24,11 @@ interface HomeUpcomingTVEpisodesProps {
 }
 
 export default function HomeUpcomingTVEpisodes({ items }: HomeUpcomingTVEpisodesProps) {
-  const lineup = items && items.length > 0 ? items : UPCOMING_EPISODES_SCHEDULE;
+  const lineup = items && items.length > 0 ? items : [];
+
+  if (lineup.length === 0) {
+    return null;
+  }
 
   return (
     <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-6">

@@ -14,13 +14,13 @@ import {
   Loader2,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { MOCK_MEDIA, MOCK_GENRES } from "@/data/mockData";
+import { MOCK_GENRES } from "@/data/mockData";
 import { MediaItem } from "@/types";
 import { requestJson } from "@/lib/api-client";
 
 export default function SearchCommandPalette() {
   const router = useRouter();
-  const { isSearchOpen, closeSearch, cacheMedia } = useCinnoirStore();
+  const { isSearchOpen, closeSearch, cacheMedia, mediaCatalog } = useCinnoirStore();
   const [query, setQuery] = useState("");
   const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
   const [liveResults, setLiveResults] = useState<MediaItem[]>([]);
@@ -100,24 +100,31 @@ export default function SearchCommandPalette() {
 
   if (!isSearchOpen) return null;
 
-  // Curated local fallbacks for initial display or when no live results
+  // Search active query in liveResults and local media catalog
   const cleanQuery = query.toLowerCase().trim();
-  const fallbackMedia = MOCK_MEDIA.filter((item) => {
-    if (filterType === "movie" && item.type !== "movie") return false;
-    if (filterType === "tv" && item.type !== "tv") return false;
-    if (!cleanQuery) return true;
-    return (
-      item.title.toLowerCase().includes(cleanQuery) ||
-      item.director?.toLowerCase().includes(cleanQuery) ||
-      item.genres.some((g) => g.toLowerCase().includes(cleanQuery))
-    );
+  const localMatches = cleanQuery
+    ? Object.values(mediaCatalog).filter((item) => {
+        if (filterType === "movie" && item.type !== "movie") return false;
+        if (filterType === "tv" && item.type !== "tv") return false;
+        return (
+          item.title?.toLowerCase().includes(cleanQuery) ||
+          item.director?.toLowerCase().includes(cleanQuery) ||
+          item.genres?.some((g) => g.toLowerCase().includes(cleanQuery))
+        );
+      })
+    : [];
+
+  const combinedMap = new Map<string, MediaItem>();
+  liveResults.forEach((item) => combinedMap.set(item.id, item));
+  localMatches.forEach((item) => {
+    if (!combinedMap.has(item.id)) combinedMap.set(item.id, item);
   });
 
-  const displayMedia = query.trim() && liveResults.length > 0 ? liveResults : fallbackMedia;
+  const displayMedia = cleanQuery ? Array.from(combinedMap.values()) : [];
 
-  const matchingGenres = MOCK_GENRES.filter((g) =>
-    g.toLowerCase().includes(cleanQuery)
-  );
+  const matchingGenres = cleanQuery
+    ? MOCK_GENRES.filter((g) => g.toLowerCase().includes(cleanQuery))
+    : [];
 
   const handleSelectItem = (item: MediaItem) => {
     cacheMedia(item);

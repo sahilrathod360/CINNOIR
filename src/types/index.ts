@@ -357,6 +357,8 @@ export interface NotificationItem {
   mediaId?: string;
 }
 
+export type CinnoirTheme = "cinnoir-dark" | "cinnoir-light" | "midnight" | "oled-black" | "system";
+
 export interface UserSettings {
   account: {
     username: string;
@@ -364,6 +366,7 @@ export interface UserSettings {
     isPrivate: boolean;
   };
   appearance: {
+    theme: CinnoirTheme;
     accentColor: "gold" | "crimson" | "silver" | "emerald";
     animationIntensity: "full" | "subtle" | "off";
   };

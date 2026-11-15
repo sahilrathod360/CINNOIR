@@ -5,18 +5,55 @@ import Image from "next/image";
 import Link from "next/link";
 import { Star, Heart, AlertTriangle, MessageSquare, ArrowRight } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { MOCK_REVIEWS } from "@/data/mockData";
 import { useHydrated } from "@/hooks/useHydrated";
 
 export default function HomeCommunityReviews() {
   const isHydrated = useHydrated();
   const { reviews, toggleLikeReview } = useCinnoirStore();
-  const activeReviews = isHydrated ? reviews : MOCK_REVIEWS;
+  const activeReviews = isHydrated ? reviews : [];
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
 
   const toggleSpoiler = (id: string) => {
     setRevealedSpoilers((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  if (!isHydrated || activeReviews.length === 0) {
+    return (
+      <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8">
+        <div className="flex items-end justify-between">
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D]" />
+              <span className="text-xs uppercase font-medium tracking-[0.2em] text-[#C5A46D]">
+                CRITICAL DISCOURSE
+              </span>
+            </div>
+            <h2 className="font-cinzel text-2xl sm:text-3xl font-bold text-[#EDEAE3] tracking-tight">
+              COMMUNITY ACTIVITY & REVIEWS
+            </h2>
+          </div>
+        </div>
+        <div className="p-8 sm:p-12 rounded-2xl bg-[#17171B]/50 border border-white/5 text-center flex flex-col items-center justify-center space-y-3">
+          <div className="w-12 h-12 rounded-full bg-[#09090B] border border-[#C5A46D]/30 flex items-center justify-center text-[#C5A46D]">
+            <MessageSquare className="w-6 h-6" />
+          </div>
+          <h3 className="font-cinzel text-base sm:text-lg text-[#EDEAE3] font-semibold">
+            No Critiques Published Yet
+          </h3>
+          <p className="text-xs text-[#77777F] max-w-md leading-relaxed">
+            Be the first cinephile to share an analytical review, assign star ratings, and ignite discussions on your favorite films.
+          </p>
+          <Link
+            href="/discover"
+            className="mt-2 px-5 py-2 rounded-xl bg-[#C5A46D]/15 border border-[#C5A46D]/40 text-[#C5A46D] hover:bg-[#C5A46D] hover:text-[#09090B] text-xs font-semibold transition-all inline-flex items-center gap-1.5"
+          >
+            <span>Discover Cinema to Review</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8">

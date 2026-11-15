@@ -12,9 +12,13 @@ import {
   ChevronRight,
   Bookmark,
   LogOut,
+  Sun,
+  Moon,
+  Palette,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
+import { CinnoirTheme } from "@/types";
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -30,20 +34,24 @@ export default function Navbar() {
     watchlist,
     notifications,
     userProfile,
+    userSettings,
+    setTheme,
   } = useCinnoirStore();
 
   const isHydrated = useHydrated();
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [themeDropdownOpen, setThemeDropdownOpen] = useState(false);
 
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
 
-  const watchlistCount = isHydrated ? Object.keys(watchlist).length : 4;
+  const watchlistCount = isHydrated ? Object.keys(watchlist).length : 0;
   const unreadNotificationsCount = isHydrated
     ? notifications.filter((n) => !n.read).length
-    : 2;
+    : 0;
+  const currentTheme = userSettings?.appearance?.theme || "cinnoir-dark";
 
   useEffect(() => {
     const handleScroll = () => {
@@ -274,7 +282,72 @@ export default function Navbar() {
               )}
             </button>
 
-            {/* 6. Settings Modal Trigger */}
+            {/* 6. Quick Theme Switcher Trigger & Dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => setThemeDropdownOpen(!themeDropdownOpen)}
+                className="w-8 h-8 xl:w-8.5 xl:h-8.5 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center transition-colors cursor-pointer"
+                title={`Application Theme (${currentTheme.replace('-', ' ')})`}
+                aria-label="Change Application Theme"
+              >
+                {currentTheme === "cinnoir-light" ? (
+                  <Sun className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#9A7B44]" />
+                ) : currentTheme === "midnight" ? (
+                  <Moon className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#60A5FA]" />
+                ) : currentTheme === "oled-black" ? (
+                  <Palette className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#D4AF37]" />
+                ) : (
+                  <Palette className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#C5A46D]" />
+                )}
+              </button>
+
+              {themeDropdownOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setThemeDropdownOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="absolute right-0 mt-2 w-48 rounded-xl bg-[#141418] border border-white/10 shadow-2xl z-50 p-1.5 space-y-1 animate-fade-in text-xs">
+                    <div className="px-2.5 py-1 text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
+                      Theme Switcher
+                    </div>
+                    {[
+                      { id: "cinnoir-dark", label: "CINNOIR Dark", dot: "#09090B" },
+                      { id: "cinnoir-light", label: "CINNOIR Light", dot: "#F6F4EE" },
+                      { id: "midnight", label: "Midnight Navy", dot: "#060913" },
+                      { id: "oled-black", label: "OLED True Black", dot: "#000000" },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setTheme(t.id as CinnoirTheme);
+                          setThemeDropdownOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                          currentTheme === t.id
+                            ? "bg-[#C5A46D]/15 text-[#C5A46D] font-semibold"
+                            : "text-[#EDEAE3]/80 hover:text-[#EDEAE3] hover:bg-white/5"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span
+                            className="w-3 h-3 rounded-full border border-white/20 inline-block shadow-sm"
+                            style={{ backgroundColor: t.dot }}
+                          />
+                          <span>{t.label}</span>
+                        </span>
+                        {currentTheme === t.id && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D]" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* 7. Settings Modal Trigger */}
             <button
               onClick={openSettings}
               className="w-8 h-8 xl:w-8.5 xl:h-8.5 rounded-lg border border-white/8 bg-[#17171B]/70 hover:bg-[#17171B] hover:border-[#C5A46D]/40 text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center transition-colors cursor-pointer"
@@ -457,6 +530,33 @@ export default function Navbar() {
                 <Bell className="w-4 h-4 text-[#C5A46D]" />
                 <span>Alerts ({unreadNotificationsCount})</span>
               </button>
+            </div>
+
+            {/* Mobile Theme Selection Row */}
+            <div className="pt-2">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] mb-1.5 block">
+                Visual Atmosphere Theme
+              </span>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { id: "cinnoir-dark", label: "Dark" },
+                  { id: "cinnoir-light", label: "Light" },
+                  { id: "midnight", label: "Navy" },
+                  { id: "oled-black", label: "OLED" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setTheme(t.id as CinnoirTheme)}
+                    className={`py-2 px-1 rounded-lg border text-center text-[11px] font-medium transition-all ${
+                      currentTheme === t.id
+                        ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] font-bold"
+                        : "bg-[#17171B] border-white/8 text-[#77777F]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}

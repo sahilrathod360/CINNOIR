@@ -16,7 +16,7 @@ import {
   Tv,
 } from "lucide-react";
 import { UserProfile, MediaItem } from "@/types";
-import { MOCK_MEDIA, MOCK_GENRES } from "@/data/mockData";
+import { MOCK_GENRES } from "@/data/mockData";
 import { requestJson } from "@/lib/api-client";
 
 interface EditProfileModalProps {
@@ -50,7 +50,7 @@ export default function EditProfileModal({
       userProfile.favoriteMovieIds?.length
         ? userProfile.favoriteMovieIds
         : userProfile.favoriteMediaIds.filter(
-            (id) => (mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id))?.type === "movie"
+            (id) => mediaCatalog[id]?.type === "movie"
           )
     )
   );
@@ -60,7 +60,7 @@ export default function EditProfileModal({
       userProfile.favoriteTVIds?.length
         ? userProfile.favoriteTVIds
         : userProfile.favoriteMediaIds.filter(
-            (id) => (mediaCatalog[id] || MOCK_MEDIA.find((m) => m.id === id))?.type === "tv"
+            (id) => mediaCatalog[id]?.type === "tv"
           )
     )
   );
@@ -129,7 +129,7 @@ export default function EditProfileModal({
 
   const favoriteMedia = (ids: string[]) =>
     ids
-      .map((id) => mediaCatalog[id] || MOCK_MEDIA.find((item) => item.id === id))
+      .map((id) => mediaCatalog[id])
       .filter((item): item is MediaItem => Boolean(item));
 
   const moveFavorite = (type: "movie" | "tv", index: number, direction: "up" | "down") => {

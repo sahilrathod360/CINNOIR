@@ -18,11 +18,8 @@ import {
   LetterboxdImportSummary,
   TasteAnchorItem,
   RecommendationFeedbackType,
+  CinnoirTheme,
 } from "@/types";
-import {
-  MOCK_REVIEWS,
-  MOCK_CUSTOM_LISTS,
-} from "@/data/mockData";
 
 export interface StoredRating {
   mediaId: string;
@@ -175,6 +172,7 @@ interface CinnoirStoreState {
 
   // Persistent User Settings
   userSettings: UserSettings;
+  setTheme: (theme: CinnoirTheme) => void;
   updateSettings: <K extends keyof UserSettings>(section: K, values: Partial<UserSettings[K]>) => void;
 
   // Toasts
@@ -346,6 +344,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           isPrivate: false,
         },
         appearance: {
+          theme: "cinnoir-dark",
           accentColor: "gold",
           animationIntensity: "full",
         },
@@ -366,6 +365,44 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         },
       },
 
+      setTheme: (theme: CinnoirTheme) => {
+        let activeTheme = theme;
+        if (theme === "system" && typeof window !== "undefined") {
+          activeTheme = window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "cinnoir-light"
+            : "cinnoir-dark";
+        }
+        if (typeof document !== "undefined") {
+          document.documentElement.setAttribute("data-theme", activeTheme);
+          if (activeTheme === "cinnoir-light") {
+            document.documentElement.classList.remove("dark");
+            document.documentElement.classList.add("light");
+          } else {
+            document.documentElement.classList.add("dark");
+            document.documentElement.classList.remove("light");
+          }
+        }
+        if (typeof window !== "undefined") {
+          localStorage.setItem("cinnoir_theme", theme);
+        }
+        set((state) => ({
+          userSettings: {
+            ...state.userSettings,
+            appearance: {
+              ...state.userSettings.appearance,
+              theme,
+            },
+          },
+        }));
+        if (get().currentUser) {
+          fetch("/api/user/settings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ theme }),
+          }).catch(() => {});
+        }
+      },
+
       updateSettings: (section, values) => {
         set((state) => ({
           userSettings: {
@@ -376,7 +413,46 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             },
           },
         }));
-        get().showToast("Settings Saved", "Your preferences are now active.", "gold");
+
+        // Apply appearance changes to DOM immediately
+        if (section === "appearance") {
+          const appVals = values as Partial<UserSettings["appearance"]>;
+          if (appVals.theme) {
+            get().setTheme(appVals.theme);
+          }
+        }
+
+        // Apply accessibility changes to DOM immediately
+        if (section === "accessibility") {
+          const accVals = values as Partial<UserSettings["accessibility"]>;
+          if (typeof accVals.reduceMotion === "boolean" && typeof document !== "undefined") {
+            document.documentElement.setAttribute("data-reduce-motion", String(accVals.reduceMotion));
+          }
+        }
+
+        // Sync to Supabase if authenticated
+        if (get().currentUser) {
+          const currentSettings = get().userSettings;
+          fetch("/api/user/settings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              accentColor: currentSettings.appearance.accentColor,
+              animationIntensity: currentSettings.appearance.animationIntensity,
+              theme: currentSettings.appearance.theme,
+              movieReminders: currentSettings.notifications.movieReminders,
+              episodeReminders: currentSettings.notifications.episodeReminders,
+              inAppAlerts: currentSettings.notifications.inAppAlerts,
+              preferredLanguage: currentSettings.playback.preferredLanguage,
+              preferredCountry: currentSettings.playback.preferredCountry,
+              reduceMotion: currentSettings.accessibility.reduceMotion,
+              spoilerBlur: currentSettings.accessibility.spoilerBlur,
+              largeText: currentSettings.accessibility.largeText,
+            }),
+          }).catch((err) => {
+            console.error("Failed to sync settings to Supabase:", err);
+          });
+        }
       },
 
       // Modal Drawer UI states
@@ -437,8 +513,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                   ? {
                       userRatings: {},
                       watchlist: {},
-                      reviews: [...MOCK_REVIEWS],
-                      customLists: [...MOCK_CUSTOM_LISTS],
+                      reviews: [],
+                      customLists: [],
                       thisOrThatVotes: [],
                       trackedMovies: {},
                       trackedShows: {},
@@ -457,9 +533,42 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 fetch("/api/user/watchlist").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/tracker").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/library?pageSize=100").then((r) => (r.ok ? r.json() : null)),
+                fetch("/api/user/settings").then((r) => (r.ok ? r.json() : null)),
               ])
-                .then(([ratingsData, watchlistData, trackerData, libraryData]) => {
+                .then(([ratingsData, watchlistData, trackerData, libraryData, settingsData]) => {
                   const updates: Record<string, unknown> = {};
+
+                  // Hydrate user settings from Supabase
+                  if (settingsData?.settings) {
+                    const s = settingsData.settings;
+                    const curSettings = get().userSettings;
+                    const fetchedTheme = (settingsData.theme as CinnoirTheme) || curSettings.appearance.theme || "cinnoir-dark";
+                    updates.userSettings = {
+                      ...curSettings,
+                      appearance: {
+                        ...curSettings.appearance,
+                        accentColor: s.accent_color || curSettings.appearance.accentColor,
+                        animationIntensity: s.animation_intensity || curSettings.appearance.animationIntensity,
+                        theme: fetchedTheme,
+                      },
+                      notifications: {
+                        movieReminders: s.movie_reminders_enabled ?? curSettings.notifications.movieReminders,
+                        episodeReminders: s.episode_reminders_enabled ?? curSettings.notifications.episodeReminders,
+                        inAppAlerts: s.in_app_alerts_enabled ?? curSettings.notifications.inAppAlerts,
+                      },
+                      playback: {
+                        preferredLanguage: s.preferred_language || curSettings.playback.preferredLanguage,
+                        preferredCountry: s.preferred_country || curSettings.playback.preferredCountry,
+                        defaultContentType: curSettings.playback.defaultContentType,
+                      },
+                      accessibility: {
+                        reduceMotion: s.reduce_motion ?? curSettings.accessibility.reduceMotion,
+                        spoilerBlur: s.spoiler_blur ?? curSettings.accessibility.spoilerBlur,
+                        largeText: s.large_text ?? curSettings.accessibility.largeText,
+                      },
+                    };
+                    get().setTheme(fetchedTheme);
+                  }
                   if (ratingsData?.ratings && Array.isArray(ratingsData.ratings) && ratingsData.ratings.length > 0) {
                     const ratingsMap: Record<string, { mediaId: string; rating: StarRatingValue; ratedAt: string }> = {};
                     ratingsData.ratings.forEach((r: { media_id: string; rating: number; rated_at: string }) => {
@@ -601,8 +710,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               currentUser: null,
               userRatings: {},
               watchlist: {},
-              reviews: [...MOCK_REVIEWS],
-              customLists: [...MOCK_CUSTOM_LISTS],
+              reviews: [],
+              customLists: [],
               thisOrThatVotes: [],
               trackedMovies: {},
               trackedShows: {},
@@ -622,8 +731,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           currentUser: null,
           userRatings: {},
           watchlist: {},
-          reviews: [...MOCK_REVIEWS],
-          customLists: [...MOCK_CUSTOM_LISTS],
+          reviews: [],
+          customLists: [],
           thisOrThatVotes: [],
           trackedMovies: {},
           trackedShows: {},
@@ -811,7 +920,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         });
       },
 
-      reviews: MOCK_REVIEWS,
+      reviews: [],
 
       addReview: (reviewData) => {
         const newReview: UserReview = {
@@ -841,7 +950,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         }));
       },
 
-      customLists: MOCK_CUSTOM_LISTS,
+      customLists: [],
 
       createCustomList: (title, description, isPrivate, initialItemIds = []) => {
         const id = `list-${Date.now()}`;
@@ -1355,6 +1464,10 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
 
       activeToast: null,
       showToast: (title, message, type = "gold") => {
+        // Honor user setting: inAppAlerts
+        const alertsEnabled = get().userSettings?.notifications?.inAppAlerts ?? true;
+        if (!alertsEnabled) return;
+
         set({
           activeToast: {
             id: String(Date.now()),

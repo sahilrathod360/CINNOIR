@@ -17,8 +17,11 @@ import { useHydrated } from "@/hooks/useHydrated";
 
 export default function HomeFeatureTeasers() {
   const isHydrated = useHydrated();
-  const { thisOrThatVotes, recordThisOrThatVote } = useCinnoirStore();
+  const { thisOrThatVotes, recordThisOrThatVote, calculateLiveTasteProfile, userRatings } = useCinnoirStore();
   const sampleMatch = MOCK_THIS_OR_THAT_MATCHUPS[0];
+
+  const liveProfile = isHydrated ? calculateLiveTasteProfile() : null;
+  const ratingCount = isHydrated ? Object.keys(userRatings).length : 0;
 
   const currentVote = isHydrated
     ? thisOrThatVotes.find((v) => v.matchupId === sampleMatch.id)
@@ -51,29 +54,41 @@ export default function HomeFeatureTeasers() {
             <div className="p-4 rounded-xl bg-[#09090B]/80 border border-white/8 space-y-3 mb-6">
               <div className="flex items-center justify-between">
                 <span className="text-xs uppercase tracking-wider text-[#C5A46D] font-mono">
-                  Sample Archetype
+                  {liveProfile ? "Your Live Archetype" : "Taste Calibrator"}
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3]">
-                  94% Confidence
+                <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3] font-mono">
+                  {liveProfile ? `${liveProfile.confidenceScore}% Confidence` : `${ratingCount} Titles Rated`}
                 </span>
               </div>
               <div className="font-cinzel text-base font-semibold text-[#EDEAE3]">
-                The Psychological Explorer
+                {liveProfile ? liveProfile.archetype.title : "Calibrate Your Cinematic DNA"}
               </div>
-              <div className="grid grid-cols-3 gap-2 text-[11px] pt-1 border-t border-white/5 text-[#77777F]">
-                <div>
-                  <span className="block text-[#EDEAE3] font-semibold">92%</span>
-                  <span>Plot Twists</span>
+              {liveProfile ? (
+                <div className="grid grid-cols-3 gap-2 text-[11px] pt-1 border-t border-white/5 text-[#77777F]">
+                  <div>
+                    <span className="block text-[#EDEAE3] font-semibold">
+                      {liveProfile.topGenres[0]?.percentage || 40}%
+                    </span>
+                    <span className="truncate block">{liveProfile.topGenres[0]?.name || "Primary"}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[#EDEAE3] font-semibold">
+                      {liveProfile.topGenres[1]?.percentage || 25}%
+                    </span>
+                    <span className="truncate block">{liveProfile.topGenres[1]?.name || "Secondary"}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[#EDEAE3] font-semibold uppercase">
+                      {liveProfile.pacingPreference || "Atmospheric"}
+                    </span>
+                    <span>Pacing</span>
+                  </div>
                 </div>
-                <div>
-                  <span className="block text-[#EDEAE3] font-semibold">88%</span>
-                  <span>Unreliable Narrators</span>
-                </div>
-                <div>
-                  <span className="block text-[#EDEAE3] font-semibold">85%</span>
-                  <span>Atmospheric Dread</span>
-                </div>
-              </div>
+              ) : (
+                <p className="text-[11px] pt-1 border-t border-white/5 text-[#77777F] leading-relaxed">
+                  Rate 5 titles or complete the 60-second interview to generate your bespoke psychological profile.
+                </p>
+              )}
             </div>
           </div>
 

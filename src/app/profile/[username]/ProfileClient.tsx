@@ -35,7 +35,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { MOCK_MEDIA, MOCK_GENRES } from "@/data/mockData";
+import { MOCK_GENRES } from "@/data/mockData";
 import { MediaItem, StarRatingValue } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 import MediaImage from "@/components/media/MediaImage";
@@ -383,7 +383,7 @@ export default function ProfileClient({
 
     return Object.entries(userRatings)
       .map(([mediaId, rec]) => {
-        const item = mediaCatalog[mediaId] || MOCK_MEDIA.find((m) => m.id === mediaId);
+        const item = mediaCatalog[mediaId];
         return item
           ? {
               media: item,
@@ -455,7 +455,7 @@ export default function ProfileClient({
       ...(userProfile.favoriteTVIds || []),
     ];
     const missingIds = Array.from(new Set(allIds)).filter(
-      (id) => !hydratedProfileIdsRef.current.has(id) && !mediaCatalog[id] && !MOCK_MEDIA.some((m) => m.id === id)
+      (id) => !hydratedProfileIdsRef.current.has(id) && !mediaCatalog[id]
     );
     if (missingIds.length === 0) return;
 
@@ -501,8 +501,6 @@ export default function ProfileClient({
       ids
         .map((id) => {
           if (mediaCatalog[id]) return mediaCatalog[id];
-          const mock = MOCK_MEDIA.find((item) => item.id === id);
-          if (mock) return mock;
           const libItem = libraryData?.items?.find((item: any) => item.mediaId === id);
           if (libItem) {
             return {
@@ -1384,7 +1382,7 @@ export default function ProfileClient({
                 Include Titles from Catalog
               </label>
               <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
-                {Object.values(mediaCatalog).concat(MOCK_MEDIA.filter((m) => !mediaCatalog[m.id])).map((item) => {
+                {Object.values(mediaCatalog).map((item) => {
                   const isSelected = selectedMediaForList.includes(item.id);
                   return (
                     <div

@@ -46,7 +46,16 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${cinzel.variable} ${plusJakarta.variable} dark antialiased`}
+      data-theme="cinnoir-dark"
+      suppressHydrationWarning
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var s=localStorage.getItem('cinnoir_theme')||'cinnoir-dark';var t=s.replace(/"/g,'');if(t==='system'){t=window.matchMedia('(prefers-color-scheme:light)').matches?'cinnoir-light':'cinnoir-dark';}document.documentElement.setAttribute('data-theme',t);if(t==='cinnoir-light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light');}else{document.documentElement.classList.add('dark');document.documentElement.classList.remove('light');}}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body className="min-h-screen bg-[#09090B] text-[#EDEAE3] flex flex-col font-jakarta selection:bg-[#C5A46D]/20 selection:text-[#EDEAE3] relative">
         {/* Living 3D Cinematic Atmosphere Background */}
         <CinematicLivingBackground />
