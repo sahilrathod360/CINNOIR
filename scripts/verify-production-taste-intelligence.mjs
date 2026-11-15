@@ -69,9 +69,10 @@ async function verifyProduction() {
     }),
   });
   const fmtData = await fmtRes.json();
-  const belowThreshold = (fmtData.results || []).filter(
-    (r) => (r.media.communityRating || r.media.tmdbVoteAverage || 0) < minRatingThreshold
-  );
+  const belowThreshold = (fmtData.results || []).filter((r) => {
+    const tenPoint = r.media.tmdbVoteAverage || (r.media.communityRating ? r.media.communityRating * 2 : 0);
+    return tenPoint < minRatingThreshold;
+  });
   assert(
     fmtRes.status === 200 && fmtData.results?.length > 0 && belowThreshold.length === 0,
     5,
