@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function GET(req: NextRequest) {
   const { searchParams, origin } = new URL(req.url);
   const code = searchParams.get("code");
   const next = searchParams.get("next") ?? "/";
+
+  if (!isSupabaseConfigured()) {
+    return NextResponse.redirect(`${origin}/?auth_error=unconfigured`);
+  }
 
   if (code) {
     const supabase = await createClient();

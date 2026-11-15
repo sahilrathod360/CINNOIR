@@ -270,6 +270,15 @@ const slugToTmdbIdCache = new Map<string, number>();
 const movieDetailsCache = new Map<string, { movie: MediaItem; related: MediaItem[] }>();
 const tvDetailsCache = new Map<string, { show: MediaItem; related: MediaItem[] }>();
 const seasonEpisodesCache = new Map<string, TVSeason>();
+const resolvedMediaCache = new Map<string, {
+  tmdbId: number;
+  posterPath: string | null;
+  backdropPath: string | null;
+  genres: string[];
+  overview: string;
+  releaseYear?: number;
+  title: string;
+} | null>();
 
 /**
  * Universal Server-safe TMDB API fetcher
@@ -473,7 +482,7 @@ export function normalizeTMDBMovie(
     cast,
     crew,
     posterUrl: tmdbImage(dto.poster_path, "w500"),
-    backdropUrl: tmdbImage(dto.backdrop_path, "original"),
+    backdropUrl: tmdbImage(dto.backdrop_path, "w1280"),
     trailerUrl,
     communityRating,
     communityVotesCount: dto.vote_count || 500,
@@ -581,7 +590,7 @@ export function normalizeTMDBTV(
     cast,
     crew,
     posterUrl: tmdbImage(dto.poster_path, "w500"),
-    backdropUrl: tmdbImage(dto.backdrop_path, "original"),
+    backdropUrl: tmdbImage(dto.backdrop_path, "w1280"),
     trailerUrl,
     communityRating,
     communityVotesCount: dto.vote_count || 500,
@@ -1183,6 +1192,11 @@ export const MediaDataService = {
   } | null> {
     if (!title || !title.trim()) return null;
     const cleanTitle = title.trim();
+    const cacheKey = `${mediaType}::${cleanTitle.toLowerCase()}::${year || "noyear"}`;
+
+    if (resolvedMediaCache.has(cacheKey)) {
+      return resolvedMediaCache.get(cacheKey)!;
+    }
 
     if (mediaType === "tv") {
       let searchRes = year
@@ -1213,7 +1227,7 @@ export const MediaDataService = {
           .map((id) => TMDB_GENRES_MAP[id])
           .filter(Boolean) as string[];
 
-        return {
+        const resolved = {
           tmdbId: match.id,
           posterPath: match.poster_path || null,
           backdropPath: match.backdrop_path || null,
@@ -1222,7 +1236,10 @@ export const MediaDataService = {
           releaseYear: match.first_air_date ? parseInt(match.first_air_date.slice(0, 4), 10) : year,
           title: match.name || cleanTitle,
         };
+        resolvedMediaCache.set(cacheKey, resolved);
+        return resolved;
       }
+      resolvedMediaCache.set(cacheKey, null);
       return null;
     }
 
@@ -1255,7 +1272,7 @@ export const MediaDataService = {
         .map((id) => TMDB_GENRES_MAP[id])
         .filter(Boolean) as string[];
 
-      return {
+      const resolved = {
         tmdbId: match.id,
         posterPath: match.poster_path || null,
         backdropPath: match.backdrop_path || null,
@@ -1264,8 +1281,11 @@ export const MediaDataService = {
         releaseYear: match.release_date ? parseInt(match.release_date.slice(0, 4), 10) : year,
         title: match.title || cleanTitle,
       };
+      resolvedMediaCache.set(cacheKey, resolved);
+      return resolved;
     }
 
+    resolvedMediaCache.set(cacheKey, null);
     return null;
   },
 

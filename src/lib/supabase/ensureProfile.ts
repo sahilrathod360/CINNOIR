@@ -126,12 +126,11 @@ export async function ensureUserProfile(
   }
 
   // 4. Also ensure default user_settings row exists (idempotent, never overwrites)
-  try {
-    await supabase
+  const { error: settingsError } = await supabase
       .from("user_settings")
       .upsert({ user_id: user.id }, { onConflict: "user_id" });
-  } catch {
-    // Graceful ignore
+  if (settingsError) {
+    console.error("ensureUserProfile: settings initialization failed:", settingsError.message);
   }
 
   return createdProfile || null;

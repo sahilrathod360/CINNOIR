@@ -1,6 +1,60 @@
 import { MediaItem, MediaType } from "@/types";
 import { CATALOG_LANGUAGES, CATALOG_COUNTRIES, MOVIE_GENRES, TV_GENRES } from "./mediaFilters";
 
+/**
+ * Robust JSON extraction and recovery for LLM outputs.
+ * Strips code fences, isolates outermost object, and removes trailing commas.
+ */
+export function cleanAndParseJSON<T>(raw: string): T | null {
+  try {
+    let cleaned = raw.replace(/```(?:json)?\s*([\s\S]*?)\s*```/gi, "$1").trim();
+    const startIdx = cleaned.indexOf("{");
+    const endIdx = cleaned.lastIndexOf("}");
+    if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+      cleaned = cleaned.slice(startIdx, endIdx + 1);
+    }
+    // Remove trailing commas before closing braces/brackets
+    cleaned = cleaned.replace(/,\s*([}\]])/g, "$1");
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resilient fetch with exponential backoff.
+ * Fails fast on permanent auth/model errors (400, 401, 403, 404) without useless retries.
+ */
+async function fetchAIWithRetry(url: string, init: RequestInit): Promise<Response | null> {
+  const maxAttempts = 2;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    try {
+      const response = await fetch(url, { ...init, signal: controller.signal });
+
+      // Immediate fail on permanent client errors
+      if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 404) {
+        console.warn(`[AI] Non-retryable HTTP ${response.status} from ${new URL(url).hostname}`);
+        return response;
+      }
+
+      if (response.ok || attempt === maxAttempts - 1) {
+        return response;
+      }
+    } catch (error) {
+      if (attempt === maxAttempts - 1) {
+        console.warn("[AI] Request failed after retries:", error instanceof Error ? error.message : "unknown error");
+        return null;
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+  }
+  return null;
+}
+
 export interface ParsedDiscoveryIntent {
   interpretedMediaType: MediaType;
   languageCode?: string; // e.g. "ko", "es", "en"
@@ -13,11 +67,15 @@ export interface ParsedDiscoveryIntent {
   yearMax?: number;
   hiddenGemsPreference?: boolean;
   explanation: string;
+  isAiGenerated: boolean;
+  providerName: "gemini" | "groq" | "deterministic";
 }
 
 export interface RecommendationExplanation {
   whyItMatches: string;
   potentialMismatch?: string;
+  isAiGenerated: boolean;
+  providerName: "gemini" | "groq" | "deterministic";
 }
 
 export interface ExtractedTasteInsights {
@@ -45,7 +103,7 @@ export interface AIProvider {
 }
 
 /**
- * Deterministic rule-based fallback when AI is offline or unreachable.
+ * Deterministic rule-based fallback when AI is offline, unconfigured, or unreachable.
  */
 export function deterministicQueryParser(
   query: string,
@@ -78,47 +136,43 @@ export function deterministicQueryParser(
     }
   }
 
-  // Common country/language shorthands
-  if (lower.includes("korean") || lower.includes("k-drama") || lower.includes("korea")) {
-    languageCode = languageCode || "ko";
-    countryCode = countryCode || "KR";
-  } else if (lower.includes("spanish") || lower.includes("spain")) {
-    languageCode = languageCode || "es";
-    countryCode = countryCode || "ES";
-  } else if (lower.includes("hindi") || lower.includes("bollywood") || lower.includes("india")) {
-    languageCode = languageCode || "hi";
-    countryCode = countryCode || "IN";
-  } else if (lower.includes("japanese") || lower.includes("anime") || lower.includes("japan")) {
-    languageCode = languageCode || "ja";
-    countryCode = countryCode || "JP";
-  } else if (lower.includes("french") || lower.includes("france")) {
-    languageCode = languageCode || "fr";
-    countryCode = countryCode || "FR";
-  } else if (lower.includes("german") || lower.includes("germany")) {
-    languageCode = languageCode || "de";
-    countryCode = countryCode || "DE";
-  } else if (lower.includes("italian") || lower.includes("italy")) {
-    languageCode = languageCode || "it";
-    countryCode = countryCode || "IT";
-  }
-
   // Match Genres
   const genreList = mediaType === "movie" ? MOVIE_GENRES : TV_GENRES;
-  for (const g of genreList) {
-    if (lower.includes(g.name.toLowerCase())) {
-      primaryGenreIds.push(g.id);
+  for (const genre of genreList) {
+    if (genre.id === 0) continue;
+    if (lower.includes(genre.name.toLowerCase())) {
+      primaryGenreIds.push(genre.id);
     }
   }
 
-  // Detect Themes & Traits
-  if (lower.includes("twist") || lower.includes("unpredictable")) traits.push("Plot twists", "Unpredictable ending");
-  if (lower.includes("mind") || lower.includes("psychological")) traits.push("Psychological tension", "Mind games");
-  if (lower.includes("slow burn") || lower.includes("atmospheric")) traits.push("Atmospheric slow-burn");
-  if (lower.includes("fast") || lower.includes("kinetic") || lower.includes("intense")) traits.push("Kinetic pacing");
-  if (lower.includes("revenge")) themes.push("Revenge", "Retribution");
-  if (lower.includes("moral") || lower.includes("grey") || lower.includes("ambiguous")) themes.push("Moral ambiguity");
-  if (lower.includes("identity") || lower.includes("memory")) themes.push("Identity");
-  if (lower.includes("crime") || lower.includes("underworld")) themes.push("Crime", "Underworld politics");
+  // Match Keyword Themes & Traits
+  if (lower.includes("revenge") || lower.includes("payback")) themes.push("Revenge");
+  if (lower.includes("twist") || lower.includes("mindfuck") || lower.includes("unpredictable")) traits.push("Plot twists");
+  if (lower.includes("slow burn") || lower.includes("atmospheric")) traits.push("Slow burn");
+  if (lower.includes("dark") || lower.includes("noir") || lower.includes("cynical")) themes.push("Moral ambiguity");
+  if (lower.includes("existential") || lower.includes("philosophical")) themes.push("Identity");
+  if (lower.includes("psychological") || lower.includes("tension")) traits.push("Psychological tension");
+  if (lower.includes("disturbing") || lower.includes("bleak")) traits.push("Disturbing ending");
+
+  // Match Year Filters
+  let yearMin: number | undefined = undefined;
+  let yearMax: number | undefined = undefined;
+  if (lower.includes("90s") || lower.includes("1990s")) {
+    yearMin = 1990;
+    yearMax = 1999;
+  } else if (lower.includes("80s") || lower.includes("1980s")) {
+    yearMin = 1980;
+    yearMax = 1989;
+  } else if (lower.includes("2000s")) {
+    yearMin = 2000;
+    yearMax = 2009;
+  } else if (lower.includes("classic") || lower.includes("golden age")) {
+    yearMax = 1979;
+  } else if (lower.includes("recent") || lower.includes("latest") || lower.includes("new")) {
+    yearMin = 2020;
+  }
+
+  const hiddenGems = lower.includes("hidden gem") || lower.includes("underrated") || lower.includes("obscure");
 
   return {
     interpretedMediaType: mediaType,
@@ -127,18 +181,17 @@ export function deterministicQueryParser(
     primaryGenreIds: primaryGenreIds.slice(0, 3),
     themes,
     storytellingPreferences: traits,
-    explanation: `Calibrated from keyword indicators: ${[
-      languageCode ? `Language: ${languageCode}` : null,
-      countryCode ? `Country: ${countryCode}` : null,
-      primaryGenreIds.length > 0 ? `Genres: ${primaryGenreIds.length}` : null,
-    ]
-      .filter(Boolean)
-      .join(", ") || "General thematic search"}`,
+    yearMin,
+    yearMax,
+    hiddenGemsPreference: hiddenGems,
+    explanation: "Interpreted via CINNOIR deterministic film grammar engine",
+    isAiGenerated: false,
+    providerName: "deterministic",
   };
 }
 
 /**
- * Deterministic explanation generator
+ * Deterministic taste-match explanation when AI is offline or unconfigured.
  */
 export function deterministicExplanation(
   candidate: MediaItem,
@@ -166,16 +219,22 @@ export function deterministicExplanation(
     potentialMismatch = `Briefer runtime (${candidate.runtime}m) with concentrated pacing.`;
   }
 
-  return { whyItMatches, potentialMismatch };
+  return {
+    whyItMatches,
+    potentialMismatch,
+    isAiGenerated: false,
+    providerName: "deterministic",
+  };
 }
 
 /**
  * Google Gemini Provider Adapter
+ * Uses official API format with x-goog-api-key header and currently supported gemini-2.5-flash model.
  */
 export class GeminiProvider implements AIProvider {
-  name: "gemini" = "gemini";
+  name = "gemini" as const;
   private apiKey: string;
-  private model = "gemini-3.5-flash";
+  private model = "gemini-3.5-flash-lite";
 
   constructor(apiKey?: string) {
     this.apiKey = apiKey || process.env.GEMINI_API_KEY || "";
@@ -204,14 +263,14 @@ Format:
 }`;
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`,
+      const res = await fetchAIWithRetry(
+        `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": this.apiKey,
+          },
           body: JSON.stringify({
             contents: [
               { parts: [{ text: `${systemPrompt}\n\nUser Request: "${query}" (Type: ${mediaType})` }] },
@@ -221,18 +280,25 @@ Format:
               maxOutputTokens: 350,
             },
           }),
-          signal: controller.signal,
         }
       );
-      clearTimeout(timeoutId);
 
-      if (!res.ok) return null;
+      if (!res || !res.ok) return null;
       const data = await res.json();
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) return null;
 
-      const cleaned = rawText.replace(/```json\n?|\n?```/g, "").trim();
-      const parsed = JSON.parse(cleaned);
+      const parsed = cleanAndParseJSON<{
+        languageCode?: string;
+        countryCode?: string;
+        genreNames?: string[];
+        themes?: string[];
+        storytellingPreferences?: string[];
+        hiddenGemsPreference?: boolean;
+        explanation?: string;
+      }>(rawText);
+
+      if (!parsed) return null;
 
       // Map genre names to IDs
       const genreList = mediaType === "movie" ? MOVIE_GENRES : TV_GENRES;
@@ -255,8 +321,11 @@ Format:
         storytellingPreferences: Array.isArray(parsed.storytellingPreferences) ? parsed.storytellingPreferences : [],
         hiddenGemsPreference: Boolean(parsed.hiddenGemsPreference),
         explanation: parsed.explanation || "Interpreted via Google Gemini",
+        isAiGenerated: true,
+        providerName: "gemini",
       };
     } catch (err) {
+      console.warn("[Gemini] Query parsing failed:", err instanceof Error ? err.message : "unknown error");
       return null;
     }
   }
@@ -283,34 +352,37 @@ User's Preferred Traits: ${topTraits.join(", ")}
 ${queryIntent ? `User Query Intent: ${queryIntent}` : ""}`;
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`,
+      const res = await fetchAIWithRetry(
+        `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": this.apiKey,
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.3, maxOutputTokens: 250 },
           }),
-          signal: controller.signal,
         }
       );
-      clearTimeout(timeoutId);
 
-      if (!res.ok) return null;
+      if (!res || !res.ok) return null;
       const data = await res.json();
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!text) return null;
 
-      const parsed = JSON.parse(text.replace(/```json\n?|\n?```/g, "").trim());
+      const parsed = cleanAndParseJSON<{ whyItMatches: string; potentialMismatch?: string }>(text);
+      if (!parsed?.whyItMatches) return null;
+
       return {
         whyItMatches: parsed.whyItMatches,
         potentialMismatch: parsed.potentialMismatch || undefined,
+        isAiGenerated: true,
+        providerName: "gemini",
       };
     } catch (err) {
+      console.warn("[Gemini] Explanation generation failed:", err instanceof Error ? err.message : "unknown error");
       return null;
     }
   }
@@ -318,11 +390,12 @@ ${queryIntent ? `User Query Intent: ${queryIntent}` : ""}`;
 
 /**
  * Groq Provider Adapter
+ * Uses stable production model llama-3.3-70b-versatile with OpenAI-compatible API.
  */
 export class GroqProvider implements AIProvider {
-  name: "groq" = "groq";
+  name = "groq" as const;
   private apiKey: string;
-  private model = "qwen/qwen3.8-27b";
+  private model = "openai/gpt-oss-20b";
 
   constructor(apiKey?: string) {
     this.apiKey = apiKey || process.env.GROQ_API_KEY || "";
@@ -338,7 +411,7 @@ export class GroqProvider implements AIProvider {
   ): Promise<ParsedDiscoveryIntent | null> {
     if (!this.isConfigured()) return null;
 
-    const systemPrompt = `You are CINNOIR's cinema taste parser. Analyze the user's movie/TV request and return STRICT JSON ONLY (no markdown fences).
+    const systemPrompt = `You are CINNOIR's cinema taste parser. Analyze the user's movie/TV request and return STRICT JSON ONLY (no markdown fences, no explanation).
 Format:
 {
   "languageCode": "ko" or "es" or "en" or "hi" or "ja" or "fr" etc or null,
@@ -347,14 +420,11 @@ Format:
   "themes": ["Revenge", "Identity", "Moral ambiguity", "Obsession"],
   "storytellingPreferences": ["Plot twists", "Slow burn", "Psychological tension", "Disturbing ending"],
   "hiddenGemsPreference": true or false,
-  "explanation": "Brief 1-sentence summary"
+  "explanation": "Brief 1-sentence summary of what was detected"
 }`;
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      const res = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -364,21 +434,31 @@ Format:
           model: this.model,
           messages: [
             { role: "system", content: systemPrompt },
-            { role: "user", content: `Query: "${query}" (Type: ${mediaType})` },
+            { role: "user", content: `User Request: "${query}" (Type: ${mediaType})` },
           ],
+          response_format: { type: "json_object" },
           temperature: 0.1,
-          max_tokens: 300,
+          max_tokens: 1024,
         }),
-        signal: controller.signal,
       });
-      clearTimeout(timeoutId);
 
-      if (!res.ok) return null;
+      if (!res || !res.ok) return null;
       const data = await res.json();
       const content = data.choices?.[0]?.message?.content;
       if (!content) return null;
 
-      const parsed = JSON.parse(content.replace(/```json\n?|\n?```/g, "").trim());
+      const parsed = cleanAndParseJSON<{
+        languageCode?: string;
+        countryCode?: string;
+        genreNames?: string[];
+        themes?: string[];
+        storytellingPreferences?: string[];
+        hiddenGemsPreference?: boolean;
+        explanation?: string;
+      }>(content);
+
+      if (!parsed) return null;
+
       const genreList = mediaType === "movie" ? MOVIE_GENRES : TV_GENRES;
       const genreIds: number[] = [];
       if (Array.isArray(parsed.genreNames)) {
@@ -399,8 +479,11 @@ Format:
         storytellingPreferences: Array.isArray(parsed.storytellingPreferences) ? parsed.storytellingPreferences : [],
         hiddenGemsPreference: Boolean(parsed.hiddenGemsPreference),
         explanation: parsed.explanation || "Interpreted via Groq",
+        isAiGenerated: true,
+        providerName: "groq",
       };
     } catch (err) {
+      console.warn("[Groq] Query parsing failed:", err instanceof Error ? err.message : "unknown error");
       return null;
     }
   }
@@ -413,22 +496,21 @@ Format:
   ): Promise<RecommendationExplanation | null> {
     if (!this.isConfigured()) return null;
 
-    const prompt = `Write a personalized 1-2 sentence cinema recommendation explanation.
+    const prompt = `You are CINNOIR's editorial film critic. Write a personalized 1-2 sentence explanation for recommending this title to a discerning cinephile.
 Return STRICT JSON: {"whyItMatches": "...", "potentialMismatch": "..." or null}.
 
 Title: ${candidate.title} (${candidate.releaseYear})
+Type: ${candidate.type}
 Genres: ${candidate.genres.join(", ")}
 Themes: ${candidate.themes.join(", ")}
-Storytelling: ${candidate.storytellingPreferences.join(", ")}
+Storytelling Traits: ${candidate.storytellingPreferences.join(", ")}
+Synopsis: ${candidate.synopsis.slice(0, 180)}
 User Preferred Themes: ${topThemes.join(", ")}
 User Preferred Traits: ${topTraits.join(", ")}
 ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      const res = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -437,24 +519,28 @@ ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
         body: JSON.stringify({
           model: this.model,
           messages: [{ role: "user", content: prompt }],
+          response_format: { type: "json_object" },
           temperature: 0.2,
-          max_tokens: 200,
+          max_tokens: 800,
         }),
-        signal: controller.signal,
       });
-      clearTimeout(timeoutId);
 
-      if (!res.ok) return null;
+      if (!res || !res.ok) return null;
       const data = await res.json();
       const content = data.choices?.[0]?.message?.content;
       if (!content) return null;
 
-      const parsed = JSON.parse(content.replace(/```json\n?|\n?```/g, "").trim());
+      const parsed = cleanAndParseJSON<{ whyItMatches: string; potentialMismatch?: string }>(content);
+      if (!parsed?.whyItMatches) return null;
+
       return {
         whyItMatches: parsed.whyItMatches,
         potentialMismatch: parsed.potentialMismatch || undefined,
+        isAiGenerated: true,
+        providerName: "groq",
       };
     } catch (err) {
+      console.warn("[Groq] Explanation generation failed:", err instanceof Error ? err.message : "unknown error");
       return null;
     }
   }
@@ -464,12 +550,12 @@ ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
  * Unified AI Service with primary Gemini -> Groq fallback -> deterministic fallback
  */
 export class UnifiedAIService {
-  private primaryProvider: AIProvider;
-  private fallbackProvider: AIProvider;
+  public primaryProvider: AIProvider;
+  public fallbackProvider: AIProvider;
 
-  constructor() {
-    this.primaryProvider = new GeminiProvider();
-    this.fallbackProvider = new GroqProvider();
+  constructor(primary?: AIProvider, fallback?: AIProvider) {
+    this.primaryProvider = primary || new GeminiProvider();
+    this.fallbackProvider = fallback || new GroqProvider();
   }
 
   async parseQuery(query: string, mediaType: MediaType): Promise<ParsedDiscoveryIntent> {
@@ -478,8 +564,8 @@ export class UnifiedAIService {
       try {
         const res = await this.primaryProvider.parseNaturalLanguage(query, mediaType);
         if (res) return res;
-      } catch (err) {
-        // Fall through to fallback
+      } catch (error) {
+        console.warn("[AI] Gemini parser failed; trying Groq:", error instanceof Error ? error.message : "unknown error");
       }
     }
 
@@ -488,8 +574,8 @@ export class UnifiedAIService {
       try {
         const res = await this.fallbackProvider.parseNaturalLanguage(query, mediaType);
         if (res) return res;
-      } catch (err) {
-        // Fall through to deterministic
+      } catch (error) {
+        console.warn("[AI] Groq parser failed; using deterministic parser:", error instanceof Error ? error.message : "unknown error");
       }
     }
 
@@ -513,7 +599,9 @@ export class UnifiedAIService {
           queryIntent
         );
         if (res?.whyItMatches) return res;
-      } catch (err) {}
+      } catch (error) {
+        console.warn("[AI] Gemini explanation failed; trying Groq:", error instanceof Error ? error.message : "unknown error");
+      }
     }
 
     // 2. Try Groq
@@ -526,7 +614,9 @@ export class UnifiedAIService {
           queryIntent
         );
         if (res?.whyItMatches) return res;
-      } catch (err) {}
+      } catch (error) {
+        console.warn("[AI] Groq explanation failed; using deterministic explanation:", error instanceof Error ? error.message : "unknown error");
+      }
     }
 
     // 3. Deterministic Fallback

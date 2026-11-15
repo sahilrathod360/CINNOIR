@@ -155,13 +155,26 @@ export async function POST(req: NextRequest) {
       case "update_show_status": {
         const { error } = await supabase
           .from("tracked_shows")
-          .update({
-            status: payload.status,
-            last_watched_at: new Date().toISOString(),
-          })
-          .eq("user_id", user.id)
-          .eq("media_id", payload.mediaId);
+          .upsert(
+            {
+              user_id: user.id,
+              media_id: payload.mediaId,
+              status: payload.status,
+              last_watched_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id,media_id" }
+          );
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+        if (payload.status === "completed") {
+          await syncLibraryItem(supabase, {
+            userId: user.id,
+            mediaId: payload.mediaId,
+            mediaType: "tv",
+            isWatched: true,
+          });
+        }
+
         return NextResponse.json({ success: true, action: "update_show_status" });
       }
 
@@ -215,6 +228,17 @@ export async function POST(req: NextRequest) {
             .from("tracked_episodes")
             .upsert(rows, { onConflict: "user_id,media_id,season_number,episode_number" });
           if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+          // Also ensure show exists in tracked_shows
+          await supabase.from("tracked_shows").upsert(
+            {
+              user_id: user.id,
+              media_id: payload.mediaId,
+              status: "watching",
+              last_watched_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id,media_id" }
+          );
         } else {
           const { error } = await supabase
             .from("tracked_episodes")

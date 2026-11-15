@@ -1,7 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = 'https://eqskfubuvwhctyojkcru.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVxc2tmdWJ1dndoY3R5b2prY3J1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM4NjUwMDEsImV4cCI6MjEwOTQ0MTAwMX0.Jx59ls2jZlAxzZwXkLuvrHygOSk576Ufk9ne88azuRY';
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  console.log("[SKIPPED] Missing NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in local environment.");
+  console.log("Reason: Live database testing requires Supabase project credentials.");
+  process.exit(0);
+}
 
 console.log('===============================================================');
 console.log('CINNOIR — MULTI-ACCOUNT ISOLATION & UNIVERSAL ARCHITECTURE TEST');

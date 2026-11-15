@@ -315,7 +315,13 @@ export default function ProfileClient({
   const totalEpisodesWatched = useMemo(() => {
     let count = 0;
     Object.values(trackedShows).forEach((s) => {
-      count += s.watchedEpisodeIds.length;
+      const unique = new Set(
+        s.watchedEpisodeIds.map((id) => {
+          const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+          return m ? `s${m[1]}-e${m[2]}`.toLowerCase() : id.toLowerCase();
+        })
+      );
+      count += unique.size;
     });
     return count;
   }, [trackedShows]);

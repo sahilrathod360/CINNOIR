@@ -495,7 +495,14 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                     const existingRatings = (updates.userRatings as Record<string, { mediaId: string; rating: StarRatingValue; ratedAt: string }>) || { ...get().userRatings };
                     const existingWatch = (updates.watchlist as Record<string, StoredWatchlistItem>) || { ...get().watchlist };
 
-                    libraryData.items.forEach((it: any) => {
+                    libraryData.items.forEach((it: {
+                      mediaId: string;
+                      tmdbId?: number;
+                      rating?: number;
+                      watchedDate?: string;
+                      isWatched?: boolean;
+                      inWatchlist?: boolean;
+                    }) => {
                       if (it.rating && it.rating > 0) {
                         const star = Math.min(5, Math.max(1, Math.round(it.rating))) as StarRatingValue;
                         existingRatings[it.mediaId] = {
@@ -554,9 +561,14 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                       const episodes = epList.filter((ep: { media_id: string }) => ep.media_id === s.media_id);
                       showMap[s.media_id] = {
                         mediaId: s.media_id,
-                        status: s.status as any,
-                        watchedEpisodeIds: episodes.map((e: { episode_id?: string; season_number?: number; episode_number?: number }) => 
-                          e.episode_id || `s${e.season_number}-e${e.episode_number}`
+                        status: s.status as TrackedShowStatus,
+                        watchedEpisodeIds: Array.from(
+                          new Set(
+                            episodes.map(
+                              (e: { episode_id?: string; season_number?: number; episode_number?: number }) =>
+                                `s${e.season_number ?? 1}-e${e.episode_number ?? 1}`
+                            )
+                          )
                         ),
                         trackedAt: s.tracked_at,
                       };
@@ -627,6 +639,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       userRatings: { ...INITIAL_USER_RATINGS },
 
       setRating: (mediaId, rating) => {
+        const previousRating = get().userRatings[mediaId];
         set((state) => ({
           userRatings: {
             ...state.userRatings,
@@ -643,7 +656,26 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ mediaId, rating }),
-          }).catch(() => {});
+          })
+            .then(async (response) => {
+              if (!response.ok) {
+                const data = await response.json().catch(() => null);
+                throw new Error(data?.error || "Rating could not be saved.");
+              }
+            })
+            .catch((error: unknown) => {
+              set((state) => {
+                const next = { ...state.userRatings };
+                if (previousRating) next[mediaId] = previousRating;
+                else delete next[mediaId];
+                return { userRatings: next };
+              });
+              get().showToast(
+                "Rating not saved",
+                error instanceof Error ? error.message : "Please try again.",
+                "crimson"
+              );
+            });
         }
 
         const media = get().mediaCatalog[mediaId];
@@ -681,6 +713,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
 
       setWatchlistStatus: (mediaId, status) => {
         const media = get().mediaCatalog[mediaId];
+        const previousItem = get().watchlist[mediaId];
         if (!status) {
           set((state) => {
             const next = { ...state.watchlist };
@@ -690,7 +723,25 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           if (get().currentUser) {
             fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(mediaId)}`, {
               method: "DELETE",
-            }).catch(() => {});
+            })
+              .then(async (response) => {
+                if (!response.ok) {
+                  const data = await response.json().catch(() => null);
+                  throw new Error(data?.error || "Library item could not be removed.");
+                }
+              })
+              .catch((error: unknown) => {
+                if (previousItem) {
+                  set((state) => ({
+                    watchlist: { ...state.watchlist, [mediaId]: previousItem },
+                  }));
+                }
+                get().showToast(
+                  "Library update failed",
+                  error instanceof Error ? error.message : "Please try again.",
+                  "crimson"
+                );
+              });
           }
           get().showToast("Removed from library", media?.title, "default");
           return;
@@ -716,7 +767,26 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ mediaId, status }),
-          }).catch(() => {});
+          })
+            .then(async (response) => {
+              if (!response.ok) {
+                const data = await response.json().catch(() => null);
+                throw new Error(data?.error || "Watchlist update could not be saved.");
+              }
+            })
+            .catch((error: unknown) => {
+              set((state) => {
+                const next = { ...state.watchlist };
+                if (previousItem) next[mediaId] = previousItem;
+                else delete next[mediaId];
+                return { watchlist: next };
+              });
+              get().showToast(
+                "Watchlist update failed",
+                error instanceof Error ? error.message : "Please try again.",
+                "crimson"
+              );
+            });
         }
 
         const statusLabels: Record<WatchlistStatus, string> = {
@@ -1047,18 +1117,43 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         get().showToast(`Status updated to ${status}`, undefined, "gold");
       },
 
-      toggleEpisodeWatched: (mediaId, episodeId) => {
-        const record = get().trackedShows[mediaId] || {
+      toggleEpisodeWatched: async (mediaId, episodeId) => {
+        const prevRecord = get().trackedShows[mediaId];
+        const record = prevRecord || {
           mediaId,
           status: "watching",
           watchedEpisodeIds: [],
           trackedAt: new Date().toISOString(),
         };
 
-        const isAlreadyWatched = record.watchedEpisodeIds.includes(episodeId);
+        // Extract season and episode cleanly from any format (e.g. "tmdb-ep-1399-s1-e5", "s1-e5", "ep-1-5")
+        const match = episodeId.match(/s(\d+)[-_]?e(\d+)/i) || episodeId.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+        const sNum = match ? parseInt(match[1], 10) : 1;
+        const epNum = match ? parseInt(match[2], 10) : 1;
+        const canonicalTag = `s${sNum}-e${epNum}`;
+
+        const isAlreadyWatched = record.watchedEpisodeIds.some((id) => {
+          const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+          const curTag = m ? `s${m[1]}-e${m[2]}` : id;
+          return curTag.toLowerCase() === canonicalTag.toLowerCase() || id === episodeId;
+        });
+
         const nextWatchedIds = isAlreadyWatched
-          ? record.watchedEpisodeIds.filter((id) => id !== episodeId)
-          : [...record.watchedEpisodeIds, episodeId];
+          ? record.watchedEpisodeIds.filter((id) => {
+              const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+              const curTag = m ? `s${m[1]}-e${m[2]}` : id;
+              return curTag.toLowerCase() !== canonicalTag.toLowerCase() && id !== episodeId;
+            })
+          : Array.from(
+              new Set([
+                ...record.watchedEpisodeIds.filter((id) => {
+                  const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+                  const curTag = m ? `s${m[1]}-e${m[2]}` : id;
+                  return curTag.toLowerCase() !== canonicalTag.toLowerCase();
+                }),
+                canonicalTag,
+              ])
+            );
 
         set((state) => ({
           trackedShows: {
@@ -1072,53 +1167,116 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         }));
 
         if (get().currentUser) {
-          // Parse season and episode number if format like "s1-e2" or "ep-1-2"
-          const parts = episodeId.split(/[-eEsS]/).filter(Boolean);
-          const sNum = parseInt(parts[0] || "1", 10);
-          const epNum = parseInt(parts[1] || parts[0] || "1", 10);
-          fetch("/api/user/tracker", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "toggle_episode",
-              mediaId,
-              seasonNumber: isNaN(sNum) ? 1 : sNum,
-              episodeNumber: isNaN(epNum) ? 1 : epNum,
-              watched: !isAlreadyWatched,
-            }),
-          }).catch(() => {});
+          try {
+            const res = await fetch("/api/user/tracker", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "toggle_episode",
+                mediaId,
+                seasonNumber: sNum,
+                episodeNumber: epNum,
+                watched: !isAlreadyWatched,
+              }),
+            });
+            if (!res.ok) {
+              throw new Error("Failed to sync episode status");
+            }
+          } catch {
+            // Rollback optimistic update
+            set((state) => ({
+              trackedShows: {
+                ...state.trackedShows,
+                [mediaId]: prevRecord || record,
+              },
+            }));
+            get().showToast("Could not update episode. Changes reverted.", undefined, "crimson");
+          }
         }
       },
 
-      markSeasonWatched: (mediaId, episodeIds, watched) => {
-        set((state) => {
-          const record = state.trackedShows[mediaId] || {
-            mediaId,
-            status: "watching",
-            watchedEpisodeIds: [],
-            trackedAt: new Date().toISOString(),
-          };
+      markSeasonWatched: async (mediaId, episodeIds, watched) => {
+        const prevRecord = get().trackedShows[mediaId];
+        const record = prevRecord || {
+          mediaId,
+          status: "watching",
+          watchedEpisodeIds: [],
+          trackedAt: new Date().toISOString(),
+        };
 
-          let nextWatchedIds: string[];
-          if (watched) {
-            const setIds = new Set([...record.watchedEpisodeIds, ...episodeIds]);
-            nextWatchedIds = Array.from(setIds);
-          } else {
-            nextWatchedIds = record.watchedEpisodeIds.filter((id) => !episodeIds.includes(id));
-          }
+        let nextWatchedIds: string[];
+        if (watched) {
+          const incomingTags = episodeIds.map((id) => {
+            const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+            return m ? `s${m[1]}-e${m[2]}` : id;
+          });
+          const existingTags = record.watchedEpisodeIds.map((id) => {
+            const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+            return m ? `s${m[1]}-e${m[2]}` : id;
+          });
+          nextWatchedIds = Array.from(new Set([...existingTags, ...incomingTags]));
+        } else {
+          const tagsToRemove = new Set(
+            episodeIds.map((id) => {
+              const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+              return (m ? `s${m[1]}-e${m[2]}` : id).toLowerCase();
+            })
+          );
+          nextWatchedIds = record.watchedEpisodeIds.filter((id) => {
+            const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+            const curTag = (m ? `s${m[1]}-e${m[2]}` : id).toLowerCase();
+            return !tagsToRemove.has(curTag);
+          });
+        }
 
-          return {
-            trackedShows: {
-              ...state.trackedShows,
-              [mediaId]: {
-                ...record,
-                watchedEpisodeIds: nextWatchedIds,
-                lastWatchedAt: new Date().toISOString(),
-              },
+        set((state) => ({
+          trackedShows: {
+            ...state.trackedShows,
+            [mediaId]: {
+              ...record,
+              watchedEpisodeIds: nextWatchedIds,
+              lastWatchedAt: new Date().toISOString(),
             },
-          };
-        });
+          },
+        }));
+
         get().showToast(watched ? "Season marked as watched" : "Season unwatched", undefined, "gold");
+
+        if (get().currentUser && episodeIds.length > 0) {
+          const firstMatch = episodeIds[0]?.match(/s(\d+)[-_]?e(\d+)/i);
+          const seasonNumber = firstMatch ? parseInt(firstMatch[1], 10) : 1;
+          const episodes = episodeIds
+            .map((id) => {
+              const m = id.match(/s\d+[-_]?e(\d+)/i) || id.match(/e(\d+)$/i);
+              return m ? parseInt(m[1], 10) : null;
+            })
+            .filter((n): n is number => n !== null);
+
+          try {
+            const res = await fetch("/api/user/tracker", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "mark_season",
+                mediaId,
+                seasonNumber,
+                episodes,
+                watched,
+              }),
+            });
+            if (!res.ok) {
+              throw new Error("Failed to sync season status");
+            }
+          } catch {
+            set((state) => ({
+              trackedShows: {
+                ...state.trackedShows,
+                [mediaId]: prevRecord || record,
+              },
+            }));
+            get().showToast("Could not sync season status. Changes reverted.", undefined, "crimson");
+          }
+        }
       },
 
       // Predict next unwatched episode strictly in sequential order
@@ -1127,13 +1285,19 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         if (!show || !show.seasons || show.seasons.length === 0) return null;
 
         const record = get().trackedShows[mediaId];
-        const watchedSet = new Set(record?.watchedEpisodeIds || []);
+        const watchedSet = new Set(
+          (record?.watchedEpisodeIds || []).map((id) => {
+            const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+            return m ? `s${m[1]}-e${m[2]}`.toLowerCase() : id.toLowerCase();
+          })
+        );
 
         const sortedSeasons = [...show.seasons].sort((a, b) => a.seasonNumber - b.seasonNumber);
         for (const season of sortedSeasons) {
           const sortedEpisodes = [...season.episodes].sort((a, b) => a.episodeNumber - b.episodeNumber);
           for (const ep of sortedEpisodes) {
-            if (!watchedSet.has(ep.id)) {
+            const tag = `s${season.seasonNumber}-e${ep.episodeNumber}`.toLowerCase();
+            if (!watchedSet.has(ep.id.toLowerCase()) && !watchedSet.has(tag)) {
               return {
                 showId: show.id,
                 showTitle: show.title,
@@ -1163,12 +1327,18 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         });
 
         const record = get().trackedShows[mediaId];
-        const watchedSet = new Set(record?.watchedEpisodeIds || []);
+        const watchedSet = new Set(
+          (record?.watchedEpisodeIds || []).map((id) => {
+            const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+            return m ? `s${m[1]}-e${m[2]}`.toLowerCase() : id.toLowerCase();
+          })
+        );
         let watchedCount = 0;
 
         show.seasons.forEach((s) => {
           s.episodes.forEach((ep) => {
-            if (watchedSet.has(ep.id)) watchedCount++;
+            const tag = `s${s.seasonNumber}-e${ep.episodeNumber}`.toLowerCase();
+            if (watchedSet.has(ep.id.toLowerCase()) || watchedSet.has(tag)) watchedCount++;
           });
         });
 

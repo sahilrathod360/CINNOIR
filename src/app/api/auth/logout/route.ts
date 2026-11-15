@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function POST() {
   try {
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json({ success: true });
+    }
+
     const supabase = await createClient();
     const { error } = await supabase.auth.signOut();
 

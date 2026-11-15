@@ -22,6 +22,7 @@ import {
   MessageSquare,
   Radio,
   Flag,
+  ExternalLink,
 } from "lucide-react";
 import { MediaItem, WatchlistStatus, TVSeason, TVEpisode, TVmazeShowInfo, TVmazeEpisode, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
@@ -51,6 +52,7 @@ export default function TVDetailClient({
     trackShow,
     untrackShow,
     toggleEpisodeWatched,
+    markSeasonWatched,
     cacheMedia,
   } = useCinnoirStore();
 
@@ -72,7 +74,29 @@ export default function TVDetailClient({
   const currentStatus = watchlistItem?.status;
   const trackedShowRecord = trackedShows[show.id];
   const isTracked = Boolean(trackedShowRecord);
-  const watchedSet = new Set(trackedShowRecord?.watchedEpisodeIds || []);
+  const watchedSet = useMemo(() => new Set(trackedShowRecord?.watchedEpisodeIds || []), [trackedShowRecord?.watchedEpisodeIds]);
+  const uniqueWatchedCount = useMemo(() => {
+    if (!trackedShowRecord?.watchedEpisodeIds) return 0;
+    const unique = new Set(
+      trackedShowRecord.watchedEpisodeIds.map((id) => {
+        const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+        return m ? `s${m[1]}-e${m[2]}`.toLowerCase() : id.toLowerCase();
+      })
+    );
+    return unique.size;
+  }, [trackedShowRecord?.watchedEpisodeIds]);
+
+  const isEpisodeWatched = (epId: string, seasonNum: number, epNum: number) => {
+    if (!trackedShowRecord?.watchedEpisodeIds) return false;
+    const tag = `s${seasonNum}-e${epNum}`.toLowerCase();
+    return (
+      watchedSet.has(epId) ||
+      watchedSet.has(tag) ||
+      trackedShowRecord.watchedEpisodeIds.some(
+        (id) => id === epId || id.toLowerCase().endsWith(tag) || id.toLowerCase() === tag
+      )
+    );
+  };
 
   const handleToggleTracker = () => {
     cacheMedia(show);
@@ -203,6 +227,20 @@ export default function TVDetailClient({
   const seasons: TVSeason[] = show.seasons && show.seasons.length > 0 ? show.seasons : [];
   const activeSeason =
     seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0] || null;
+
+  const activeSeasonEpisodeIds = useMemo(
+    () => (activeSeason?.episodes || []).map((ep) => ep.id),
+    [activeSeason]
+  );
+  const isEntireSeasonWatched = useMemo(
+    () =>
+      activeSeasonEpisodeIds.length > 0 &&
+      (activeSeason?.episodes || []).every((ep) =>
+        isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeSeasonEpisodeIds, activeSeason, selectedSeasonNumber, trackedShowRecord?.watchedEpisodeIds]
+  );
 
   const handleStatusChange = async (status: WatchlistStatus) => {
     const nextStatus = currentStatus === status ? null : status;
@@ -382,7 +420,7 @@ export default function TVDetailClient({
                 </span>
                 {isTracked && (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D]">
-                    {watchedSet.size} Episodes Logged
+                    {uniqueWatchedCount} Episodes Logged
                   </span>
                 )}
               </div>
@@ -437,6 +475,21 @@ export default function TVDetailClient({
                 <span className="capitalize px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3]">
                   {show.releaseStatus}
                 </span>
+                {show.imdbId && (
+                  <>
+                    <span>•</span>
+                    <a
+                      href={`https://www.imdb.com/title/${show.imdbId}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#F5C518]/15 hover:bg-[#F5C518]/25 border border-[#F5C518]/30 text-[#F5C518] text-xs font-mono font-bold transition-colors"
+                      title="View show on IMDb"
+                    >
+                      <span>IMDb</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </>
+                )}
               </div>
 
               {/* Genre Pills */}
@@ -657,6 +710,25 @@ export default function TVDetailClient({
                 Season {s.seasonNumber}
               </button>
             ))}
+            {activeSeasonEpisodeIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  cacheMedia(show);
+                  if (!isTracked) trackShow(show.id, "watching");
+                  markSeasonWatched(show.id, activeSeasonEpisodeIds, !isEntireSeasonWatched);
+                }}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                  isEntireSeasonWatched
+                    ? "bg-[#C5A46D]/20 border border-[#C5A46D] text-[#C5A46D]"
+                    : "bg-[#17171B] border border-white/10 text-[#77777F] hover:text-[#EDEAE3] hover:border-white/20"
+                }`}
+                title={isEntireSeasonWatched ? "Mark entire season as unwatched" : "Mark entire season as watched"}
+              >
+                <Check className={`w-3.5 h-3.5 ${isEntireSeasonWatched ? "stroke-[3]" : ""}`} />
+                <span>{isEntireSeasonWatched ? "Season Watched" : "Mark Season Watched"}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -703,14 +775,14 @@ export default function TVDetailClient({
                           type="button"
                           onClick={() => handleToggleEpisode(ep.id)}
                           className={`px-2 py-1 rounded-md border text-[10px] font-mono transition-all flex items-center gap-1 cursor-pointer ${
-                            watchedSet.has(ep.id)
+                            isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
                               ? "bg-[#C5A46D] border-[#C5A46D] text-[#09090B] font-bold"
                               : "bg-[#09090B] border-white/15 text-[#77777F] hover:border-[#C5A46D] hover:text-[#C5A46D]"
                           }`}
-                          title={watchedSet.has(ep.id) ? "Mark unwatched" : "Mark as watched"}
+                          title={isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber) ? "Mark unwatched" : "Mark as watched"}
                         >
-                          <Check className={`w-3 h-3 ${watchedSet.has(ep.id) ? "stroke-[3]" : ""}`} />
-                          <span>{watchedSet.has(ep.id) ? "Watched" : "Watch"}</span>
+                          <Check className={`w-3 h-3 ${isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber) ? "stroke-[3]" : ""}`} />
+                          <span>{isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber) ? "Watched" : "Watch"}</span>
                         </button>
                       </div>
                     </div>

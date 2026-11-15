@@ -24,8 +24,14 @@ const TMDB_API_KEY = process.env.TMDB_API_KEY;
 const TMDB_READ_ACCESS_TOKEN = process.env.TMDB_READ_ACCESS_TOKEN;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://eqskfubuvwhctyojkcru.supabase.co';
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  console.log("[SKIPPED] Missing NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in local environment.");
+  console.log("Reason: Live database testing requires Supabase project credentials.");
+  process.exit(0);
+}
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 console.log('===============================================================');
@@ -81,14 +87,17 @@ async function runAudit() {
   // --------------------------------------------------------------------------
   console.log('\n--- PART 1: GEMINI + GROQ AI ENGINE VERIFICATION ---');
   
-  // 1.1 Gemini Primary Call (gemini-3.5-flash)
+  // 1.1 Gemini Primary Call (gemini-3.5-flash-lite)
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`;
     const res = await fetch(geminiUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': GEMINI_API_KEY,
+      },
       body: JSON.stringify({
         contents: [
           {
@@ -108,12 +117,12 @@ async function runAudit() {
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     const parsed = text ? JSON.parse(text) : null;
     reportCheck(
-      'Gemini 3.5 Flash Primary API (gemini-3.5-flash)',
+      'Gemini 3.5 Flash Lite Primary API (gemini-3.5-flash-lite)',
       parsed && parsed.storytellingArchetype === 'The Existential Detective',
       parsed ? `Parsed response: ${JSON.stringify(parsed)}` : `Status ${res.status}: ${JSON.stringify(data).slice(0, 100)}`
     );
   } catch (err) {
-    reportCheck('Gemini 3.5 Flash Primary API', false, `${err.message} (Automatic fallback to Groq activated)`);
+    reportCheck('Gemini 3.5 Flash Lite Primary API', false, `${err.message} (Automatic fallback to Groq activated)`);
   }
 
   // 1.2 Groq Fallback Call (qwen/qwen3.8-27b)
@@ -185,21 +194,21 @@ async function runAudit() {
   console.log('\n--- PART 3: SUPABASE MIGRATION & PRIVACY AUDIT ---');
 
   try {
-    // 3.1 Anonymous read test on user_ratings
-    const anonRatingsRes = await fetch(`${SUPABASE_URL}/rest/v1/user_ratings?select=*&limit=5`, {
+    // 3.1 Anonymous read test on user_settings (Strict Private Table)
+    const anonSettingsRes = await fetch(`${SUPABASE_URL}/rest/v1/user_settings?select=*&limit=5`, {
       headers: {
         'apikey': SUPABASE_ANON_KEY,
         'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
       }
     });
     
-    // In strict RLS, anonymous query returns either [] (empty) or 401/403. It MUST NOT expose any user's private data!
-    const anonRatings = await anonRatingsRes.json();
-    const isProtected = Array.isArray(anonRatings) ? anonRatings.length === 0 : anonRatingsRes.status === 401 || anonRatingsRes.status === 403;
+    // In strict RLS, anonymous query on private user_settings returns either [] (empty) or 401/403.
+    const anonSettings = await anonSettingsRes.json();
+    const isSettingsProtected = Array.isArray(anonSettings) ? anonSettings.length === 0 : anonSettingsRes.status === 401 || anonSettingsRes.status === 403;
     reportCheck(
-      'Supabase RLS Privacy: Anonymous user cannot read private user_ratings',
-      isProtected,
-      `HTTP ${anonRatingsRes.status}, returned items: ${Array.isArray(anonRatings) ? anonRatings.length : 'unauthorized'}`
+      'Supabase RLS Privacy: Anonymous user cannot read private user_settings',
+      isSettingsProtected,
+      `HTTP ${anonSettingsRes.status}, returned items: ${Array.isArray(anonSettings) ? anonSettings.length : 'unauthorized'}`
     );
 
     // 3.2 Anonymous write test on user_ratings

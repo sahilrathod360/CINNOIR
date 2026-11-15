@@ -21,6 +21,7 @@ import {
   ChevronRight,
   MessageSquare,
   Flag,
+  ExternalLink,
 } from "lucide-react";
 import { MediaItem, WatchlistStatus, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
@@ -378,6 +379,21 @@ export default function MovieDetailClient({
                 <span className="capitalize px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3]">
                   {movie.releaseStatus.replace("_", " ")}
                 </span>
+                {movie.imdbId && (
+                  <>
+                    <span>•</span>
+                    <a
+                      href={`https://www.imdb.com/title/${movie.imdbId}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#F5C518]/15 hover:bg-[#F5C518]/25 border border-[#F5C518]/30 text-[#F5C518] text-xs font-mono font-bold transition-colors"
+                      title="View title on IMDb"
+                    >
+                      <span>IMDb</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </>
+                )}
               </div>
 
               {/* Genre Pills */}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { z } from "zod";
 
 const ResendSchema = z.object({
@@ -8,6 +9,12 @@ const ResendSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        { error: "Authentication service is unconfigured. Please set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.", code: "supabase_not_configured" },
+        { status: 503 }
+      );
+    }
     const body = await req.json();
     const parsed = ResendSchema.safeParse(body);
 

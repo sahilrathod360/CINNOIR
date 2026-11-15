@@ -119,7 +119,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Synchronize to unified user_library_items
-    const isWatched = status === "watched" || status === "completed" ? true : undefined;
+    const isWatched =
+      status === "watched" || status === "completed"
+        ? true
+        : status === "want_to_watch" || status === "plan_to_watch" || status === "watching"
+        ? false
+        : undefined;
     const inWatchlist = status === "want_to_watch" || status === "plan_to_watch" || status === "watching";
     await syncLibraryItem(supabase, {
       userId: user.id,
