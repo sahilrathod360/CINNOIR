@@ -102,9 +102,19 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
+DECLARE
+    v_is_service_role boolean;
+    v_is_admin boolean;
 BEGIN
-    -- Only superuser (postgres), service_role, or existing genuine admins can alter privileged fields
-    IF (current_user = 'postgres' OR auth.jwt()->>'role' = 'service_role' OR public.is_admin_or_moderator()) THEN
+    -- Explicitly verify caller credentials:
+    -- 1. Service-role token via JWT claim
+    -- 2. Verified admin/moderator via public.is_admin_or_moderator()
+    -- NOTE: Never check current_user or session_user, as inside a SECURITY DEFINER function
+    -- current_user resolves to the function owner (postgres), which would allow regular users to bypass protection.
+    v_is_service_role := (COALESCE(auth.jwt()->>'role', auth.role()) = 'service_role');
+    v_is_admin := public.is_admin_or_moderator();
+
+    IF v_is_service_role OR v_is_admin THEN
         RETURN NEW;
     END IF;
 
@@ -255,23 +265,29 @@ END $$;
 DO $$
 DECLARE
     v_tgname text;
+    v_proname text;
     v_enabled char(1);
 BEGIN
-    SELECT t.tgname, t.tgenabled INTO v_tgname, v_enabled
+    SELECT t.tgname, p.proname, t.tgenabled INTO v_tgname, v_proname, v_enabled
     FROM pg_trigger t
     JOIN pg_class c ON c.oid = t.tgrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'auth' AND c.relname = 'users' AND t.tgname = 'on_auth_user_created';
+    JOIN pg_proc p ON p.oid = t.tgfoid
+    JOIN pg_namespace pn ON pn.oid = p.pronamespace
+    WHERE n.nspname = 'auth' 
+      AND c.relname = 'users' 
+      AND t.tgname = 'on_auth_user_created'
+      AND pn.nspname = 'public';
 
     IF v_tgname IS NULL THEN
-        CREATE TRIGGER on_auth_user_created
+        CREATE OR REPLACE TRIGGER on_auth_user_created
             AFTER INSERT ON auth.users
             FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
-        RAISE NOTICE 'Created and attached missing on_auth_user_created trigger on auth.users';
+        RAISE NOTICE 'Created and attached missing on_auth_user_created trigger on auth.users pointing to public.handle_new_user()';
     ELSIF v_enabled != 'O' THEN
         ALTER TABLE auth.users ENABLE TRIGGER on_auth_user_created;
         RAISE NOTICE 'Enabled existing on_auth_user_created trigger on auth.users';
     ELSE
-        RAISE NOTICE 'Trigger on_auth_user_created is already active and enabled on auth.users';
+        RAISE NOTICE 'Trigger on_auth_user_created is already active and properly points to public.handle_new_user() on auth.users';
     END IF;
 END $$;
