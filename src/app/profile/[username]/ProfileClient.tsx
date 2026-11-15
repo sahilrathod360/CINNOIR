@@ -334,19 +334,35 @@ export default function ProfileClient({
         .map((it: any) => {
           const item: MediaItem = mediaCatalog[it.mediaId] || {
             id: it.mediaId,
+            tmdbId: it.tmdbId || 0,
+            slug: it.tmdbId ? String(it.tmdbId) : it.mediaId,
             title: it.title,
             type: (it.mediaType === "tv" ? "tv" : "movie") as "movie" | "tv",
-            year: it.releaseYear || (it.watchedDate ? new Date(it.watchedDate).getFullYear() : 2024),
+            releaseYear: it.releaseYear || (it.watchedDate ? new Date(it.watchedDate).getFullYear() : 2024),
+            releaseDate: it.watchedDate || "2024-01-01",
+            releaseStatus: "released",
             rating: it.rating,
-            genres: it.genres && it.genres.length > 0 ? it.genres : ["Drama"],
-            synopsis: "",
-            poster: it.posterPath?.startsWith("http")
+            communityRating: it.rating || 4.5,
+            communityVotesCount: 100,
+            genres: Array.isArray(it.genres) && it.genres.length > 0 ? it.genres : ["Drama"],
+            subgenres: [],
+            storytellingPreferences: [],
+            themes: [],
+            synopsis: it.overview || "",
+            posterUrl: it.posterPath?.startsWith("http")
               ? it.posterPath
               : it.posterPath
               ? `https://image.tmdb.org/t/p/w500${it.posterPath}`
               : "/images/placeholder.jpg",
+            backdropUrl: it.backdropPath?.startsWith("http")
+              ? it.backdropPath
+              : it.backdropPath
+              ? `https://image.tmdb.org/t/p/original${it.backdropPath}`
+              : "/images/placeholder.jpg",
             runtime: 120,
             cast: [],
+            crew: [],
+            country: "United States",
             director: "",
             language: "en",
           };
@@ -403,7 +419,7 @@ export default function ProfileClient({
   const genreBreakdown = useMemo(() => {
     const counts: Record<string, number> = {};
     ratedItems.forEach(({ media }) => {
-      media.genres.forEach((g) => {
+      (media.genres || []).forEach((g) => {
         counts[g] = (counts[g] || 0) + 1;
       });
     });
@@ -547,7 +563,7 @@ export default function ProfileClient({
                   />
                 ) : (
                   <span className="font-cinzel text-3xl font-bold text-[#C5A46D]">
-                    {userProfile.displayName.charAt(0)}
+                    {(userProfile.displayName || userProfile.username || "C").charAt(0)}
                   </span>
                 )}
               </div>
@@ -641,12 +657,12 @@ export default function ProfileClient({
         </div>
 
         {/* Favorite Genres Tags */}
-        {userProfile.favoriteGenres.length > 0 && (
+        {(userProfile.favoriteGenres || []).length > 0 && (
           <div className="mt-6 pt-6 border-t border-white/5 flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-mono uppercase tracking-wider text-[#77777F] mr-2">
               Signature Tastes:
             </span>
-            {userProfile.favoriteGenres.map((g) => (
+            {(userProfile.favoriteGenres || []).map((g) => (
               <span
                 key={g}
                 className="text-xs px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/8 text-[#EDEAE3]"

@@ -440,8 +440,9 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 fetch("/api/user/ratings").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/watchlist").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/tracker").then((r) => (r.ok ? r.json() : null)),
+                fetch("/api/user/library?pageSize=100").then((r) => (r.ok ? r.json() : null)),
               ])
-                .then(([ratingsData, watchlistData, trackerData]) => {
+                .then(([ratingsData, watchlistData, trackerData, libraryData]) => {
                   const updates: Record<string, unknown> = {};
                   if (ratingsData?.ratings && Array.isArray(ratingsData.ratings) && ratingsData.ratings.length > 0) {
                     const ratingsMap: Record<string, { mediaId: string; rating: StarRatingValue; ratedAt: string }> = {};
@@ -473,6 +474,62 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                       };
                     });
                     updates.watchlist = watchMap;
+                  }
+                  if (libraryData?.items && Array.isArray(libraryData.items) && libraryData.items.length > 0) {
+                    const existingRatings = (updates.userRatings as Record<string, { mediaId: string; rating: StarRatingValue; ratedAt: string }>) || { ...get().userRatings };
+                    const existingWatch = (updates.watchlist as Record<string, StoredWatchlistItem>) || { ...get().watchlist };
+
+                    libraryData.items.forEach((it: any) => {
+                      if (it.rating && it.rating > 0) {
+                        const star = Math.min(5, Math.max(1, Math.round(it.rating))) as StarRatingValue;
+                        existingRatings[it.mediaId] = {
+                          mediaId: it.mediaId,
+                          rating: star,
+                          ratedAt: it.watchedDate || new Date().toISOString(),
+                        };
+                        if (it.tmdbId) {
+                          existingRatings[String(it.tmdbId)] = {
+                            mediaId: String(it.tmdbId),
+                            rating: star,
+                            ratedAt: it.watchedDate || new Date().toISOString(),
+                          };
+                        }
+                      }
+                      if (it.isWatched) {
+                        existingWatch[it.mediaId] = {
+                          mediaId: it.mediaId,
+                          status: "watched",
+                          priority: 2,
+                          addedAt: it.watchedDate || new Date().toISOString(),
+                        };
+                        if (it.tmdbId) {
+                          existingWatch[String(it.tmdbId)] = {
+                            mediaId: String(it.tmdbId),
+                            status: "watched",
+                            priority: 2,
+                            addedAt: it.watchedDate || new Date().toISOString(),
+                          };
+                        }
+                      } else if (it.inWatchlist) {
+                        existingWatch[it.mediaId] = {
+                          mediaId: it.mediaId,
+                          status: "want_to_watch",
+                          priority: 2,
+                          addedAt: it.watchedDate || new Date().toISOString(),
+                        };
+                        if (it.tmdbId) {
+                          existingWatch[String(it.tmdbId)] = {
+                            mediaId: String(it.tmdbId),
+                            status: "want_to_watch",
+                            priority: 2,
+                            addedAt: it.watchedDate || new Date().toISOString(),
+                          };
+                        }
+                      }
+                    });
+
+                    updates.userRatings = existingRatings;
+                    updates.watchlist = existingWatch;
                   }
                   if (trackerData?.trackedShows && Array.isArray(trackerData.trackedShows) && trackerData.trackedShows.length > 0) {
                     const showMap: Record<string, TrackedShowRecord> = {};

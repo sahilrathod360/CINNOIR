@@ -34,7 +34,7 @@ export default function ShareableTasteCard({ profile, taste, movies, shows }: Sh
     context.fillText(`Top movies: ${movies.slice(0, 3).map((movie) => movie.title).join(" · ") || "Not selected"}`, 48, 225);
     context.fillText(`Top TV: ${shows.slice(0, 3).map((show) => show.title).join(" · ") || "Not selected"}`, 48, 260);
     context.fillStyle = "#77777F";
-    context.fillText(`Genres: ${taste?.topGenres.slice(0, 3).map((genre) => genre.name).join(", ") || profile.favoriteGenres.slice(0, 3).join(", ") || "Building signal"}`, 48, 315);
+    context.fillText(`Genres: ${taste?.topGenres.slice(0, 3).map((genre) => genre.name).join(", ") || (profile.favoriteGenres || []).slice(0, 3).join(", ") || "Building signal"}`, 48, 315);
     context.fillText(`Confidence: ${taste?.confidenceScore || 0}%`, 48, 350);
     const link = document.createElement("a");
     link.download = `${profile.username}-cinematic-card.png`;

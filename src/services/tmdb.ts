@@ -612,7 +612,11 @@ export function slugMatchesTitle(slug: string, title?: string, originalTitle?: s
       .split(/\s+/)
       .filter((w) => w.length > 1);
 
-  const cleanSlug = slug.replace(/^\d+-/, "").replace(/^tmdb-(movie-|tv-)?\d+-?/, "");
+  const cleanSlug = slug
+    .replace(/^letterboxd-/, "")
+    .replace(/^\d+-/, "")
+    .replace(/^tmdb-(movie-|tv-)?\d+-?/, "")
+    .replace(/-\d{4}$/, "");
   const slugWords = tokenize(cleanSlug);
   if (slugWords.length === 0) return true;
 
@@ -845,15 +849,38 @@ export const MediaDataService = {
       }
     }
 
-    // 2. If slug is a plain text title without ID, resolve via TMDB Search
+    // 2. If slug is a plain text title, Letterboxd slug, or title-year without ID, resolve via TMDB Search
     if (!tmdbId) {
-      const searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", {
-        query: slugOrId.replace(/^\d+-/, "").replace(/-/g, " "),
-      });
+      const cleanSlug = slugOrId
+        .replace(/^letterboxd-/, "")
+        .replace(/^tmdb-(movie-|tv-)?/, "")
+        .replace(/^\d+-/, "");
+      const yearMatch = cleanSlug.match(/-(\d{4})$/);
+      const parsedYear = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
+      const cleanTitle = cleanSlug.replace(/-(\d{4})$/, "").replace(/-/g, " ").trim();
+
+      const searchParams: Record<string, string> = { query: cleanTitle };
+      if (parsedYear) {
+        searchParams.primary_release_year = String(parsedYear);
+      }
+
+      let searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", searchParams);
+      if ((!searchRes?.results || searchRes.results.length === 0) && parsedYear) {
+        searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", { query: cleanTitle });
+      }
+
       if (searchRes?.results && searchRes.results.length > 0) {
-        const matched = searchRes.results.find((r) =>
-          slugMatchesTitle(slugOrId, r.title, r.original_title)
-        ) || searchRes.results[0];
+        const matched =
+          (parsedYear
+            ? searchRes.results.find((r) => {
+                const rYear = r.release_date ? parseInt(r.release_date.slice(0, 4), 10) : null;
+                return rYear && Math.abs(rYear - parsedYear) <= 1 && slugMatchesTitle(cleanTitle, r.title, r.original_title);
+              })
+            : null) ||
+          searchRes.results.find((r) =>
+            slugMatchesTitle(cleanTitle, r.title, r.original_title)
+          ) ||
+          searchRes.results[0];
         tmdbId = matched.id;
         slugToTmdbIdCache.set(slugOrId, tmdbId);
       }
@@ -926,13 +953,36 @@ export const MediaDataService = {
     }
 
     if (!tmdbId) {
-      const searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
-        query: slugOrId.replace(/^\d+-/, "").replace(/-/g, " "),
-      });
+      const cleanSlug = slugOrId
+        .replace(/^letterboxd-/, "")
+        .replace(/^tmdb-(movie-|tv-)?/, "")
+        .replace(/^\d+-/, "");
+      const yearMatch = cleanSlug.match(/-(\d{4})$/);
+      const parsedYear = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
+      const cleanTitle = cleanSlug.replace(/-(\d{4})$/, "").replace(/-/g, " ").trim();
+
+      const searchParams: Record<string, string> = { query: cleanTitle };
+      if (parsedYear) {
+        searchParams.first_air_date_year = String(parsedYear);
+      }
+
+      let searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", searchParams);
+      if ((!searchRes?.results || searchRes.results.length === 0) && parsedYear) {
+        searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", { query: cleanTitle });
+      }
+
       if (searchRes?.results && searchRes.results.length > 0) {
-        const matched = searchRes.results.find((r) =>
-          slugMatchesTitle(slugOrId, r.name, r.original_name)
-        ) || searchRes.results[0];
+        const matched =
+          (parsedYear
+            ? searchRes.results.find((r) => {
+                const rYear = r.first_air_date ? parseInt(r.first_air_date.slice(0, 4), 10) : null;
+                return rYear && Math.abs(rYear - parsedYear) <= 1 && slugMatchesTitle(cleanTitle, r.name, r.original_name);
+              })
+            : null) ||
+          searchRes.results.find((r) =>
+            slugMatchesTitle(cleanTitle, r.name, r.original_name)
+          ) ||
+          searchRes.results[0];
         tmdbId = matched.id;
         slugToTmdbIdCache.set(slugOrId, tmdbId);
       }
@@ -1112,6 +1162,111 @@ export const MediaDataService = {
     }
 
     return [];
+  },
+
+  /**
+   * Resolves a media title and release year against TMDB without fabricating IDs.
+   * Accurately extracts poster_path, backdrop_path, genres, and TMDB ID.
+   */
+  async resolveMediaByTitleAndYear(
+    title: string,
+    year?: number,
+    mediaType: "movie" | "tv" = "movie"
+  ): Promise<{
+    tmdbId: number;
+    posterPath: string | null;
+    backdropPath: string | null;
+    genres: string[];
+    overview: string;
+    releaseYear?: number;
+    title: string;
+  } | null> {
+    if (!title || !title.trim()) return null;
+    const cleanTitle = title.trim();
+
+    if (mediaType === "tv") {
+      let searchRes = year
+        ? await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
+            query: cleanTitle,
+            first_air_date_year: String(year),
+          })
+        : null;
+
+      if (!searchRes?.results || searchRes.results.length === 0) {
+        searchRes = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
+          query: cleanTitle,
+        });
+      }
+
+      if (searchRes?.results && searchRes.results.length > 0) {
+        const match =
+          (year
+            ? searchRes.results.find((r) => {
+                const rYear = r.first_air_date ? parseInt(r.first_air_date.slice(0, 4), 10) : null;
+                return rYear && Math.abs(rYear - year) <= 1 && slugMatchesTitle(cleanTitle, r.name, r.original_name);
+              })
+            : null) ||
+          searchRes.results.find((r) => slugMatchesTitle(cleanTitle, r.name, r.original_name)) ||
+          searchRes.results[0];
+
+        const genreNames = (match.genre_ids || [])
+          .map((id) => TMDB_GENRES_MAP[id])
+          .filter(Boolean) as string[];
+
+        return {
+          tmdbId: match.id,
+          posterPath: match.poster_path || null,
+          backdropPath: match.backdrop_path || null,
+          genres: genreNames,
+          overview: match.overview || "",
+          releaseYear: match.first_air_date ? parseInt(match.first_air_date.slice(0, 4), 10) : year,
+          title: match.name || cleanTitle,
+        };
+      }
+      return null;
+    }
+
+    // Movie search
+    let searchRes = year
+      ? await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", {
+          query: cleanTitle,
+          primary_release_year: String(year),
+        })
+      : null;
+
+    if (!searchRes?.results || searchRes.results.length === 0) {
+      searchRes = await fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/search/movie", {
+        query: cleanTitle,
+      });
+    }
+
+    if (searchRes?.results && searchRes.results.length > 0) {
+      const match =
+        (year
+          ? searchRes.results.find((r) => {
+              const rYear = r.release_date ? parseInt(r.release_date.slice(0, 4), 10) : null;
+              return rYear && Math.abs(rYear - year) <= 1 && slugMatchesTitle(cleanTitle, r.title, r.original_title);
+            })
+          : null) ||
+        searchRes.results.find((r) => slugMatchesTitle(cleanTitle, r.title, r.original_title)) ||
+        searchRes.results[0];
+
+      const genreNames = (match.genre_ids || [])
+        .map((id) => TMDB_GENRES_MAP[id])
+        .filter(Boolean) as string[];
+
+      return {
+        tmdbId: match.id,
+        posterPath: match.poster_path || null,
+        backdropPath: match.backdrop_path || null,
+        genres: genreNames,
+        overview: match.overview || "",
+        releaseYear: match.release_date ? parseInt(match.release_date.slice(0, 4), 10) : year,
+        title: match.title || cleanTitle,
+      };
+    }
+
+    return null;
   },
 
   /**

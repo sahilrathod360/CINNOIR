@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
 
 const WatchlistSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
@@ -20,6 +21,12 @@ const WatchlistSchema = z.object({
   note: z.string().max(1000).optional(),
   category: z.string().max(50).optional(),
   mood: z.string().max(50).optional(),
+  tmdbId: z.number().int().optional(),
+  mediaType: z.enum(["movie", "tv"]).optional(),
+  title: z.string().optional(),
+  releaseYear: z.number().int().optional(),
+  posterPath: z.string().optional(),
+  backdropPath: z.string().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -111,6 +118,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    // Synchronize to unified user_library_items
+    const isWatched = status === "watched" || status === "completed";
+    const inWatchlist = status === "want_to_watch" || status === "plan_to_watch" || status === "watching";
+    await syncLibraryItem(supabase, {
+      userId: user.id,
+      mediaId,
+      tmdbId: parsed.data.tmdbId,
+      mediaType: parsed.data.mediaType,
+      title: parsed.data.title,
+      releaseYear: parsed.data.releaseYear,
+      posterPath: parsed.data.posterPath,
+      backdropPath: parsed.data.backdropPath,
+      isWatched,
+      inWatchlist,
+    });
+
     return NextResponse.json({ success: true, item: data });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";
@@ -146,6 +169,14 @@ export async function DELETE(req: NextRequest) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    // Synchronize removal to user_library_items
+    await syncLibraryItem(supabase, {
+      userId: user.id,
+      mediaId,
+      isWatched: false,
+      inWatchlist: false,
+    });
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

@@ -94,6 +94,44 @@ export async function GET(req: NextRequest) {
         updatedAt: row.updated_at,
       }));
 
+      // On-the-fly TMDB enrichment for items missing posterPath or tmdbId
+      const unenriched = items.filter((it) => !it.posterPath || !it.tmdbId);
+      if (unenriched.length > 0) {
+        await Promise.all(
+          unenriched.map(async (item) => {
+            try {
+              const resolved = await MediaDataService.resolveMediaByTitleAndYear(
+                item.title,
+                item.releaseYear,
+                item.mediaType
+              );
+              if (resolved) {
+                if (!item.posterPath && resolved.posterPath) item.posterPath = resolved.posterPath;
+                if (!item.backdropPath && resolved.backdropPath) item.backdropPath = resolved.backdropPath;
+                if (!item.tmdbId && resolved.tmdbId) item.tmdbId = resolved.tmdbId;
+                if ((!item.genres || item.genres.length === 0) && resolved.genres.length > 0) item.genres = resolved.genres;
+                if (!item.overview && resolved.overview) item.overview = resolved.overview;
+
+                // Persist enrichment permanently in user_library_items
+                await supabase
+                  .from("user_library_items")
+                  .update({
+                    poster_path: item.posterPath,
+                    backdrop_path: item.backdropPath,
+                    tmdb_id: item.tmdbId,
+                    genres: item.genres,
+                    overview: item.overview,
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq("id", item.id);
+              }
+            } catch {
+              // Gracefully continue
+            }
+          })
+        );
+      }
+
       // Compute summary metrics for the header
       const { data: allUserItems } = await supabase
         .from("user_library_items")

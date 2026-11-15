@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
 
 const RatingSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
   rating: z.number().int().min(1).max(5),
+  tmdbId: z.number().int().optional(),
+  mediaType: z.enum(["movie", "tv"]).optional(),
+  title: z.string().optional(),
+  releaseYear: z.number().int().optional(),
+  posterPath: z.string().optional(),
+  backdropPath: z.string().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -93,6 +100,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    // Synchronize rating to unified user_library_items
+    await syncLibraryItem(supabase, {
+      userId: user.id,
+      mediaId,
+      tmdbId: parsed.data.tmdbId,
+      mediaType: parsed.data.mediaType,
+      title: parsed.data.title,
+      releaseYear: parsed.data.releaseYear,
+      posterPath: parsed.data.posterPath,
+      backdropPath: parsed.data.backdropPath,
+      rating,
+    });
+
     return NextResponse.json({ success: true, rating: data });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";
@@ -128,6 +148,13 @@ export async function DELETE(req: NextRequest) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    // Synchronize rating removal to user_library_items
+    await syncLibraryItem(supabase, {
+      userId: user.id,
+      mediaId,
+      rating: null,
+    });
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

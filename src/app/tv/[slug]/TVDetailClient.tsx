@@ -68,7 +68,7 @@ export default function TVDetailClient({
   const [tvmazeInfo, setTvmazeInfo] = useState<TVmazeShowInfo | null>(null);
   const [tvmazeEpisodes, setTvmazeEpisodes] = useState<Record<number, TVmazeEpisode[]>>({});
 
-  const watchlistItem = watchlist[show.id];
+  const watchlistItem = watchlist[show.id] || (show.tmdbId ? watchlist[String(show.tmdbId)] : undefined);
   const currentStatus = watchlistItem?.status;
   const trackedShowRecord = trackedShows[show.id];
   const isTracked = Boolean(trackedShowRecord);
@@ -221,6 +221,12 @@ export default function TVDetailClient({
                 : nextStatus === "watched"
                 ? "completed"
                 : nextStatus,
+            tmdbId: show.tmdbId,
+            mediaType: "tv",
+            title: show.title,
+            releaseYear: show.releaseYear,
+            posterPath: show.posterUrl,
+            backdropPath: show.backdropUrl,
           }),
         });
       } else {
@@ -265,6 +271,12 @@ export default function TVDetailClient({
           rating: reviewRating,
           reviewText: trimmed,
           containsSpoilers: reviewContainsSpoilers,
+          tmdbId: show.tmdbId,
+          mediaType: "tv",
+          title: show.title,
+          releaseYear: show.releaseYear,
+          posterPath: show.posterUrl,
+          backdropPath: show.backdropUrl,
         }),
       });
     } catch {

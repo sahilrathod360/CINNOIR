@@ -41,7 +41,7 @@ export default function EditProfileModal({
   const [editUsername, setEditUsername] = useState(userProfile.username);
   const [editBio, setEditBio] = useState(userProfile.bio);
   const [editLocation, setEditLocation] = useState(userProfile.location || "");
-  const [editGenres, setEditGenres] = useState<string[]>(userProfile.favoriteGenres);
+  const [editGenres, setEditGenres] = useState<string[]>(userProfile.favoriteGenres || []);
   const [editIsPrivate, setEditIsPrivate] = useState(userProfile.isPrivate);
   const [editAvatarUrl, setEditAvatarUrl] = useState(userProfile.avatarUrl);
 

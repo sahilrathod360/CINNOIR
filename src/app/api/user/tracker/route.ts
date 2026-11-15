@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
 
 const TrackerActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -240,6 +241,16 @@ export async function POST(req: NextRequest) {
           { onConflict: "user_id,media_id" }
         );
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+        if (payload.isWatched) {
+          await syncLibraryItem(supabase, {
+            userId: user.id,
+            mediaId: payload.mediaId,
+            mediaType: "movie",
+            isWatched: true,
+          });
+        }
+
         return NextResponse.json({ success: true, action: "track_movie" });
       }
 
@@ -264,6 +275,16 @@ export async function POST(req: NextRequest) {
           .eq("user_id", user.id)
           .eq("media_id", payload.mediaId);
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+        if (payload.isWatched !== undefined) {
+          await syncLibraryItem(supabase, {
+            userId: user.id,
+            mediaId: payload.mediaId,
+            mediaType: "movie",
+            isWatched: payload.isWatched,
+          });
+        }
+
         return NextResponse.json({ success: true, action: "update_movie" });
       }
     }

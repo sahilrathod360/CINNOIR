@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
 
 const CreateReviewSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
@@ -9,6 +10,12 @@ const CreateReviewSchema = z.object({
   reviewText: z.string().min(3, "Review must be at least 3 characters").max(5000),
   containsSpoilers: z.boolean().default(false),
   tags: z.array(z.string().max(30)).max(10).optional().default([]),
+  tmdbId: z.number().int().optional(),
+  mediaType: z.enum(["movie", "tv"]).optional(),
+  title: z.string().optional(),
+  releaseYear: z.number().int().optional(),
+  posterPath: z.string().optional(),
+  backdropPath: z.string().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -129,6 +136,21 @@ export async function POST(req: NextRequest) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    // Synchronize review to unified user_library_items
+    await syncLibraryItem(supabase, {
+      userId: user.id,
+      mediaId,
+      tmdbId: parsed.data.tmdbId,
+      mediaType: parsed.data.mediaType,
+      title: parsed.data.title,
+      releaseYear: parsed.data.releaseYear,
+      posterPath: parsed.data.posterPath,
+      backdropPath: parsed.data.backdropPath,
+      rating,
+      reviewText,
+      isWatched: true,
+    });
 
     return NextResponse.json({ success: true, review: data });
   } catch (err: unknown) {

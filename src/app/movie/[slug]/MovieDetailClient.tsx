@@ -61,7 +61,7 @@ export default function MovieDetailClient({
   const [dbReviews, setDbReviews] = useState<UserReview[]>([]);
   const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
 
-  const watchlistItem = watchlist[movie.id];
+  const watchlistItem = watchlist[movie.id] || (movie.tmdbId ? watchlist[String(movie.tmdbId)] : undefined);
   const currentStatus = watchlistItem?.status;
   const isTracked = Boolean(trackedMovies[movie.id]);
 
@@ -153,6 +153,12 @@ export default function MovieDetailClient({
                 : nextStatus === "watched"
                 ? "completed"
                 : nextStatus,
+            tmdbId: movie.tmdbId,
+            mediaType: "movie",
+            title: movie.title,
+            releaseYear: movie.releaseYear,
+            posterPath: movie.posterUrl,
+            backdropPath: movie.backdropUrl,
           }),
         });
       } else {
@@ -197,6 +203,12 @@ export default function MovieDetailClient({
           rating: reviewRating,
           reviewText: trimmed,
           containsSpoilers: reviewContainsSpoilers,
+          tmdbId: movie.tmdbId,
+          mediaType: "movie",
+          title: movie.title,
+          releaseYear: movie.releaseYear,
+          posterPath: movie.posterUrl,
+          backdropPath: movie.backdropUrl,
         }),
       });
     } catch {

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import MediaImage from "@/components/media/MediaImage";
 import {
   Film,
   Star,
@@ -378,33 +379,34 @@ export default function ProfileLibraryTab({
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
           {items.map((item) => {
             const isExpanded = expandedReviewId === item.id;
+            const itemSlug = item.tmdbId ? String(item.tmdbId) : item.mediaId;
+            const targetHref = item.mediaType === "tv" ? `/tv/${itemSlug}` : `/movie/${itemSlug}`;
+
             return (
               <div
                 key={item.id}
                 className="group relative flex flex-col rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-all overflow-hidden shadow-sm"
               >
                 {/* Poster / Backdrop */}
-                <div className="relative aspect-[2/3] w-full bg-[#09090B] overflow-hidden">
-                  {item.posterPath ? (
-                    <Image
-                      src={
-                        item.posterPath.startsWith("http")
+                <Link
+                  href={targetHref}
+                  className="relative aspect-[2/3] w-full bg-[#09090B] overflow-hidden block cursor-pointer"
+                >
+                  <MediaImage
+                    src={
+                      item.posterPath
+                        ? item.posterPath.startsWith("http")
                           ? item.posterPath
                           : `https://image.tmdb.org/t/p/w500${item.posterPath}`
-                      }
-                      alt={item.title}
-                      fill
-                      sizes="(max-width: 768px) 50vw, (max-width: 1200px) 25vw, 16vw"
-                      className="object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#17171B] to-[#09090B]">
-                      <Film className="w-8 h-8 text-[#77777F] mb-2 opacity-40" />
-                      <span className="text-[11px] font-cinzel font-bold text-[#EDEAE3] line-clamp-3">
-                        {item.title}
-                      </span>
-                    </div>
-                  )}
+                        : null
+                    }
+                    alt={item.title}
+                    title={item.title}
+                    type={item.mediaType === "tv" ? "tv" : "movie"}
+                    fill
+                    sizes="(max-width: 768px) 50vw, (max-width: 1200px) 25vw, 16vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
 
                   {/* Badges Over Poster */}
                   <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
@@ -427,14 +429,16 @@ export default function ProfileLibraryTab({
                       <span>{item.rating.toFixed(1)}</span>
                     </div>
                   )}
-                </div>
+                </Link>
 
                 {/* Details */}
                 <div className="p-3 flex-1 flex flex-col justify-between space-y-2">
                   <div>
-                    <h4 className="text-xs font-semibold text-[#EDEAE3] line-clamp-1 group-hover:text-[#C5A46D] transition-colors" title={item.title}>
-                      {item.title}
-                    </h4>
+                    <Link href={targetHref} className="block">
+                      <h4 className="text-xs font-semibold text-[#EDEAE3] line-clamp-1 group-hover:text-[#C5A46D] transition-colors" title={item.title}>
+                        {item.title}
+                      </h4>
+                    </Link>
                     <div className="flex items-center justify-between text-[10px] text-[#77777F] font-mono mt-0.5">
                       <span>{item.releaseYear || "—"}</span>
                       {item.watchedDate && (

@@ -24,7 +24,8 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
   const isBookmarked = !!watchlistItem;
   const userRating = isHydrated ? userRatings[media.id]?.rating : undefined;
 
-  const targetUrl = `/${media.type}/${media.slug}`;
+  const resolvedSlug = media.slug || (media.tmdbId ? String(media.tmdbId) : media.id);
+  const targetUrl = `/${media.type || "movie"}/${resolvedSlug}`;
 
   const handleMouseEnter = useCallback(() => {
     setIsHovered(true);
