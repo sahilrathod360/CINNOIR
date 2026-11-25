@@ -28,23 +28,31 @@ export async function GET(req: NextRequest) {
       const filtered = type === "all" ? items : items.filter((i) => i.media_type === type);
 
       if (filtered.length >= 4) {
-        // Shuffle and create pairs
-        const shuffled = [...filtered].sort(() => 0.5 - Math.random());
+        // Keep movie vs movie and tv vs tv strictly separate
+        const moviePool = filtered.filter((i) => i.media_type !== "tv").sort(() => 0.5 - Math.random());
+        const tvPool = filtered.filter((i) => i.media_type === "tv").sort(() => 0.5 - Math.random());
+
+        const pairs: Array<[any, any]> = [];
+        for (let i = 0; i < moviePool.length - 1; i += 2) {
+          pairs.push([moviePool[i], moviePool[i + 1]]);
+        }
+        for (let i = 0; i < tvPool.length - 1; i += 2) {
+          pairs.push([tvPool[i], tvPool[i + 1]]);
+        }
+
         const matchups: ThisOrThatMatchup[] = [];
 
-        for (let i = 0; i < shuffled.length - 1; i += 2) {
-          const a = shuffled[i];
-          const b = shuffled[i + 1];
-
+        for (const [a, b] of pairs) {
+          const itemType = a.media_type === "tv" ? "tv" : "movie";
           // Form ThisOrThatItem contenders
           const itemA: ThisOrThatItem = {
             id: a.media_id,
-            type: a.media_type === "tv" ? "tv" : "movie",
+            type: itemType,
             title: a.title,
             year: a.release_year || 2020,
-            posterUrl: a.poster_path || "https://images.unsplash.com/photo-1485846234645-a62644f84728?q=80&w=800",
-            backdropUrl: a.backdrop_path || a.poster_path || "https://images.unsplash.com/photo-1485846234645-a62644f84728?q=80&w=800",
-            communityRating: a.rating ? a.rating * 2 : 8.0,
+            posterUrl: a.poster_path || "",
+            backdropUrl: a.backdrop_path || a.poster_path || "",
+            communityRating: a.rating ? a.rating * 2 : 0,
             genres: a.genres?.length ? a.genres : ["Drama", "Thriller"],
             synopsis: a.overview || "From your personal watched cinema library.",
             highlights: a.genres?.slice(0, 2) || ["Curator Selection"],
@@ -52,12 +60,12 @@ export async function GET(req: NextRequest) {
 
           const itemB: ThisOrThatItem = {
             id: b.media_id,
-            type: b.media_type === "tv" ? "tv" : "movie",
+            type: itemType,
             title: b.title,
             year: b.release_year || 2020,
-            posterUrl: b.poster_path || "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=800",
-            backdropUrl: b.backdrop_path || b.poster_path || "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=800",
-            communityRating: b.rating ? b.rating * 2 : 8.0,
+            posterUrl: b.poster_path || "",
+            backdropUrl: b.backdrop_path || b.poster_path || "",
+            communityRating: b.rating ? b.rating * 2 : 0,
             genres: b.genres?.length ? b.genres : ["Drama", "Thriller"],
             synopsis: b.overview || "From your personal watched cinema library.",
             highlights: b.genres?.slice(0, 2) || ["Curator Selection"],

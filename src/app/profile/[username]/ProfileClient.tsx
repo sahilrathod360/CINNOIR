@@ -83,6 +83,7 @@ export default function ProfileClient({
     mediaCatalog,
     cacheMedia,
     cacheMultipleMedia,
+    showToast,
   } = useCinnoirStore();
 
   const searchParams = useSearchParams();
@@ -201,6 +202,7 @@ export default function ProfileClient({
     favoriteTVIds?: string[];
     isPrivate?: boolean;
     isFollowing?: boolean;
+    isFriend?: boolean;
     stats?: {
       ratingsCount: number;
       watchlistCount: number;
@@ -210,6 +212,7 @@ export default function ProfileClient({
     };
   } | null>(null);
   const [isFollowing, setIsFollowing] = useState(false);
+  const [friendStatus, setFriendStatus] = useState<"none" | "pending" | "friends">("none");
 
   useEffect(() => {
     if (isOwnProfile) {
@@ -238,11 +241,38 @@ export default function ProfileClient({
           if (data?.profile) {
             setExternalProfile(data.profile);
             setIsFollowing(Boolean(data.profile.isFollowing));
+            if (data.profile.isFriend) setFriendStatus("friends");
           }
         })
         .catch(() => {});
     }
   }, [isOwnProfile, username, updateProfile]);
+
+  const handleSendFriendRequest = async () => {
+    if (!externalProfile?.id || friendStatus !== "none") return;
+    setFriendStatus("pending");
+    try {
+      const res = await fetch("/api/social/friends", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send_request", targetUserId: externalProfile.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFriendStatus("none");
+        showToast("Friend Request", data.error || "Could not send friend request.", "crimson");
+        return;
+      }
+      setFriendStatus(data.status === "accepted" ? "friends" : "pending");
+      showToast(
+        "Social Circle",
+        data.status === "accepted" ? "You are now friends!" : "Friend request sent!",
+        "gold"
+      );
+    } catch {
+      setFriendStatus("none");
+    }
+  };
 
   const handleToggleFollow = async () => {
     if (!externalProfile?.id) return;
@@ -646,16 +676,37 @@ export default function ProfileClient({
                 <span>Edit Profile</span>
               </button>
             ) : (
-              <button
-                onClick={handleToggleFollow}
-                className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  isFollowing
-                    ? "bg-[#17171B] border border-[#C5A46D]/40 text-[#C5A46D] hover:bg-white/5"
-                    : "bg-[#C5A46D] text-[#09090B] hover:bg-[#DFCA9F] shadow-[0_0_15px_rgba(197,164,109,0.2)]"
-                }`}
-              >
-                <span>{isFollowing ? "Following" : "Follow Curator"}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleToggleFollow}
+                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    isFollowing
+                      ? "bg-[#17171B] border border-[#C5A46D]/40 text-[#C5A46D] hover:bg-white/5"
+                      : "bg-[#C5A46D] text-[#09090B] hover:bg-[#DFCA9F] shadow-[0_0_15px_rgba(197,164,109,0.2)]"
+                  }`}
+                >
+                  <span>{isFollowing ? "Following" : "Follow Curator"}</span>
+                </button>
+                <button
+                  onClick={handleSendFriendRequest}
+                  disabled={friendStatus !== "none"}
+                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                    friendStatus === "friends"
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                      : friendStatus === "pending"
+                      ? "bg-[#222228] border-white/10 text-[#77777F]"
+                      : "bg-[#17171B] border-white/15 text-[#EDEAE3] hover:border-[#C5A46D]"
+                  }`}
+                >
+                  <span>
+                    {friendStatus === "friends"
+                      ? "Friends"
+                      : friendStatus === "pending"
+                      ? "Request Sent"
+                      : "Add Friend"}
+                  </span>
+                </button>
+              </div>
             )}
           </div>
         </div>

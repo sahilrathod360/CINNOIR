@@ -51,20 +51,31 @@ export async function GET(
 
     const isOwner = currentUser?.id === profile.id;
 
-    // Check if following (if private profile)
+    // Check if following or mutual friend (for private/friends-only profiles)
     let isFollowing = false;
+    let isFriend = false;
     if (currentUser && !isOwner) {
-      const { data: followRecord } = await supabase
-        .from("user_follows")
-        .select("follower_id")
-        .eq("follower_id", currentUser.id)
-        .eq("following_id", profile.id)
-        .maybeSingle();
-      isFollowing = !!followRecord;
+      const [u1, u2] = currentUser.id < profile.id ? [currentUser.id, profile.id] : [profile.id, currentUser.id];
+      const [followRes, friendRes] = await Promise.all([
+        supabase
+          .from("user_follows")
+          .select("follower_id")
+          .eq("follower_id", currentUser.id)
+          .eq("following_id", profile.id)
+          .maybeSingle(),
+        supabase
+          .from("friendships")
+          .select("id")
+          .eq("user_id_1", u1)
+          .eq("user_id_2", u2)
+          .maybeSingle(),
+      ]);
+      isFollowing = !!followRes.data;
+      isFriend = !friendRes.error && !!friendRes.data;
     }
 
-    // If private profile and viewer is neither owner nor follower
-    if (profile.is_private && !isOwner && !isFollowing) {
+    // If private profile and viewer is neither owner nor friend
+    if (profile.is_private && !isOwner && !isFriend) {
       return NextResponse.json({
         profile: {
           id: profile.id,
@@ -72,7 +83,8 @@ export async function GET(
           displayName: profile.display_name,
           avatarUrl: profile.avatar_url,
           isPrivate: true,
-          isFollowing: false,
+          isFollowing,
+          isFriend: false,
           isOwner: false,
         },
       });

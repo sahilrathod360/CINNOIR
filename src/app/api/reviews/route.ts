@@ -6,7 +6,10 @@ import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
 
 const CreateReviewSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
-  rating: z.number().int().min(1).max(5),
+  rating: z.number().min(0.5).max(5).refine((v) => Math.round(v * 2) === v * 2, {
+    message: "Rating must be in 0.5 increments",
+  }),
+  reviewTitle: z.string().max(150).optional().default(""),
   reviewText: z.string().min(3, "Review must be at least 3 characters").max(5000),
   containsSpoilers: z.boolean().default(false),
   tags: z.array(z.string().max(30)).max(10).optional().default([]),
@@ -98,18 +101,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { mediaId, rating, reviewText, containsSpoilers, tags } = parsed.data;
+    const { mediaId, rating, reviewTitle, reviewText, containsSpoilers, tags } = parsed.data;
 
     // Ensure profile row exists to satisfy foreign key constraint on reviews.user_id
     await ensureUserProfile(supabase, user);
 
-    const { data, error } = await supabase
+    let storedRating = rating;
+    const finalReviewText = reviewTitle?.trim()
+      ? `## ${reviewTitle.trim()}\n\n${reviewText}`
+      : reviewText;
+
+    let { data, error } = await supabase
       .from("reviews")
       .insert({
         user_id: user.id,
         media_id: mediaId,
-        rating,
-        review_text: reviewText,
+        rating: storedRating,
+        review_text: finalReviewText,
         contains_spoilers: containsSpoilers,
         tags,
       })
@@ -133,6 +141,41 @@ export async function POST(req: NextRequest) {
       )
       .single();
 
+    if (error && (error.code === "22P02" || error.message.includes("invalid input syntax for type smallint"))) {
+      storedRating = Math.max(1, Math.round(rating));
+      const retry = await supabase
+        .from("reviews")
+        .insert({
+          user_id: user.id,
+          media_id: mediaId,
+          rating: storedRating,
+          review_text: finalReviewText,
+          contains_spoilers: containsSpoilers,
+          tags,
+        })
+        .select(
+          `
+          id,
+          user_id,
+          media_id,
+          rating,
+          review_text,
+          contains_spoilers,
+          tags,
+          likes_count,
+          created_at,
+          profiles:user_id (
+            username,
+            display_name,
+            avatar_url
+          )
+        `
+        )
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
@@ -147,8 +190,8 @@ export async function POST(req: NextRequest) {
       releaseYear: parsed.data.releaseYear,
       posterPath: parsed.data.posterPath,
       backdropPath: parsed.data.backdropPath,
-      rating,
-      reviewText,
+      rating: storedRating,
+      reviewText: finalReviewText,
       isWatched: true,
     });
 

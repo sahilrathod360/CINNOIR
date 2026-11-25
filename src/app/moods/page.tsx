@@ -26,7 +26,7 @@ export default function MoodDiscoveryPage() {
   const { userRatings, watchlist, cacheMultipleMedia } = useCinnoirStore();
   const [selectedMoodId, setSelectedMoodId] = useState("mind-bending");
   const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
-  const [excludeWatched, setExcludeWatched] = useState(false);
+  const [excludeWatched, setExcludeWatched] = useState(true);
   const [items, setItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);

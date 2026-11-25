@@ -6,7 +6,9 @@ import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
 
 const RatingSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
-  rating: z.number().int().min(1).max(5),
+  rating: z.number().min(0.5).max(5).refine((v) => Math.round(v * 2) === v * 2, {
+    message: "Rating must be in 0.5 star increments",
+  }),
   tmdbId: z.number().int().optional(),
   mediaType: z.enum(["movie", "tv"]).optional(),
   title: z.string().optional(),
@@ -82,19 +84,40 @@ export async function POST(req: NextRequest) {
     // Ensure profile row exists to satisfy foreign key constraint
     await ensureUserProfile(supabase, user);
 
-    const { data, error } = await supabase
+    let storedRating = rating;
+    let { data, error } = await supabase
       .from("user_ratings")
       .upsert(
         {
           user_id: user.id,
           media_id: mediaId,
-          rating,
+          rating: storedRating,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "user_id,media_id" }
       )
       .select()
       .single();
+
+    // If database column is still SMALLINT before migration 20261125000001 runs, round cleanly to integer
+    if (error && (error.code === "22P02" || error.message.includes("invalid input syntax for type smallint"))) {
+      storedRating = Math.max(1, Math.round(rating));
+      const retry = await supabase
+        .from("user_ratings")
+        .upsert(
+          {
+            user_id: user.id,
+            media_id: mediaId,
+            rating: storedRating,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,media_id" }
+        )
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
@@ -110,7 +133,7 @@ export async function POST(req: NextRequest) {
       releaseYear: parsed.data.releaseYear,
       posterPath: parsed.data.posterPath,
       backdropPath: parsed.data.backdropPath,
-      rating,
+      rating: storedRating,
     });
 
     return NextResponse.json({ success: true, rating: data });

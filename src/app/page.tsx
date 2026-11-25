@@ -41,8 +41,8 @@ export default async function HomePage() {
 
   // Curator spotlight combining trending films & prestigious TV
   const spotlightItems = [
-    ...trendingMovies.filter((m) => !!m.backdropUrl).slice(0, 2),
-    ...trendingTV.filter((t) => !!t.backdropUrl).slice(0, 2),
+    ...trendingMovies.filter((m) => !!m.backdropUrl).slice(0, 3),
+    ...trendingTV.filter((t) => !!t.backdropUrl).slice(0, 3),
   ];
 
   // Hidden gems from genuine TMDB discovery query
@@ -51,10 +51,10 @@ export default async function HomePage() {
 
   return (
     <div className="flex flex-col w-full pb-20 space-y-4 relative z-1">
-      {/* 1. Cinematic Living 3D Hero */}
-      <Cinematic3DHero />
+      {/* 1. Cinematic Featured Slideshow Hero */}
+      <Cinematic3DHero featuredItems={spotlightItems} />
 
-      {/* 2. Featured Movie/Show Spotlight Billboard */}
+      {/* 2. Curator's Spotlight Billboard */}
       <FeaturedCinematicSpotlight items={spotlightItems} />
 
       {/* 3. Trending Movies */}

@@ -42,6 +42,7 @@ import { RecommendationResult, FindMyTypeResponse } from "@/services/findMyTypeE
 import { LetterboxdImportPreview } from "@/services/letterboxdImport";
 import { TasteAnchorItem, RecommendationFeedbackType, MediaItem } from "@/types";
 import MediaImage from "@/components/media/MediaImage";
+import CinematicChatAssistant from "@/components/ai/CinematicChatAssistant";
 
 const QUERY_PRESETS = [
   "High-tension psychological thrillers with slow-burn dread and moral ambiguity",
@@ -560,6 +561,13 @@ export default function FindMyTypePage() {
                 <span>→</span>
               </Link>
             </div>
+          </div>
+
+          {/* ========================================================= */}
+          {/* CONVERSATIONAL CINEMATIC AI ASSISTANT                     */}
+          {/* ========================================================= */}
+          <div className="mt-8">
+            <CinematicChatAssistant />
           </div>
 
           {/* ========================================================= */}

@@ -33,12 +33,14 @@ export default function ReleaseCalendarPage() {
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Month navigation: default to November 2026
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
-  const [selectedMonth, setSelectedMonth] = useState<number>(10); // 0-indexed: 10 = November
+  // Dynamic system date initialization
+  const [selectedYear, setSelectedYear] = useState<number>(() => new Date().getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(() => new Date().getMonth());
 
-  // Current system reference date (November 5, 2026)
-  const todayStr = "2026-11-05";
+  const todayStr = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -161,8 +163,9 @@ export default function ReleaseCalendarPage() {
   };
 
   const handleCurrentMonth = () => {
-    setSelectedYear(2026);
-    setSelectedMonth(10);
+    const now = new Date();
+    setSelectedYear(now.getFullYear());
+    setSelectedMonth(now.getMonth());
   };
 
   const monthNames = [

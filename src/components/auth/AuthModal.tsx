@@ -138,13 +138,7 @@ export default function AuthModal({
         data.user?.user_metadata?.avatar_url ||
         "";
 
-      useCinnoirStore.getState().setCurrentUser({
-        id: data.user.id,
-        email: data.user.email,
-        username: resolvedUsername,
-        displayName: resolvedDisplayName,
-        avatarUrl: resolvedAvatarUrl,
-      });
+      await checkAuth();
 
       showToast(
         mode === "signup" ? "Welcome to CINNOIR" : "Welcome Back",
@@ -153,18 +147,6 @@ export default function AuthModal({
           : "Logged in successfully to your cinema vault.",
         "gold"
       );
-
-      // Trigger background local store migration if user has ratings or watchlist
-      if (
-        (userRatings && Object.keys(userRatings).length > 0) ||
-        (watchlist && Object.keys(watchlist).length > 0)
-      ) {
-        fetch("/api/user/migrate-local-store", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userRatings, watchlist }),
-        }).catch(() => {});
-      }
 
       onClose();
     } catch (err: unknown) {

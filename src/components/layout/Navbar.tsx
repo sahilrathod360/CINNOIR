@@ -89,7 +89,7 @@ export default function Navbar() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [mobileMenuOpen]);
 
-  // Center desktop navigation links (strictly 6 items, single row)
+  // Center desktop navigation links
   const centerNavLinks = [
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
@@ -97,6 +97,7 @@ export default function Navbar() {
     { href: "/find-my-type", label: "Find My Type" },
     { href: "/moods", label: "Moods" },
     { href: "/calendar", label: "Calendar" },
+    { href: "/friends", label: "Friends" },
   ];
 
   // Mobile drawer links
@@ -107,6 +108,7 @@ export default function Navbar() {
     { href: "/find-my-type", label: "Find My Type" },
     { href: "/moods", label: "Moods" },
     { href: "/calendar", label: "Calendar" },
+    { href: "/friends", label: "Friends" },
     { href: "/this-or-that", label: "This or That", isVs: true },
     { href: "/watchlist", label: "Watchlist", count: watchlistCount },
   ];

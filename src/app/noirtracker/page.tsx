@@ -161,13 +161,12 @@ export default function NoirTrackerPage() {
 
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {
-      if (/^tv-\d+$/.test(id)) return;
       if (hydratedRef.current.has(`tv-${id}`)) return;
       const existing = mediaCatalog[id];
       if (!existing || !existing.seasons || existing.seasons.length === 0) {
         hydratedRef.current.add(`tv-${id}`);
         try {
-          const rawId = existing?.tmdbId || id.replace("tmdb-tv-", "");
+          const rawId = existing?.tmdbId || id.replace(/^(tmdb-)?tv-/, "");
           const res = await fetch(`/api/media/tv-details/${rawId}`);
           if (res.ok) {
             const data = await res.json();
@@ -182,13 +181,12 @@ export default function NoirTrackerPage() {
     });
 
     Object.keys(trackedMovies).forEach(async (id) => {
-      if (/^m-\d+$/.test(id)) return;
       if (hydratedRef.current.has(`movie-${id}`)) return;
       const existing = mediaCatalog[id];
       if (!existing || !existing.releaseDate) {
         hydratedRef.current.add(`movie-${id}`);
         try {
-          const rawId = existing?.tmdbId || id.replace("tmdb-movie-", "");
+          const rawId = existing?.tmdbId || id.replace(/^(tmdb-)?(movie|m)-/, "");
           const res = await fetch(`/api/media/movie-details/${rawId}`);
           if (res.ok) {
             const data = await res.json();
@@ -251,122 +249,53 @@ export default function NoirTrackerPage() {
       setAddTrackerModalOpen(false);
       setModalQuery("");
     }
-
-    // Persist track action to Supabase
-    try {
-      if (item.type === "tv") {
-        fetch("/api/user/tracker", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "track_show",
-            mediaId: item.id,
-            status: "watching",
-          }),
-        }).catch(() => {});
-      } else {
-        fetch("/api/user/tracker", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "track_movie",
-            mediaId: item.id,
-            releaseDate: item.releaseDate || null,
-            releaseType: item.releaseType || "theatrical",
-          }),
-        }).catch(() => {});
-      }
-    } catch {
-      // Optimistic
-    }
   };
 
-  const handleToggleEpisode = (mediaId: string, episodeId: string) => {
-    const isWatched = trackedShows[mediaId]?.watchedEpisodeIds?.includes(episodeId);
-    toggleEpisodeWatched(mediaId, episodeId);
-    const match = episodeId.match(/s?(\d+)[e\-](\d+)/i);
-    const seasonNumber = match ? parseInt(match[1], 10) : 1;
-    const episodeNumber = match ? parseInt(match[2], 10) : 1;
-    fetch("/api/user/tracker", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "toggle_episode",
-        mediaId,
-        seasonNumber,
-        episodeNumber,
-        watched: !isWatched,
-      }),
-    }).catch(() => {});
+  const isEpisodeWatched = (
+    watchedIds: string[] | undefined,
+    seasonNumber: number,
+    episodeNumber: number,
+    epId: string
+  ) => {
+    if (!watchedIds || watchedIds.length === 0) return false;
+    const canonical = `s${seasonNumber}-e${episodeNumber}`.toLowerCase();
+    const epIdLower = epId.toLowerCase();
+    return watchedIds.some((id) => {
+      const lower = id.toLowerCase();
+      if (lower === canonical || lower === epIdLower) return true;
+      const m = lower.match(/s(\d+)[-_]?e(\d+)/i) || lower.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+      return m ? `s${m[1]}-e${m[2]}` === canonical : false;
+    });
+  };
+
+  const handleToggleEpisode = (mediaId: string, seasonNumber: number, episodeNumber: number, epId: string) => {
+    const canonicalTag = `s${seasonNumber}-e${episodeNumber}`;
+    void toggleEpisodeWatched(mediaId, canonicalTag || epId);
   };
 
   const handleUntrackShow = (mediaId: string) => {
     untrackShow(mediaId);
-    fetch("/api/user/tracker", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "untrack_show", mediaId }),
-    }).catch(() => {});
   };
 
   const handleMarkSeason = (
     mediaId: string,
-    seasonNumber: number,
+    _seasonNumber: number,
     episodeIds: string[],
     watched: boolean
   ) => {
-    markSeasonWatched(mediaId, episodeIds, watched);
-    const epNumbers = episodeIds.map((id) => {
-      const m = id.match(/e(\d+)/i) || id.match(/-(\d+)$/);
-      return m ? parseInt(m[1], 10) : 1;
-    });
-    fetch("/api/user/tracker", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "mark_season",
-        mediaId,
-        seasonNumber,
-        episodes: epNumbers,
-        watched,
-      }),
-    }).catch(() => {});
+    void markSeasonWatched(mediaId, episodeIds, watched);
   };
 
   const handleToggleMovieReminder = (mediaId: string) => {
-    const current = trackedMovies[mediaId]?.reminderEnabled ?? true;
     toggleMovieReminder(mediaId);
-    fetch("/api/user/tracker", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "update_movie",
-        mediaId,
-        reminderEnabled: !current,
-      }),
-    }).catch(() => {});
   };
 
   const handleSetMovieWatched = (mediaId: string, watched: boolean) => {
     setMovieWatched(mediaId, watched);
-    fetch("/api/user/tracker", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "update_movie",
-        mediaId,
-        isWatched: watched,
-      }),
-    }).catch(() => {});
   };
 
   const handleUntrackMovie = (mediaId: string) => {
     untrackMovie(mediaId);
-    fetch("/api/user/tracker", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "untrack_movie", mediaId }),
-    }).catch(() => {});
   };
 
   // Fetch real broadcast episodes schedule from TMDB via homepage data or proxy
@@ -418,7 +347,6 @@ export default function NoirTrackerPage() {
   // Collect tracked TV shows
   const trackedShowList = useMemo(() => {
     return Object.entries(trackedShows)
-      .filter(([id]) => !/^tv-\d+$/.test(id))
       .map(([id, record]) => {
         const media = mediaCatalog[id];
         if (!media) return null;
@@ -439,7 +367,6 @@ export default function NoirTrackerPage() {
   // Collect tracked Movies
   const trackedMovieList = useMemo(() => {
     return Object.entries(trackedMovies)
-      .filter(([id]) => !/^m-\d+$/.test(id))
       .map(([id, record]) => {
         const media = mediaCatalog[id];
         if (!media) return null;
@@ -454,11 +381,17 @@ export default function NoirTrackerPage() {
     }[];
   }, [trackedMovies, mediaCatalog]);
 
-  // Global metrics
+  // Global metrics (deduplicated by canonical season-episode tag per show)
   const totalEpisodesWatched = useMemo(() => {
     let count = 0;
     Object.values(trackedShows).forEach((s) => {
-      count += s.watchedEpisodeIds.length;
+      const uniqueTags = new Set(
+        (s.watchedEpisodeIds || []).map((id) => {
+          const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+          return m ? `s${m[1]}-e${m[2]}`.toLowerCase() : id.toLowerCase();
+        })
+      );
+      count += uniqueTags.size;
     });
     return count;
   }, [trackedShows]);
@@ -670,7 +603,7 @@ export default function NoirTrackerPage() {
 
                               <div className="flex items-center justify-between pt-2">
                                 <button
-                                  onClick={() => handleToggleEpisode(media.id, next.episodeId)}
+                                  onClick={() => handleToggleEpisode(media.id, next.seasonNumber, next.episodeNumber, next.episodeId)}
                                   className="px-4 py-2 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <Check className="w-3.5 h-3.5" />
@@ -780,7 +713,6 @@ export default function NoirTrackerPage() {
           ) : (
             trackedShowList.map(({ media, record, progress }) => {
             const isExpanded = expandedShowId === media.id;
-            const watchedSet = new Set(record.watchedEpisodeIds);
 
             return (
               <div
@@ -854,10 +786,12 @@ export default function NoirTrackerPage() {
                 {isExpanded && media.seasons && (
                   <div className="p-6 bg-[#09090B]/60 space-y-6 animate-fade-in">
                     {media.seasons.map((season) => {
-                      const seasonEpIds = season.episodes.map((e) => e.id);
-                      const allSeasonWatched = seasonEpIds.length > 0 && seasonEpIds.every((id) => watchedSet.has(id));
-                      const seasonWatchedCount = seasonEpIds.filter((id) => watchedSet.has(id)).length;
-                      const seasonPercentage = seasonEpIds.length > 0 ? Math.round((seasonWatchedCount / seasonEpIds.length) * 100) : 0;
+                      const seasonEpIds = season.episodes.map((e) => `s${season.seasonNumber}-e${e.episodeNumber}`);
+                      const seasonWatchedCount = season.episodes.filter((ep) =>
+                        isEpisodeWatched(record.watchedEpisodeIds, season.seasonNumber, ep.episodeNumber, ep.id)
+                      ).length;
+                      const allSeasonWatched = season.episodes.length > 0 && seasonWatchedCount === season.episodes.length;
+                      const seasonPercentage = season.episodes.length > 0 ? Math.round((seasonWatchedCount / season.episodes.length) * 100) : 0;
 
                       return (
                         <div key={season.seasonNumber} className="space-y-3">
@@ -889,11 +823,16 @@ export default function NoirTrackerPage() {
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {season.episodes.map((ep) => {
-                              const isWatched = watchedSet.has(ep.id);
+                              const isWatched = isEpisodeWatched(
+                                record.watchedEpisodeIds,
+                                season.seasonNumber,
+                                ep.episodeNumber,
+                                ep.id
+                              );
                               return (
                                 <div
                                   key={ep.id}
-                                  onClick={() => handleToggleEpisode(media.id, ep.id)}
+                                  onClick={() => handleToggleEpisode(media.id, season.seasonNumber, ep.episodeNumber, ep.id)}
                                   className={`p-3.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
                                     isWatched
                                       ? "bg-[#17171B] border-[#C5A46D]/40 text-[#EDEAE3]"

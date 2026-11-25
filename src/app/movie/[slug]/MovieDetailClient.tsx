@@ -25,7 +25,9 @@ import {
 } from "lucide-react";
 import { MediaItem, WatchlistStatus, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import StarRatingWidget from "@/components/media/StarRatingWidget";
+import InteractiveStarRating from "@/components/media/InteractiveStarRating";
+import RichReviewEditor, { SafeReviewMarkdown } from "@/components/media/RichReviewEditor";
+import FriendsTitleActivity from "@/components/media/FriendsTitleActivity";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 import ReactionPicker from "@/components/community/ReactionPicker";
@@ -42,6 +44,10 @@ export default function MovieDetailClient({
   relatedMovies,
 }: MovieDetailClientProps) {
   const {
+    currentUser,
+    userRatings,
+    setRating,
+    removeRating,
     watchlist,
     setWatchlistStatus,
     reviews,
@@ -51,16 +57,20 @@ export default function MovieDetailClient({
     trackMovie,
     untrackMovie,
     cacheMedia,
+    showToast,
   } = useCinnoirStore();
 
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [showReviewForm, setShowReviewForm] = useState(false);
-  const [reviewText, setReviewText] = useState("");
-  const [reviewRating, setReviewRating] = useState<number>(5);
-  const [reviewContainsSpoilers, setReviewContainsSpoilers] = useState(false);
+  const [isPublishingReview, setIsPublishingReview] = useState(false);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
   const [dbReviews, setDbReviews] = useState<UserReview[]>([]);
   const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
+
+  const personalRating =
+    userRatings[movie.id]?.rating ??
+    (movie.tmdbId ? userRatings[String(movie.tmdbId)]?.rating : undefined) ??
+    0;
 
   const watchlistItem = watchlist[movie.id] || (movie.tmdbId ? watchlist[String(movie.tmdbId)] : undefined);
   const currentStatus = watchlistItem?.status;
@@ -172,38 +182,27 @@ export default function MovieDetailClient({
     }
   };
 
-  const handleReviewSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reviewText.trim()) return;
-
-    const trimmed = reviewText.trim();
-    addReview({
-      mediaId: movie.id,
-      mediaTitle: movie.title,
-      mediaType: "movie",
-      mediaPoster: movie.posterUrl,
-      mediaYear: movie.releaseYear,
-      authorName: "Cinnoir Member",
-      authorUsername: "cinnoir_member",
-      authorAvatar:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
-      rating: reviewRating as 1 | 2 | 3 | 4 | 5,
-      reviewText: trimmed,
-      containsSpoilers: reviewContainsSpoilers,
-    });
-
-    setReviewText("");
-    setShowReviewForm(false);
-
+  const handleReviewSubmit = async (payload: {
+    title: string;
+    text: string;
+    rating: number;
+    containsSpoilers: boolean;
+  }) => {
+    setIsPublishingReview(true);
     try {
-      await fetch("/api/reviews", {
+      const formattedText = payload.title
+        ? `## ${payload.title}\n\n${payload.text}`
+        : payload.text;
+
+      const res = await fetch("/api/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mediaId: movie.id,
-          rating: reviewRating,
-          reviewText: trimmed,
-          containsSpoilers: reviewContainsSpoilers,
+          rating: payload.rating,
+          reviewTitle: payload.title,
+          reviewText: payload.text,
+          containsSpoilers: payload.containsSpoilers,
           tmdbId: movie.tmdbId,
           mediaType: "movie",
           title: movie.title,
@@ -212,8 +211,31 @@ export default function MovieDetailClient({
           backdropPath: movie.backdropUrl,
         }),
       });
-    } catch {
-      // Local optimistic review is already registered
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Sign in to publish your critique to the database.");
+      }
+
+      addReview({
+        mediaId: movie.id,
+        mediaTitle: movie.title,
+        mediaType: "movie",
+        mediaPoster: movie.posterUrl,
+        mediaYear: movie.releaseYear,
+        authorName: currentUser?.displayName || currentUser?.username || "Cinephile",
+        authorUsername: currentUser?.username || "cinephile",
+        authorAvatar: currentUser?.avatarUrl || "",
+        rating: payload.rating as 1 | 2 | 3 | 4 | 5,
+        reviewText: formattedText,
+        containsSpoilers: payload.containsSpoilers,
+      });
+
+      setRating(movie.id, payload.rating as 1 | 2 | 3 | 4 | 5);
+      setShowReviewForm(false);
+      showToast("Critique Published", "Your review has been saved to your vault.", "gold");
+    } finally {
+      setIsPublishingReview(false);
     }
   };
 
@@ -418,86 +440,71 @@ export default function MovieDetailClient({
               </div>
             </div>
 
-            {/* Interactive User Rating Area & Community Score */}
-            <div className="p-6 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-xs uppercase font-mono tracking-wider text-[#C5A46D] mb-1">
-                    Your Personal Rating
-                  </h3>
-                  <StarRatingWidget
-                    mediaId={movie.id}
-                    communityRating={movie.communityRating}
-                    communityVotesCount={movie.communityVotesCount}
-                    size="md"
-                  />
-                </div>
+            {/* Interactive User Rating Area & External/Community Scores */}
+            <div className="p-5 sm:p-6 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+                <InteractiveStarRating
+                  value={personalRating}
+                  onChange={(r) => {
+                    cacheMedia(movie);
+                    setRating(movie.id, r as 1 | 2 | 3 | 4 | 5);
+                  }}
+                  onClear={() => removeRating(movie.id)}
+                  size="lg"
+                  label="Your Personal Rating (5-Star Scale)"
+                />
 
-                <button
-                  onClick={() => setShowReviewForm(!showReviewForm)}
-                  className="px-4 py-2.5 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all self-start sm:self-center flex items-center gap-2"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>{showReviewForm ? "Cancel Review" : "Write Review"}</span>
-                </button>
+                {/* Clearly Separated External & Community Ratings */}
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="px-3.5 py-2 rounded-xl bg-[#09090B]/70 border border-white/8 text-xs">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#77777F] block">
+                      TMDB Score
+                    </span>
+                    <span className="font-mono font-bold text-[#EDEAE3]">
+                      {movie.communityRating ? `${Number(movie.communityRating * 2).toFixed(1)} / 10` : "N/A"}
+                    </span>
+                  </div>
+
+                  <div className="px-3.5 py-2 rounded-xl bg-[#09090B]/70 border border-white/8 text-xs">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#77777F] block">
+                      IMDb Rating
+                    </span>
+                    {movie.imdbId ? (
+                      <a
+                        href={`https://www.imdb.com/title/${movie.imdbId}/`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono font-semibold text-[#F5C518] hover:underline inline-flex items-center gap-1"
+                        title="Official IMDb API requires commercial licensing; click to view verified IMDb score directly"
+                      >
+                        <span>View on IMDb</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : (
+                      <span className="font-mono text-[#77777F]">Unavailable</span>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={() => setShowReviewForm(!showReviewForm)}
+                    className="px-4 py-2.5 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>{showReviewForm ? "Close Editor" : "Write Critique"}</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Inline Write Review Form */}
+              {/* Rich-Text Review Editor */}
               {showReviewForm && (
-                <form
-                  onSubmit={handleReviewSubmit}
-                  className="pt-4 border-t border-white/5 space-y-3 animate-fade-in"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#EDEAE3] font-medium">Review Score:</span>
-                    <div className="flex items-center gap-1">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <button
-                          key={star}
-                          type="button"
-                          onClick={() => setReviewRating(star)}
-                          className="p-1 cursor-pointer"
-                        >
-                          <Star
-                            className={`w-4 h-4 ${
-                              star <= reviewRating
-                                ? "fill-[#C5A46D] text-[#C5A46D]"
-                                : "text-white/20"
-                            }`}
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <textarea
-                    rows={4}
-                    value={reviewText}
-                    onChange={(e) => setReviewText(e.target.value)}
-                    placeholder="Share your thoughts on the cinematography, pacing, performances, or themes..."
-                    className="w-full p-3.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]"
-                    required
+                <div className="pt-2 animate-fade-in">
+                  <RichReviewEditor
+                    mediaId={movie.id}
+                    initialRating={personalRating || 4}
+                    onSubmit={handleReviewSubmit}
+                    isSubmitting={isPublishingReview}
                   />
-
-                  <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-2 text-xs text-[#77777F] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={reviewContainsSpoilers}
-                        onChange={(e) => setReviewContainsSpoilers(e.target.checked)}
-                        className="rounded accent-[#722D35]"
-                      />
-                      <span>Contains Spoilers</span>
-                    </label>
-
-                    <button
-                      type="submit"
-                      className="px-5 py-2 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider hover:bg-[#DFCA9F] transition-all"
-                    >
-                      Publish Review
-                    </button>
-                  </div>
-                </form>
+                </div>
               )}
             </div>
 
@@ -615,6 +622,11 @@ export default function MovieDetailClient({
         <div className="mt-12 pt-8 border-t border-white/8">
           <WatchProviderPanel mediaId={movie.tmdbId} type="movie" imdbId={movie.imdbId} title={movie.title} />
         </div>
+
+        {/* 3.5 FRIENDS RATINGS & CIRCLE */}
+        <div className="mt-10">
+          <FriendsTitleActivity mediaId={movie.id} />
+        </div>
       </div>
 
       {/* 4. COMMUNITY REVIEWS SECTION */}
@@ -683,9 +695,7 @@ export default function MovieDetailClient({
                           </button>
                         </div>
                       ) : (
-                        <p className="text-xs sm:text-sm text-[#EDEAE3]/80 leading-relaxed">
-                          {rev.reviewText}
-                        </p>
+                        <SafeReviewMarkdown content={rev.reviewText} />
                       )}
                     </div>
                   </div>

@@ -1834,26 +1834,38 @@ export const MediaDataService = {
 
     const cfg = MOOD_CONFIGS[normalizedKey] || MOOD_CONFIGS["psychological"];
 
+    // Deterministic daily rotation based on UTC date + moodKey (stable all day, fresh next day)
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const seedStr = `${todayStr}:${normalizedKey}`;
+    let hash = 0;
+    for (let i = 0; i < seedStr.length; i++) {
+      hash = (hash * 31 + seedStr.charCodeAt(i)) >>> 0;
+    }
+    const dailyPageOffset = hash % 2; // Safely rotates page 1 or 2
+    const sortOptions = ["vote_average.desc", "popularity.desc", "vote_count.desc"];
+    const effectiveSortBy = page === 1 ? sortOptions[hash % sortOptions.length] : cfg.sortBy;
+    const tmdbPage = page + dailyPageOffset;
+
     const fetchMovie = type === "all" || type === "movie";
     const fetchTV = type === "all" || type === "tv";
 
     const movieParams: Record<string, string | number> = {
-      page,
-      sort_by: cfg.sortBy,
+      page: tmdbPage,
+      sort_by: effectiveSortBy,
       with_genres: cfg.movieGenres.join(","),
       "vote_count.gte": cfg.minVoteCount || 150,
     };
     if (cfg.minVoteAverage) movieParams["vote_average.gte"] = cfg.minVoteAverage;
 
     const tvParams: Record<string, string | number> = {
-      page,
-      sort_by: cfg.sortBy,
+      page: tmdbPage,
+      sort_by: effectiveSortBy,
       with_genres: cfg.tvGenres.join(","),
       "vote_count.gte": Math.max(50, Math.floor((cfg.minVoteCount || 150) / 2)),
     };
     if (cfg.minVoteAverage) tvParams["vote_average.gte"] = cfg.minVoteAverage;
 
-    const [movieData, tvData] = await Promise.all([
+    let [movieData, tvData] = await Promise.all([
       fetchMovie
         ? fetchFromTMDB<{ results: TMDBMovieDTO[]; total_results?: number; total_pages?: number }>(
             "/discover/movie",
@@ -1868,14 +1880,32 @@ export const MediaDataService = {
         : Promise.resolve(null),
     ]);
 
+    // Safety fallback to page 1 if rotated page exceeds available TMDB pages for niche mood
+    if (tmdbPage > 1 && (!movieData?.results?.length && !tvData?.results?.length)) {
+      [movieData, tvData] = await Promise.all([
+        fetchMovie
+          ? fetchFromTMDB<{ results: TMDBMovieDTO[]; total_results?: number; total_pages?: number }>(
+              "/discover/movie",
+              { ...movieParams, page: 1 }
+            )
+          : Promise.resolve(null),
+        fetchTV
+          ? fetchFromTMDB<{ results: TMDBTVShowDTO[]; total_results?: number; total_pages?: number }>(
+              "/discover/tv",
+              { ...tvParams, page: 1 }
+            )
+          : Promise.resolve(null),
+      ]);
+    }
+
     const items: MediaItem[] = [];
     const rawMovies = (movieData?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)));
+      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id) && !excludedIds.has(String(m.tmdbId))));
 
     const rawTVs = (tvData?.results || [])
       .map((t) => normalizeTMDBTV(t))
-      .filter((t) => Boolean(t.posterUrl && !excludedIds.has(t.id)));
+      .filter((t) => Boolean(t.posterUrl && !excludedIds.has(t.id) && !excludedIds.has(String(t.tmdbId))));
 
     if (type === "movie") {
       items.push(...rawMovies);
