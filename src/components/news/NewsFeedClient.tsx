@@ -79,8 +79,17 @@ export default function NewsFeedClient({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isFirstRender = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef(0);
 
   const fetchNews = async (category: NewsCategory, query: string, offset = 0, append = false) => {
+    if (!append && abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    if (!append) abortRef.current = controller;
+    const seq = ++reqSeqRef.current;
+
     if (append) setIsLoadingMore(true);
     else setIsLoading(true);
     setErrorMsg(null);
@@ -95,10 +104,13 @@ export default function NewsFeedClient({
         params.set("q", query.trim());
       }
 
-      const res = await fetch(`/api/news?${params.toString()}`);
+      const res = await fetch(`/api/news?${params.toString()}`, { signal: controller.signal });
       const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || "Unable to load news right now.");
+      if (seq !== reqSeqRef.current) return;
+
+      if (!res.ok || data.allSourcesFailed) {
+        setErrorMsg(data.error || "News feeds are temporarily unavailable. Please try again.");
+        if (!append) setItems([]);
         return;
       }
 
@@ -110,11 +122,16 @@ export default function NewsFeedClient({
         setSourcesActive(data.sourcesActive);
       }
       if (data.updatedAt) setUpdatedAt(data.updatedAt);
-    } catch {
-      setErrorMsg("Network error while fetching cinema news feeds.");
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
+      if (seq === reqSeqRef.current) {
+        setErrorMsg("Network error while fetching cinema news feeds.");
+      }
     } finally {
-      setIsLoading(false);
-      setIsLoadingMore(false);
+      if (seq === reqSeqRef.current) {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
     }
   };
 

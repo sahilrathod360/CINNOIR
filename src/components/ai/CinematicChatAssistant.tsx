@@ -52,6 +52,8 @@ export default function CinematicChatAssistant({
   const [provider, setProvider] = useState<"auto" | "gemini" | "groq">("auto");
   const [mediaType, setMediaType] = useState<"all" | "movie" | "tv">("all");
   const [includeWatched, setIncludeWatched] = useState(false);
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const [lastRecQuery, setLastRecQuery] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
@@ -118,6 +120,13 @@ export default function CinematicChatAssistant({
     setMessages(nextHistory);
     setIsLoading(true);
 
+    const previousRecIds = Array.from(
+      new Set([
+        ...dismissedIds,
+        ...messages.flatMap((m) => (m.recommendations || []).map((r) => r.id)),
+      ])
+    );
+
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -128,6 +137,7 @@ export default function CinematicChatAssistant({
           provider,
           mediaType,
           includeWatched,
+          excludeIds: previousRecIds,
           history: nextHistory.slice(-6).map((m) => ({ role: m.role, content: m.content })),
         }),
       });
@@ -143,6 +153,9 @@ export default function CinematicChatAssistant({
       }
       if (Array.isArray(data.recommendations) && data.recommendations.length > 0) {
         cacheMultipleMedia(data.recommendations);
+        if (!query.toLowerCase().startsWith("refresh picks")) {
+          setLastRecQuery(query);
+        }
       }
 
       const assistantMsg: ChatMessage = {
@@ -165,7 +178,25 @@ export default function CinematicChatAssistant({
     setConversationId(null);
     onConversationIdChange?.(null);
     setMessages([]);
+    setDismissedIds([]);
     setErrorMsg(null);
+  };
+
+  const handleCardFeedback = async (item: MediaItem, action: "watched" | "not_interested") => {
+    setDismissedIds((prev) => Array.from(new Set([...prev, item.id])));
+    try {
+      await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: "__feedback__",
+          feedbackAction: action,
+          feedbackMediaId: item.id,
+        }),
+      });
+    } catch {
+      // Non-blocking feedback
+    }
   };
 
   return (
@@ -288,49 +319,91 @@ export default function CinematicChatAssistant({
 
               {/* Verified TMDB Recommendation Cards */}
               {msg.recommendations && msg.recommendations.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full">
-                  {msg.recommendations.map((item) => (
-                    <Link
-                      key={item.id}
-                      href={`/${item.type}/${item.slug}`}
-                      className="p-3 rounded-xl bg-[#09090B]/70 border border-white/10 hover:border-[#C5A46D]/50 transition-all flex gap-3 group"
-                    >
-                      <div className="relative w-14 h-20 rounded-lg overflow-hidden shrink-0 bg-[#17171B]">
-                        {item.posterUrl ? (
-                          <Image src={item.posterUrl} alt={item.title} fill className="object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            {item.type === "tv" ? <Tv className="w-4 h-4 text-[#77777F]" /> : <Film className="w-4 h-4 text-[#77777F]" />}
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-mono uppercase text-[#C5A46D]">
-                              {item.type} • {item.releaseYear}
-                            </span>
-                            {item.communityRating > 0 && (
-                              <span className="text-[10px] font-mono text-[#EDEAE3] flex items-center gap-0.5">
-                                <Star className="w-2.5 h-2.5 fill-[#C5A46D] text-[#C5A46D]" />
-                                {(item.communityRating * 2).toFixed(1)}
+                <div className="w-full space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full">
+                    {msg.recommendations
+                      .filter((item) => !dismissedIds.includes(item.id))
+                      .map((item) => (
+                        <div
+                          key={item.id}
+                          className="p-3 rounded-xl bg-[#09090B]/70 border border-white/10 hover:border-[#C5A46D]/50 transition-all flex flex-col justify-between gap-2.5 group"
+                        >
+                          <Link href={`/${item.type}/${item.slug}`} className="flex gap-3">
+                            <div className="relative w-14 h-20 rounded-lg overflow-hidden shrink-0 bg-[#17171B]">
+                              {item.posterUrl ? (
+                                <Image src={item.posterUrl} alt={item.title} fill className="object-cover" />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                  {item.type === "tv" ? <Tv className="w-4 h-4 text-[#77777F]" /> : <Film className="w-4 h-4 text-[#77777F]" />}
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1 flex flex-col justify-between">
+                              <div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-mono uppercase text-[#C5A46D]">
+                                    {item.type} • {item.releaseYear}
+                                  </span>
+                                  {item.communityRating > 0 && (
+                                    <span className="text-[10px] font-mono text-[#EDEAE3] flex items-center gap-0.5">
+                                      <Star className="w-2.5 h-2.5 fill-[#C5A46D] text-[#C5A46D]" />
+                                      {(item.communityRating * 2).toFixed(1)}
+                                    </span>
+                                  )}
+                                </div>
+                                <h4 className="text-xs font-semibold text-[#EDEAE3] group-hover:text-[#C5A46D] truncate mt-0.5">
+                                  {item.title}
+                                </h4>
+                                <p className="text-[10px] text-[#77777F] line-clamp-2 mt-1">
+                                  {item.synopsis}
+                                </p>
+                              </div>
+                              <span className="text-[10px] text-[#C5A46D] flex items-center gap-1 mt-1">
+                                <span>Inspect</span>
+                                <ArrowRight className="w-2.5 h-2.5" />
                               </span>
-                            )}
+                            </div>
+                          </Link>
+
+                          <div className="pt-2 border-t border-white/5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <button
+                              type="button"
+                              onClick={() => void handleCardFeedback(item, "watched")}
+                              className="px-2 py-0.5 rounded bg-white/5 hover:bg-emerald-500/15 text-[#A1A1AA] hover:text-emerald-300 cursor-pointer"
+                            >
+                              Already Watched
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCardFeedback(item, "not_interested")}
+                              className="px-2 py-0.5 rounded bg-white/5 hover:bg-rose-500/15 text-[#A1A1AA] hover:text-rose-300 cursor-pointer"
+                            >
+                              Not Interested
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void sendMessage(`Show me more unwatched titles like ${item.title}`)}
+                              className="px-2 py-0.5 rounded bg-white/5 hover:bg-[#C5A46D]/15 text-[#C5A46D] cursor-pointer ml-auto"
+                            >
+                              More Like This
+                            </button>
                           </div>
-                          <h4 className="text-xs font-semibold text-[#EDEAE3] group-hover:text-[#C5A46D] truncate mt-0.5">
-                            {item.title}
-                          </h4>
-                          <p className="text-[10px] text-[#77777F] line-clamp-2 mt-1">
-                            {item.synopsis}
-                          </p>
                         </div>
-                        <span className="text-[10px] text-[#C5A46D] flex items-center gap-1 mt-1">
-                          <span>Inspect</span>
-                          <ArrowRight className="w-2.5 h-2.5" />
-                        </span>
-                      </div>
-                    </Link>
-                  ))}
+                      ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() =>
+                      void sendMessage(
+                        lastRecQuery || "Refresh picks with different titles I haven't seen"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#09090B] hover:bg-[#222228] border border-white/10 text-[11px] text-[#C5A46D] cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Refresh Picks</span>
+                  </button>
                 </div>
               )}
             </div>

@@ -1,5 +1,5 @@
 import Cinematic3DHero from "@/components/home/Cinematic3DHero";
-import TonightsSelectionSection from "@/components/home/TonightsSelectionSection";
+import CinnoirOpeningCredits from "@/components/home/CinnoirOpeningCredits";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
 import HomeUpcomingTheatrical from "@/components/home/HomeUpcomingTheatrical";
 import HomeUpcomingTVEpisodes from "@/components/home/HomeUpcomingTVEpisodes";
@@ -54,8 +54,8 @@ export default async function HomePage() {
       {/* 1. Cinematic Featured Slideshow Hero */}
       <Cinematic3DHero featuredItems={spotlightItems} />
 
-      {/* 2. Personalized TONIGHT'S SELECTION (3-4 Unwatched Curations or Onboarding) */}
-      <TonightsSelectionSection />
+      {/* 2. THE CINNOIR OPENING CREDITS */}
+      <CinnoirOpeningCredits items={[...trendingMovies.slice(0, 4), ...trendingTV.slice(0, 2)]} />
 
       {/* 3. Trending Movies */}
       <MediaHorizontalRow

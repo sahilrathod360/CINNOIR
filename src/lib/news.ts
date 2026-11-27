@@ -32,20 +32,26 @@ export interface NewsArticleItem {
 interface FeedSource {
   name: string;
   url: string;
-  defaultMedium: "Movies" | "Television" | "Industry";
+  defaultMedium: "Movies" | "Television" | "Industry" | "Awards" | "Box Office";
   credibility: number;
 }
 
 const RSS_FEEDS: FeedSource[] = [
   { name: "Variety", url: "https://variety.com/v/film/feed/", defaultMedium: "Movies", credibility: 10 },
   { name: "Variety", url: "https://variety.com/v/tv/feed/", defaultMedium: "Television", credibility: 10 },
+  { name: "Variety", url: "https://variety.com/v/awards/feed/", defaultMedium: "Awards", credibility: 10 },
   { name: "The Hollywood Reporter", url: "https://www.hollywoodreporter.com/c/movies/feed/", defaultMedium: "Movies", credibility: 10 },
   { name: "The Hollywood Reporter", url: "https://www.hollywoodreporter.com/c/tv/feed/", defaultMedium: "Television", credibility: 10 },
   { name: "Deadline", url: "https://deadline.com/v/film/feed/", defaultMedium: "Movies", credibility: 10 },
   { name: "Deadline", url: "https://deadline.com/v/tv/feed/", defaultMedium: "Television", credibility: 10 },
+  { name: "Deadline", url: "https://deadline.com/v/box-office/feed/", defaultMedium: "Box Office", credibility: 10 },
+  { name: "IndieWire", url: "https://www.indiewire.com/c/film/feed/", defaultMedium: "Movies", credibility: 9 },
   { name: "IndieWire", url: "https://www.indiewire.com/feed/", defaultMedium: "Movies", credibility: 9 },
   { name: "The Guardian", url: "https://www.theguardian.com/film/rss", defaultMedium: "Movies", credibility: 9 },
   { name: "The Guardian", url: "https://www.theguardian.com/tv-and-radio/rss", defaultMedium: "Television", credibility: 9 },
+  { name: "TheWrap", url: "https://www.thewrap.com/feed/", defaultMedium: "Industry", credibility: 8 },
+  { name: "Collider", url: "https://collider.com/feed/", defaultMedium: "Movies", credibility: 7 },
+  { name: "/Film", url: "https://www.slashfilm.com/feed/", defaultMedium: "Movies", credibility: 7 },
 ];
 
 const SOURCE_CREDIBILITY: Record<string, number> = {
@@ -54,18 +60,13 @@ const SOURCE_CREDIBILITY: Record<string, number> = {
   Deadline: 10,
   "The Guardian": 9,
   IndieWire: 9,
-  "Entertainment Weekly": 8,
+  TheWrap: 8,
   Collider: 7,
-  ScreenRant: 6,
-  IGN: 7,
-  BBC: 9,
-  Reuters: 10,
-  "Associated Press": 10,
+  "/Film": 7,
 };
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 let cachedBaseNews: { items: NewsArticleItem[]; fetchedAt: number; sourcesActive: string[] } | null = null;
-const queryCache = new Map<string, { items: NewsArticleItem[]; fetchedAt: number }>();
 
 function decodeHtmlEntities(input: string): string {
   return input
@@ -110,11 +111,9 @@ function extractImageUrl(block: string): string | null {
 }
 
 function extractSubjectTag(title: string): string | null {
-  // Quoted or single-quoted movie/TV title like ‘Sinners’ or "Dune: Part Three"
   const quoteMatch = title.match(/[‘'“"]([^’'”"]{3,42})[’'”"]/);
   if (quoteMatch?.[1]) return quoteMatch[1].trim();
 
-  // Capitalized multi-word entity (actor, director, franchise)
   const properMatch = title.match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\b/);
   if (properMatch?.[1]) {
     const candidate = properMatch[1].trim();
@@ -124,11 +123,28 @@ function extractSubjectTag(title: string): string | null {
   return null;
 }
 
+function isCinemaOrTVRelevant(title: string, summary: string, rawCategories: string[]): boolean {
+  const text = `${title} ${summary} ${rawCategories.join(" ")}`.toLowerCase();
+
+  // Reject non-screen entertainment noise (politics, pure sports, royal gossip, music-only tours, crypto, lifestyle)
+  const offTopicNoise =
+    /\b(nfl|nba|mlb|nhl|premier league|world cup|election|senate|congress|white house|tariff|stock market|bitcoin|cryptocurrency|podcast tour|album release|billboard hot 100|grammy|grammys|video game|playstation|xbox|nintendo)\b/i.test(
+      text
+    );
+  const explicitScreenAnchor =
+    /\b(film|movie|movies|cinema|theatrical|box office|trailer|teaser|series|season|episode|showrunner|television|tv show|tv series|sitcom|miniseries|netflix|hbo|max|prime video|apple tv\+|disney\+|hulu|peacock|paramount\+|director|screenplay|oscar|oscars|emmy|emmys|golden globe|bafta|cannes|sundance|venice|casting|starring|sequel|biopic|docuseries|documentary)\b/i.test(
+      text
+    );
+
+  if (offTopicNoise && !explicitScreenAnchor) return false;
+  return explicitScreenAnchor;
+}
+
 function classifyArticle(
   title: string,
   summary: string,
   rawCategories: string[],
-  defaultMedium: "Movies" | "Television" | "Industry"
+  defaultMedium: FeedSource["defaultMedium"]
 ): {
   categories: Exclude<NewsCategory, "All News" | "Trending">[];
   primaryCategory: Exclude<NewsCategory, "All News" | "Trending">;
@@ -148,41 +164,63 @@ function classifyArticle(
     categories.add(defaultMedium);
   }
 
-  let primaryCategory: Exclude<NewsCategory, "All News" | "Trending"> =
-    categories.has("Television") && defaultMedium === "Television" ? "Television" : defaultMedium;
+  let primaryCategory: Exclude<NewsCategory, "All News" | "Trending"> = defaultMedium;
 
-  // Strict category classification based on genuine article metadata & headline/summary
   if (/\b(trailer|teaser|first look|sneak peek|official clip|promo)\b/i.test(haystack)) {
     categories.add("Trailers");
     if (/\b(trailer|teaser|first look)\b/i.test(titleLower)) primaryCategory = "Trailers";
   }
 
-  if (/\b(casting|cast as|joins the cast|joins cast|to star|set to star|attached to star|starring|boards|recast|tapped to play|set to play|in talks to play|cast in)\b/i.test(haystack)) {
+  if (
+    /\b(casting|cast as|joins the cast|joins cast|to star|set to star|attached to star|starring|boards|recast|tapped to play|set to play|in talks to play|cast in)\b/i.test(
+      haystack
+    )
+  ) {
     categories.add("Casting");
-    if (/\b(casting|cast as|joins|starring|to star|boards|recast)\b/i.test(titleLower)) primaryCategory = "Casting";
+    if (/\b(casting|cast as|joins|starring|to star|boards|recast)\b/i.test(titleLower)) {
+      primaryCategory = "Casting";
+    }
   }
 
-  if (/\b(box office|opening weekend|grosses|grossed|ticket sales|presales|million debut|billion)\b/i.test(haystack)) {
+  if (
+    defaultMedium === "Box Office" ||
+    /\b(box office|opening weekend|grosses|grossed|ticket sales|presales|million debut|billion)\b/i.test(haystack)
+  ) {
     categories.add("Box Office");
-    if (/\b(box office|opening|gross|ticket sales)\b/i.test(titleLower)) primaryCategory = "Box Office";
+    if (defaultMedium === "Box Office" || /\b(box office|opening|gross|ticket sales)\b/i.test(titleLower)) {
+      primaryCategory = "Box Office";
+    }
   }
 
-  if (/\b(netflix|hbo|max|prime video|amazon|apple tv\+|disney\+|hulu|peacock|paramount\+|streaming|streamer)\b/i.test(haystack)) {
+  if (
+    /\b(netflix|hbo|max|prime video|amazon|apple tv\+|disney\+|hulu|peacock|paramount\+|streaming|streamer)\b/i.test(
+      haystack
+    )
+  ) {
     categories.add("Streaming");
   }
 
-  if (/\b(oscar|oscars|academy awards|emmy|emmys|golden globe|golden globes|bafta|sag awards|cannes|sundance|venice film|tiff|awards|nominee|nominated|winner)\b/i.test(haystack)) {
+  if (
+    defaultMedium === "Awards" ||
+    /\b(oscar|oscars|academy awards|emmy|emmys|golden globe|golden globes|bafta|sag awards|cannes|sundance|venice film|tiff|awards|nominee|nominated|winner)\b/i.test(
+      haystack
+    )
+  ) {
     categories.add("Awards");
-    if (/\b(oscar|emmy|golden globe|bafta|cannes|sundance|awards)\b/i.test(titleLower)) {
+    if (defaultMedium === "Awards" || /\b(oscar|emmy|golden globe|bafta|cannes|sundance|awards)\b/i.test(titleLower)) {
       primaryCategory = "Awards";
     }
   }
 
-  if (/\b(studio|merger|acquisition|deal|renewal|renewed|canceled|cancelled|greenlit|strike|wga|sag-aftra|distribution|rights|upfront)\b/i.test(haystack)) {
+  if (
+    defaultMedium === "Industry" ||
+    /\b(studio|merger|acquisition|deal|renewal|renewed|canceled|cancelled|greenlit|strike|wga|sag-aftra|distribution|rights|upfront)\b/i.test(
+      haystack
+    )
+  ) {
     categories.add("Industry");
   }
 
-  // Status separation: Rumour vs Speculation vs Reported vs Confirmed
   let statusBadge: NewsStatusBadge = "Confirmed";
   if (/\b(rumou?r|rumored|unconfirmed|insider|whisper|scoop)\b/i.test(haystack)) {
     statusBadge = "Rumour";
@@ -193,7 +231,7 @@ function classifyArticle(
   ) {
     statusBadge = "Speculation";
   } else if (
-    /\b(reportedly|sources say|according to|allegedly|per variety|per deadline|per thr|selected as)\b/i.test(
+    /\b(reportedly|sources say|according to|allegedly|exclusive|per variety|per deadline|per thr|selected as)\b/i.test(
       haystack
     ) &&
     !/\b(officially|confirmed|announces|announced)\b/i.test(haystack)
@@ -225,7 +263,6 @@ function computeTopicKey(title: string): string[] {
 }
 
 function scoreAndRankArticles(items: NewsArticleItem[]): NewsArticleItem[] {
-  // Count cross-outlet coverage for shared topic tokens
   const tokenFreq = new Map<string, Set<string>>();
   for (const item of items) {
     for (const tok of computeTopicKey(item.title)) {
@@ -239,7 +276,8 @@ function scoreAndRankArticles(items: NewsArticleItem[]): NewsArticleItem[] {
     const ageHours = Math.max(0.2, (now - new Date(item.publishedAt).getTime()) / 3600000);
     const recencyScore = Math.max(0, 50 * Math.exp(-ageHours / 24));
     const credibilityScore = (SOURCE_CREDIBILITY[item.source] ?? 6) * 2.5;
-    const feedRankBonus = Math.max(0, 12 - (idx % 12));
+    const confirmedBonus = item.statusBadge === "Confirmed" ? 5 : item.statusBadge === "Reported" ? 2 : 0;
+    const feedRankBonus = Math.max(0, 10 - (idx % 10));
 
     let maxCrossOutlets = 1;
     for (const tok of computeTopicKey(item.title)) {
@@ -250,33 +288,24 @@ function scoreAndRankArticles(items: NewsArticleItem[]): NewsArticleItem[] {
 
     return {
       ...item,
-      trendingScore: Number((recencyScore + credibilityScore + feedRankBonus + crossCoverageBonus).toFixed(2)),
+      trendingScore: Number(
+        (recencyScore + credibilityScore + confirmedBonus + feedRankBonus + crossCoverageBonus).toFixed(2)
+      ),
     };
   });
 }
 
-function parseRssXml(xml: string, sourceName: string, defaultMedium: "Movies" | "Television" | "Industry"): NewsArticleItem[] {
+function parseRssXml(xml: string, feed: FeedSource): NewsArticleItem[] {
   const items: NewsArticleItem[] = [];
   const itemMatches = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
 
-  for (const block of itemMatches.slice(0, 16)) {
-    let rawTitle = extractTag(block, "title");
+  for (const block of itemMatches.slice(0, 15)) {
+    const rawTitle = extractTag(block, "title");
     const rawLink = extractTag(block, "link");
     const rawPubDate = extractTag(block, "pubDate");
     const rawDesc = extractTag(block, "description");
-    const rawGoogleSource = extractTag(block, "source");
 
-    let title = decodeHtmlEntities(rawTitle);
-    let resolvedSource = sourceName;
-    if (rawGoogleSource) {
-      resolvedSource = decodeHtmlEntities(rawGoogleSource);
-      // Google News appends " - Publisher" to title; strip duplicate suffix cleanly
-      const suffix = ` - ${resolvedSource}`;
-      if (title.endsWith(suffix)) {
-        title = title.slice(0, -suffix.length).trim();
-      }
-    }
-
+    const title = decodeHtmlEntities(rawTitle);
     const url = decodeHtmlEntities(rawLink);
     if (!title || !url || !url.startsWith("http")) continue;
 
@@ -292,6 +321,10 @@ function parseRssXml(xml: string, sourceName: string, defaultMedium: "Movies" | 
       summary = summary.slice(0, 217).replace(/\s+\S*$/, "") + "…";
     }
 
+    if (!isCinemaOrTVRelevant(title, summary, categoryMatches)) {
+      continue;
+    }
+
     const parsedDate = rawPubDate ? new Date(rawPubDate) : new Date();
     const publishedAt = Number.isNaN(parsedDate.getTime())
       ? new Date().toISOString()
@@ -302,7 +335,7 @@ function parseRssXml(xml: string, sourceName: string, defaultMedium: "Movies" | 
       title,
       summary,
       categoryMatches,
-      defaultMedium
+      feed.defaultMedium
     );
 
     items.push({
@@ -310,7 +343,7 @@ function parseRssXml(xml: string, sourceName: string, defaultMedium: "Movies" | 
       title,
       summary,
       url,
-      source: resolvedSource,
+      source: feed.name,
       publishedAt,
       imageUrl,
       categories,
@@ -322,33 +355,6 @@ function parseRssXml(xml: string, sourceName: string, defaultMedium: "Movies" | 
   }
 
   return items;
-}
-
-async function fetchGoogleNewsRss(searchQuery: string): Promise<NewsArticleItem[]> {
-  const cacheKey = searchQuery.toLowerCase().trim();
-  const cached = queryCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached.items;
-  }
-
-  try {
-    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=en-US&gl=US&ceid=US:en`;
-    const res = await fetch(url, {
-      headers: { "User-Agent": "CINNOIR-News/1.0 (https://cinnoir.vercel.app)" },
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!res.ok) return [];
-    const xml = await res.text();
-    const parsed = parseRssXml(xml, "Entertainment Wire", "Movies");
-    queryCache.set(cacheKey, { items: parsed, fetchedAt: Date.now() });
-    if (queryCache.size > 40) {
-      const oldestKey = queryCache.keys().next().value;
-      if (oldestKey) queryCache.delete(oldestKey);
-    }
-    return parsed;
-  } catch {
-    return [];
-  }
 }
 
 function deduplicateArticles(items: NewsArticleItem[]): NewsArticleItem[] {
@@ -382,11 +388,13 @@ export async function getCinemaNews(options?: {
   sourcesActive: string[];
   cached: boolean;
   updatedAt: string;
+  allSourcesFailed?: boolean;
 }> {
   const now = Date.now();
   let allItems: NewsArticleItem[] = [];
   let sourcesActive: string[] = [];
   let cached = false;
+  let allSourcesFailed = false;
 
   if (!options?.forceRefresh && cachedBaseNews && now - cachedBaseNews.fetchedAt < CACHE_TTL_MS) {
     allItems = cachedBaseNews.items;
@@ -397,11 +405,11 @@ export async function getCinemaNews(options?: {
       RSS_FEEDS.map(async (feed) => {
         const res = await fetch(feed.url, {
           headers: { "User-Agent": "CINNOIR-News/1.0 (https://cinnoir.vercel.app)" },
-          signal: AbortSignal.timeout(7000),
+          signal: AbortSignal.timeout(6000),
         });
         if (!res.ok) throw new Error(`${feed.name} HTTP ${res.status}`);
         const xml = await res.text();
-        return { source: feed.name, items: parseRssXml(xml, feed.name, feed.defaultMedium) };
+        return { source: feed.name, items: parseRssXml(xml, feed) };
       })
     );
 
@@ -415,7 +423,7 @@ export async function getCinemaNews(options?: {
     }
 
     rawCombined.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
-    allItems = scoreAndRankArticles(deduplicateArticles(rawCombined)).slice(0, 120);
+    allItems = scoreAndRankArticles(deduplicateArticles(rawCombined)).slice(0, 220);
     sourcesActive = Array.from(activeSet);
 
     if (allItems.length > 0) {
@@ -424,63 +432,30 @@ export async function getCinemaNews(options?: {
       allItems = cachedBaseNews.items;
       sourcesActive = cachedBaseNews.sourcesActive;
       cached = true;
+    } else {
+      allSourcesFailed = true;
     }
   }
 
   const category = options?.category || "All News";
   const trimmedQuery = options?.query?.trim() || "";
 
-  // Live search enrichment via official Google News RSS when user enters a query
-  let workingPool = allItems;
-  if (trimmedQuery.length >= 2) {
-    const qLower = trimmedQuery.toLowerCase();
-    const localMatches = allItems.filter(
-      (item) =>
-        item.title.toLowerCase().includes(qLower) ||
-        item.summary.toLowerCase().includes(qLower) ||
-        item.source.toLowerCase().includes(qLower)
-    );
-    const liveSearchItems = await fetchGoogleNewsRss(`${trimmedQuery} movie OR film OR tv`);
-    const rankedLive = scoreAndRankArticles(liveSearchItems);
-    workingPool = deduplicateArticles([...localMatches, ...rankedLive]);
-  } else if (
-    category === "Casting" ||
-    category === "Trailers" ||
-    category === "Box Office" ||
-    category === "Awards" ||
-    category === "Streaming"
-  ) {
-    // Enrich specialized categories with fresh trade RSS dispatches if base pool has < 10 items
-    const baseFiltered = allItems.filter((item) => item.categories.includes(category));
-    if (baseFiltered.length < 10) {
-      const catQueries: Record<string, string> = {
-        Casting: "movie OR tv casting Variety OR Deadline OR Hollywood Reporter",
-        Trailers: "official movie OR tv trailer released Variety OR Hollywood Reporter",
-        "Box Office": "weekend box office grosses Variety OR Deadline",
-        Awards: "Oscars OR Emmys OR Golden Globes film awards Variety OR Hollywood Reporter",
-        Streaming: "Netflix OR HBO OR Prime Video streaming release Variety OR Deadline",
-      };
-      const extra = await fetchGoogleNewsRss(catQueries[category]);
-      workingPool = deduplicateArticles([...allItems, ...scoreAndRankArticles(extra)]);
-    }
-  }
-
-  // Apply category filter
-  let filtered = workingPool;
+  // Strict server-side category filter
+  let filtered = allItems;
   if (category !== "All News" && category !== "Trending") {
     filtered = filtered.filter((item) => item.categories.includes(category));
   }
 
-  // Apply search filter if query is present
+  // Strict server-side search across headline, summary, subjectTag, source, and categories
   if (trimmedQuery.length >= 2) {
-    const terms = trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const qLower = trimmedQuery.toLowerCase();
+    const terms = qLower.split(/\s+/).filter(Boolean);
     filtered = filtered.filter((item) => {
-      const hay = `${item.title} ${item.summary} ${item.source}`.toLowerCase();
-      return terms.every((t) => hay.includes(t)) || hay.includes(trimmedQuery.toLowerCase());
+      const hay = `${item.title} ${item.summary} ${item.subjectTag || ""} ${item.source} ${item.categories.join(" ")}`.toLowerCase();
+      return terms.every((t) => hay.includes(t)) || hay.includes(qLower);
     });
   }
 
-  // Trending sorts by trendingScore desc; other tabs sort newest first with trending tie-break
   if (category === "Trending") {
     filtered = [...filtered].sort((a, b) => b.trendingScore - a.trendingScore);
   } else {
@@ -500,5 +475,6 @@ export async function getCinemaNews(options?: {
     sourcesActive,
     cached,
     updatedAt: new Date(cachedBaseNews?.fetchedAt ?? now).toISOString(),
+    allSourcesFailed,
   };
 }

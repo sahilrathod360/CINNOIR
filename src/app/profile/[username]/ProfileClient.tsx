@@ -43,6 +43,7 @@ import MediaImage from "@/components/media/MediaImage";
 import ShareableTasteCard from "@/components/profile/ShareableTasteCard";
 import ProfileLibraryTab from "@/components/profile/ProfileLibraryTab";
 import ProfileFriendsTab from "@/components/profile/ProfileFriendsTab";
+import ExternalProfileView from "@/components/profile/ExternalProfileView";
 import { requestJson } from "@/lib/api-client";
 
 // Dynamically import the heavy edit profile modal to keep initial profile page load lightweight
@@ -67,6 +68,16 @@ const normalizeFavoriteIds = (ids: string[] | undefined): string[] =>
   Array.from(new Set(ids || [])).slice(0, 5);
 
 export default function ProfileClient({
+  username = "",
+  isOwnProfile = true,
+}: ProfileClientProps) {
+  if (!isOwnProfile && username) {
+    return <ExternalProfileView username={username} />;
+  }
+  return <OwnProfileView username={username} isOwnProfile={isOwnProfile} />;
+}
+
+function OwnProfileView({
   username = "",
   isOwnProfile = true,
 }: ProfileClientProps) {
