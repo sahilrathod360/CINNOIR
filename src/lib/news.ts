@@ -157,9 +157,9 @@ function classifyArticle(
     if (/\b(trailer|teaser|first look)\b/i.test(titleLower)) primaryCategory = "Trailers";
   }
 
-  if (/\b(cast|casting|joins|starring|to star|boards|attached to star|set to star|leads|ensemble|recast)\b/i.test(haystack)) {
+  if (/\b(casting|cast as|joins the cast|joins cast|to star|set to star|attached to star|starring|boards|recast|tapped to play|set to play|in talks to play|cast in)\b/i.test(haystack)) {
     categories.add("Casting");
-    if (/\b(cast|casting|joins|starring|to star|boards)\b/i.test(titleLower)) primaryCategory = "Casting";
+    if (/\b(casting|cast as|joins|starring|to star|boards|recast)\b/i.test(titleLower)) primaryCategory = "Casting";
   }
 
   if (/\b(box office|opening weekend|grosses|grossed|ticket sales|presales|million debut|billion)\b/i.test(haystack)) {
