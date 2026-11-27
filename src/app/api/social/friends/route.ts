@@ -197,6 +197,22 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: "You cannot send a friend request to yourself." }, { status: 400 });
         }
 
+        // Check if either user has blocked the other
+        const { data: blockRow } = await supabase
+          .from("user_blocks")
+          .select("id")
+          .or(
+            `and(blocker_id.eq.${user.id},blocked_id.eq.${payload.targetUserId}),and(blocker_id.eq.${payload.targetUserId},blocked_id.eq.${user.id})`
+          )
+          .maybeSingle();
+
+        if (blockRow) {
+          return NextResponse.json(
+            { error: "Cannot send friend request because one of the accounts has blocked the other." },
+            { status: 403 }
+          );
+        }
+
         const [u1, u2] =
           user.id < payload.targetUserId
             ? [user.id, payload.targetUserId]

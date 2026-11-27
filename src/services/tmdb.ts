@@ -1509,6 +1509,8 @@ export const MediaDataService = {
         };
         if (languageCodes[options.language]) {
           params.with_original_language = languageCodes[options.language];
+        } else if (/^[a-z]{2}$/i.test(options.language)) {
+          params.with_original_language = options.language.toLowerCase();
         }
       }
 
@@ -1524,11 +1526,14 @@ export const MediaDataService = {
         };
         if (countryCodes[options.originCountry]) {
           params.with_origin_country = countryCodes[options.originCountry];
+        } else if (/^[a-z]{2}$/i.test(options.originCountry)) {
+          params.with_origin_country = options.originCountry.toUpperCase();
         }
       }
 
       if (options.minRating && options.minRating > 0) {
-        params["vote_average.gte"] = options.minRating * 2;
+        params["vote_average.gte"] =
+          options.minRating <= 5 ? options.minRating * 2 : Math.min(options.minRating, 10);
       }
 
       if (!isTV && options.maxRuntime && options.maxRuntime < 360) {

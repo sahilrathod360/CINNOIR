@@ -100,6 +100,11 @@ export interface AIProvider {
     topTraits: string[],
     queryIntent?: string
   ): Promise<RecommendationExplanation | null>;
+  generateChatResponse?(
+    systemPrompt: string,
+    history: { role: "user" | "assistant"; content: string }[],
+    userMessage: string
+  ): Promise<string | null>;
 }
 
 /**
@@ -258,7 +263,7 @@ Format:
   "genreNames": ["Thriller", "Crime", "Mystery", "Drama", "Sci-Fi", "Horror", "Action"],
   "themes": ["Revenge", "Identity", "Moral ambiguity", "Obsession"],
   "storytellingPreferences": ["Plot twists", "Slow burn", "Psychological tension", "Disturbing ending"],
-  "hiddenGemsPreference": true or false,
+  "hiddenGemsPreference": true or false (ONLY true if user explicitly asks for hidden gems, underrated, or obscure titles; false for general "haven't watched" requests),
   "explanation": "Brief 1-sentence summary of what was detected"
 }`;
 
@@ -386,6 +391,50 @@ ${queryIntent ? `User Query Intent: ${queryIntent}` : ""}`;
       return null;
     }
   }
+
+  async generateChatResponse(
+    systemPrompt: string,
+    history: { role: "user" | "assistant"; content: string }[],
+    userMessage: string
+  ): Promise<string | null> {
+    if (!this.isConfigured()) return null;
+    try {
+      const contents = [
+        ...history.slice(-8).map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }],
+        })),
+        { role: "user", parts: [{ text: userMessage }] },
+      ];
+
+      const res = await fetchAIWithRetry(
+        `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": this.apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: {
+              temperature: 0.45,
+              maxOutputTokens: 1200,
+            },
+          }),
+        }
+      );
+
+      if (!res || !res.ok) return null;
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      return typeof text === "string" && text.trim() ? text.trim() : null;
+    } catch (err) {
+      console.warn("[Gemini] Chat generation failed:", err instanceof Error ? err.message : "unknown");
+      return null;
+    }
+  }
 }
 
 /**
@@ -419,7 +468,7 @@ Format:
   "genreNames": ["Thriller", "Crime", "Mystery", "Drama", "Sci-Fi", "Horror", "Action"],
   "themes": ["Revenge", "Identity", "Moral ambiguity", "Obsession"],
   "storytellingPreferences": ["Plot twists", "Slow burn", "Psychological tension", "Disturbing ending"],
-  "hiddenGemsPreference": true or false,
+  "hiddenGemsPreference": true or false (ONLY true if user explicitly asks for hidden gems, underrated, or obscure titles; false for general "haven't watched" requests),
   "explanation": "Brief 1-sentence summary of what was detected"
 }`;
 
@@ -544,6 +593,46 @@ ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
       return null;
     }
   }
+
+  async generateChatResponse(
+    systemPrompt: string,
+    history: { role: "user" | "assistant"; content: string }[],
+    userMessage: string
+  ): Promise<string | null> {
+    if (!this.isConfigured()) return null;
+    try {
+      const messages = [
+        { role: "system", content: systemPrompt },
+        ...history.slice(-8).map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+        { role: "user", content: userMessage },
+      ];
+
+      const res = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.model,
+          messages,
+          temperature: 0.45,
+          max_tokens: 1200,
+        }),
+      });
+
+      if (!res || !res.ok) return null;
+      const data = await res.json();
+      const text = data.choices?.[0]?.message?.content;
+      return typeof text === "string" && text.trim() ? text.trim() : null;
+    } catch (err) {
+      console.warn("[Groq] Chat generation failed:", err instanceof Error ? err.message : "unknown");
+      return null;
+    }
+  }
 }
 
 /**
@@ -619,8 +708,38 @@ export class UnifiedAIService {
       }
     }
 
-    // 3. Deterministic Fallback
+      // 3. Deterministic Fallback
     return deterministicExplanation(candidate, topThemes, topTraits);
+  }
+
+  async chat(
+    systemPrompt: string,
+    history: { role: "user" | "assistant"; content: string }[],
+    userMessage: string
+  ): Promise<{ text: string; providerName: "gemini" | "groq" | "deterministic" } | null> {
+    if (this.primaryProvider.isConfigured() && this.primaryProvider.generateChatResponse) {
+      try {
+        const text = await this.primaryProvider.generateChatResponse(systemPrompt, history, userMessage);
+        if (text && text.trim()) {
+          return { text: text.trim(), providerName: this.primaryProvider.name };
+        }
+      } catch (err) {
+        console.warn("[AI] Primary chat failed; trying fallback:", err instanceof Error ? err.message : "unknown");
+      }
+    }
+
+    if (this.fallbackProvider.isConfigured() && this.fallbackProvider.generateChatResponse) {
+      try {
+        const text = await this.fallbackProvider.generateChatResponse(systemPrompt, history, userMessage);
+        if (text && text.trim()) {
+          return { text: text.trim(), providerName: this.fallbackProvider.name };
+        }
+      } catch (err) {
+        console.warn("[AI] Fallback chat failed:", err instanceof Error ? err.message : "unknown");
+      }
+    }
+
+    return null;
   }
 }
 

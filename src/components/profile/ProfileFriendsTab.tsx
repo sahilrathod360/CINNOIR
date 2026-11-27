@@ -57,6 +57,7 @@ export default function ProfileFriendsTab() {
   const [searchResults, setSearchResults] = useState<SearchUserResult[]>([]);
   const [hasMoreUsers, setHasMoreUsers] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
 
   const loadFriendsData = useCallback(async () => {
@@ -95,19 +96,25 @@ export default function ProfileFriendsTab() {
     }
 
     setIsSearching(true);
+    setSearchError(null);
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/social/search?q=${encodeURIComponent(trimmed)}&limit=15&offset=0`, {
           signal: controller.signal,
         });
+        const data = await res.json();
         if (res.ok) {
-          const data = await res.json();
           setSearchResults(data.users || []);
           setHasMoreUsers(Boolean(data.hasMore));
+        } else {
+          setSearchError(data.error || "Unable to search users right now.");
+          setSearchResults([]);
         }
-      } catch {
-        // Aborted or network error
+      } catch (err) {
+        if ((err as Error)?.name !== "AbortError") {
+          setSearchError("Network error while searching users.");
+        }
       } finally {
         if (!controller.signal.aborted) {
           setIsSearching(false);
@@ -219,7 +226,11 @@ export default function ProfileFriendsTab() {
           )}
         </div>
 
-        {searchQuery.trim().length >= 2 && !isSearching && searchResults.length === 0 && (
+        {searchError && (
+          <p className="text-xs text-red-400">{searchError}</p>
+        )}
+
+        {searchQuery.trim().length >= 2 && !isSearching && !searchError && searchResults.length === 0 && (
           <p className="text-xs text-[#77777F]">No matching users found for &quot;{searchQuery}&quot;.</p>
         )}
 

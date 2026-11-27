@@ -43,7 +43,21 @@ export async function GET(req: NextRequest) {
 
     const rows = data || [];
     const hasMore = rows.length > limit;
-    const sliced = rows.slice(0, limit).filter((p) => p.id !== currentUser?.id);
+    let sliced = rows.slice(0, limit).filter((p) => p.id !== currentUser?.id);
+
+    if (currentUser && sliced.length > 0) {
+      const { data: blocks } = await supabase
+        .from("user_blocks")
+        .select("blocker_id, blocked_id")
+        .or(`blocker_id.eq.${currentUser.id},blocked_id.eq.${currentUser.id}`);
+      if (blocks && blocks.length > 0) {
+        const blockedSet = new Set<string>();
+        blocks.forEach((b) => {
+          blockedSet.add(b.blocker_id === currentUser.id ? b.blocked_id : b.blocker_id);
+        });
+        sliced = sliced.filter((p) => !blockedSet.has(p.id));
+      }
+    }
 
     return NextResponse.json({
       users: sliced.map((p) => ({

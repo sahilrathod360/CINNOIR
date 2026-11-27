@@ -63,6 +63,13 @@ export function SafeReviewMarkdown({ content }: { content: string }) {
         const trimmed = line.trim();
         if (!trimmed) return <div key={i} className="h-1" />;
 
+        if (trimmed.startsWith("### ")) {
+          return (
+            <h5 key={i} className="font-cinzel text-sm font-bold text-[#C5A46D] pt-1">
+              {renderInline(trimmed.slice(4))}
+            </h5>
+          );
+        }
         if (trimmed.startsWith("## ")) {
           return (
             <h4 key={i} className="font-cinzel text-base font-bold text-[#C5A46D] pt-1">

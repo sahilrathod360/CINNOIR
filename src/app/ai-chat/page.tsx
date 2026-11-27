@@ -9,7 +9,6 @@ import {
   Trash2,
   ArrowLeft,
   History,
-  Shield,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import CinematicChatAssistant from "@/components/ai/CinematicChatAssistant";
@@ -24,7 +23,7 @@ export default function AIChatPage() {
   const { currentUser, openAuth } = useCinnoirStore();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [migrationRequired, setMigrationRequired] = useState(false);
+  const [resetKey, setResetKey] = useState(0);
 
   const loadConversations = useCallback(async () => {
     if (!currentUser) return;
@@ -33,7 +32,6 @@ export default function AIChatPage() {
       if (!res.ok) return;
       const data = await res.json();
       setConversations(data.conversations || []);
-      setMigrationRequired(Boolean(data.migrationRequired));
     } catch {
       // Ignore
     }
@@ -56,7 +54,7 @@ export default function AIChatPage() {
   };
 
   return (
-    <main className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-6">
+    <div className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-12 space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-white/8">
         <div>
@@ -80,23 +78,16 @@ export default function AIChatPage() {
 
         <button
           type="button"
-          onClick={() => setSelectedId(null)}
+          onClick={() => {
+            setSelectedId(null);
+            setResetKey((k) => k + 1);
+          }}
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs uppercase tracking-wider cursor-pointer shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>New Conversation</span>
         </button>
       </div>
-
-      {migrationRequired && currentUser && (
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-3">
-          <Shield className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-          <span>
-            AI conversation history persistence requires applying{" "}
-            <code className="text-amber-300">20261125000001_social_friends_ai_and_ratings.sql</code> in Supabase. Live chat works right now in session mode.
-          </span>
-        </div>
-      )}
 
       {/* Layout: Sidebar History + Chat Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
@@ -164,6 +155,7 @@ export default function AIChatPage() {
         {/* Main Chat Area */}
         <div className="lg:col-span-3 min-w-0">
           <CinematicChatAssistant
+            key={resetKey}
             externalConversationId={selectedId}
             onConversationIdChange={(newId) => {
               setSelectedId(newId);
@@ -172,6 +164,6 @@ export default function AIChatPage() {
           />
         </div>
       </div>
-    </main>
+    </div>
   );
 }
