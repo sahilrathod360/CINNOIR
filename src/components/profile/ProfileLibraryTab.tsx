@@ -90,6 +90,7 @@ export default function ProfileLibraryTab({
   const [parsedData, setParsedData] = useState<LetterboxdParsedData | null>(null);
   const [importSuccessMessage, setImportSuccessMessage] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [replacementPrompt, setReplacementPrompt] = useState<{ existingCount: number; message: string } | null>(null);
 
   // Fetch Library
   const fetchLibrary = useCallback(async () => {
@@ -161,8 +162,8 @@ export default function ProfileLibraryTab({
   };
 
   // Confirm and Save into Personal Library
-  const handleConfirmImport = async () => {
-    if (!parsedData) return;
+  const handleConfirmImport = async (replaceExisting = false) => {
+    if (!parsedData || isSaving) return;
     setIsSaving(true);
     setImportError(null);
 
@@ -172,16 +173,27 @@ export default function ProfileLibraryTab({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "confirm_import",
+          replaceExisting,
           parsedData,
         }),
       });
 
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `Failed to commit import (HTTP ${res.status})`);
+      const data = await res.json().catch(() => ({}));
+      if (data?.requiresReplacement) {
+        setReplacementPrompt({
+          existingCount: data.existingCount || 0,
+          message:
+            data.message ||
+            "You already have a Letterboxd import. To import a new archive, your previous imported Letterboxd data must first be replaced.",
+        });
+        return;
       }
 
-      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to commit import (HTTP ${res.status})`);
+      }
+
+      setReplacementPrompt(null);
       setImportSuccessMessage(
         `Successfully imported ${data.importedCount} cinematic records! Your central taste profile has been calibrated to "${data.archetype?.title || "The Eclectic Observer"}".`
       );
@@ -647,6 +659,33 @@ export default function ProfileLibraryTab({
                   )}
                 </div>
 
+                {replacementPrompt && (
+                  <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-3 text-xs">
+                    <p className="font-semibold text-amber-200">{replacementPrompt.message}</p>
+                    <p className="text-amber-200/80">
+                      Existing Letterboxd records ({replacementPrompt.existingCount}) will be replaced. Manually added ratings, reviews, and trackers will be preserved.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => void handleConfirmImport(true)}
+                        className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#09090B] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {isSaving ? "Replacing..." : "Replace existing Letterboxd import"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => setReplacementPrompt(null)}
+                        className="px-4 py-2 rounded-xl bg-[#09090B] border border-white/10 text-[#A1A1AA] hover:text-[#EDEAE3] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Actions */}
                 <div className="flex items-center justify-end gap-3 pt-2">
                   <button
@@ -654,13 +693,14 @@ export default function ProfileLibraryTab({
                       setImportPreview(null);
                       setParsedData(null);
                       setImportFile(null);
+                      setReplacementPrompt(null);
                     }}
                     className="px-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#77777F] hover:text-[#EDEAE3] cursor-pointer"
                   >
                     Select Different File
                   </button>
                   <button
-                    onClick={handleConfirmImport}
+                    onClick={() => void handleConfirmImport(false)}
                     disabled={isSaving}
                     className="px-6 py-2.5 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50"
                   >

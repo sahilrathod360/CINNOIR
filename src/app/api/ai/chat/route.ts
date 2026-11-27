@@ -220,6 +220,8 @@ export async function POST(req: NextRequest) {
     const favoriteTitles: string[] = [];
     const dislikedTitles: string[] = [];
     const watchlistTitles: string[] = [];
+    const pairwiseCategories: string[] = [];
+    let tasteArchetype = "";
     const genreFrequency = new Map<string, number>();
     let reviewCount = 0;
 
@@ -233,6 +235,8 @@ export async function POST(req: NextRequest) {
         reviewsRes,
         settingsRes,
         prevMsgsRes,
+        tasteProfileRes,
+        thisOrThatRes,
       ] = await Promise.all([
         supabase.from("user_ratings").select("media_id, rating").eq("user_id", user.id),
         supabase
@@ -251,7 +255,28 @@ export async function POST(req: NextRequest) {
               .eq("conversation_id", conversationId)
               .eq("user_id", user.id)
           : Promise.resolve({ data: [] }),
+        supabase
+          .from("user_taste_profiles")
+          .select("archetype, favorite_themes")
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("this_or_that_choices")
+          .select("category, media_type")
+          .eq("user_id", user.id)
+          .order("chosen_at", { ascending: false })
+          .limit(25),
       ]);
+
+      if (tasteProfileRes.data?.archetype) {
+        tasteArchetype = tasteProfileRes.data.archetype;
+      }
+      (thisOrThatRes.data || []).forEach((c) => {
+        if (c.category && !pairwiseCategories.includes(c.category)) {
+          pairwiseCategories.push(c.category);
+          genreFrequency.set(c.category, (genreFrequency.get(c.category) || 0) + 1);
+        }
+      });
 
       (ratingsRes.data || []).forEach((r) => {
         watchedIds.add(r.media_id);
@@ -337,10 +362,12 @@ export async function POST(req: NextRequest) {
 
     const userTasteContext = user
       ? `Authenticated user CINNOIR profile:
+- Taste Archetype: ${tasteArchetype || "Developing"}
 - Watched/Logged titles count: ${watchedIds.size}
 - Written reviews count: ${reviewCount}
 - Watchlist items count: ${watchlistTitles.length}
 - Top loved genres: ${topGenres.length > 0 ? topGenres.join(", ") : "Not yet established"}
+- This-or-That pairwise comparison signals: ${pairwiseCategories.length > 0 ? pairwiseCategories.join(", ") : "None yet"}
 - High-rated favorites (4★+): ${favoriteTitles.length > 0 ? favoriteTitles.slice(0, 8).join(", ") : "None recorded yet"}
 - Lower-rated titles (≤2★): ${dislikedTitles.length > 0 ? dislikedTitles.slice(0, 5).join(", ") : "None recorded"}`
       : "User is currently browsing as a guest (not signed in).";

@@ -13,6 +13,16 @@ export async function GET(req: NextRequest) {
     } = await supabase.auth.getUser();
 
     const { searchParams } = new URL(req.url);
+    if (searchParams.get("history") === "1" && user) {
+      const { data: historyRows } = await supabase
+        .from("this_or_that_choices")
+        .select("id, item_a_id, item_b_id, chosen_item_id, media_type, category, chosen_at")
+        .eq("user_id", user.id)
+        .order("chosen_at", { ascending: false })
+        .limit(50);
+      return NextResponse.json({ choices: historyRows || [] });
+    }
+
     const type = (searchParams.get("type") as "all" | "movie" | "tv") || "all";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
 
@@ -122,6 +132,9 @@ export async function POST(req: NextRequest) {
     if (!itemAId || !itemBId || !chosenItemId) {
       return NextResponse.json({ error: "itemAId, itemBId, and chosenItemId are required" }, { status: 400 });
     }
+    if (chosenItemId !== itemAId && chosenItemId !== itemBId) {
+      return NextResponse.json({ error: "chosenItemId must match either itemAId or itemBId" }, { status: 400 });
+    }
 
     // Ensure profile row exists to satisfy foreign key constraint on this_or_that_choices & user_taste_profiles
     await ensureUserProfile(supabase, user);
@@ -207,6 +220,35 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";
     console.error("POST /api/user/this-or-that Error:", err);
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE() {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // Delete ONLY pairwise preference comparisons; never touch ratings, watchlist, or library
+    const { error } = await supabase
+      .from("this_or_that_choices")
+      .delete()
+      .eq("user_id", user.id);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, message: "This-or-That comparison history cleared." });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal Server Error";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

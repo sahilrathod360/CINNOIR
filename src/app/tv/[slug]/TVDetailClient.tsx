@@ -30,6 +30,7 @@ import InteractiveStarRating from "@/components/media/InteractiveStarRating";
 import RichReviewEditor, { SafeReviewMarkdown } from "@/components/media/RichReviewEditor";
 import FriendsTitleActivity from "@/components/media/FriendsTitleActivity";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
+import AwardsSection from "@/components/media/AwardsSection";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 import ReactionPicker from "@/components/community/ReactionPicker";
 import ReportModal from "@/components/community/ReportModal";
@@ -951,6 +952,11 @@ export default function TVDetailClient({
           </div>
         )}
       </section>
+
+      {/* 4.5 VERIFIED AWARDS & NOMINATIONS */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
+        <AwardsSection entityType="tv" tmdbId={show.tmdbId || show.id} />
+      </div>
 
       {/* 5. RELATED SHOWS CAROUSEL */}
       {relatedShows.length > 0 && (

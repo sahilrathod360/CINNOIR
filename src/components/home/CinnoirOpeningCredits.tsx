@@ -94,7 +94,7 @@ export default function CinnoirOpeningCredits({ items }: { items: MediaItem[] })
             {showDoomsdayPromo && (
               <Link
                 href="/road-to-doomsday"
-                className="mt-2 inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#1A261E] via-[#131815] to-[#17171B] border border-emerald-500/35 hover:border-emerald-400/60 transition-all group"
+                className="cinnoir-on-backdrop mt-2 inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#1A261E] via-[#131815] to-[#17171B] border border-emerald-500/35 hover:border-emerald-400/60 transition-all group"
               >
                 <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono uppercase tracking-wider">
                   Event

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Sparkles, Film, Heart } from "lucide-react";
+import InstallCinnoirButton from "@/components/pwa/InstallCinnoirButton";
 
 export default function Footer() {
   return (
@@ -25,13 +26,14 @@ export default function Footer() {
             <p className="text-xs text-[#77777F] leading-relaxed max-w-sm">
               An evocative, non-derivative cinematic sanctuary for tracking, discovering, reviewing, and analyzing the deepest layers of world cinema and episodic storytelling.
             </p>
-            <div className="flex items-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
               <span className="text-[11px] px-2.5 py-1 rounded bg-[#17171B] border border-white/5 text-[#EDEAE3]">
                 Initial Launch: India
               </span>
               <span className="text-[11px] px-2.5 py-1 rounded bg-[#17171B] border border-white/5 text-[#EDEAE3]">
                 Global Cinema Ready
               </span>
+              <InstallCinnoirButton compact />
             </div>
           </div>
 

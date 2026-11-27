@@ -460,7 +460,10 @@ export default function ThisOrThatPage() {
             Logged <strong className="text-[#EDEAE3]">{thisOrThatVotes.length}</strong> head-to-head decisions across categories.
           </span>
           <button
-            onClick={clearThisOrThatHistory}
+            onClick={() => {
+              clearThisOrThatHistory();
+              fetch("/api/user/this-or-that", { method: "DELETE" }).catch(() => {});
+            }}
             className="hover:text-[#EDEAE3] underline transition-colors cursor-pointer"
           >
             Clear History

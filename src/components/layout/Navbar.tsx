@@ -134,14 +134,14 @@ export default function Navbar() {
             : "bg-[#09090B]/60 backdrop-blur-md border-b border-white/5"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-4 xl:px-8 h-18 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 xl:gap-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-18 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
           {/* LEFT: Logo & Brand Wordmark */}
           <Link href="/" className="group flex items-center gap-2 sm:gap-2.5 shrink-0">
             <div className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg bg-gradient-to-br from-[#17171B] to-[#09090B] border border-[#C5A46D]/40 flex items-center justify-center shadow-[0_0_15px_rgba(197,164,109,0.15)] group-hover:border-[#C5A46D] transition-colors">
               <span className="font-cinzel text-base sm:text-lg font-bold text-[#C5A46D]">C</span>
             </div>
             <div className="flex flex-col">
-              <span className="font-cinzel text-lg sm:text-xl xl:text-2xl font-bold tracking-[0.16em] text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors leading-none">
+              <span className="font-cinzel text-lg sm:text-xl 2xl:text-2xl font-bold tracking-[0.16em] text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors leading-none">
                 CINNOIR
               </span>
               <span className="text-[7.5px] xl:text-[8px] uppercase tracking-[0.25em] text-[#77777F] font-medium hidden sm:block mt-0.5">
@@ -150,8 +150,8 @@ export default function Navbar() {
             </div>
           </Link>
 
-          {/* CENTER: Desktop Navigation (Single-row, strictly 6 items, perfectly proportioned) */}
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 shrink" aria-label="Main Navigation">
+          {/* CENTER: Desktop Navigation (Single-row, fits cleanly at >= 1024px & 1280px) */}
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 2xl:gap-1.5 shrink min-w-0" aria-label="Main Navigation">
             {centerNavLinks.map((link) => {
               const isActive =
                 link.href === "/"
@@ -163,7 +163,7 @@ export default function Navbar() {
                   key={link.href}
                   href={link.href}
                   prefetch={true}
-                  className={`relative px-2.5 py-1.5 xl:px-3.5 xl:py-2 rounded-lg text-[12px] xl:text-[13px] tracking-normal xl:tracking-wide whitespace-nowrap transition-all duration-200 flex items-center gap-1.5 ${
+                  className={`relative px-2 py-1.5 xl:px-2.5 xl:py-1.5 2xl:px-3.5 2xl:py-2 rounded-lg text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-normal 2xl:tracking-wide whitespace-nowrap transition-all duration-200 flex items-center gap-1.5 ${
                     isActive
                       ? "text-[#C5A46D] font-semibold bg-[#17171B]/90 border border-[#C5A46D]/30 shadow-[0_0_12px_rgba(197,164,109,0.1)]"
                       : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.04]"
@@ -179,7 +179,7 @@ export default function Navbar() {
           </nav>
 
           {/* RIGHT: Desktop Actions & Profile (Always visible on a single row) */}
-          <div className="hidden lg:flex items-center gap-1.5 xl:gap-2.5 shrink-0">
+          <div className="hidden lg:flex items-center gap-1.5 2xl:gap-2.5 shrink-0">
             {/* 1. This or That (Compact VS Icon Button with gold accent) */}
             <Link
               href="/this-or-that"
@@ -296,9 +296,9 @@ export default function Navbar() {
                 aria-label="Change Application Theme"
               >
                 {currentTheme === "cinnoir-light" ? (
-                  <Sun className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#9A7B44]" />
-                ) : currentTheme === "midnight" ? (
-                  <Moon className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#60A5FA]" />
+                  <Sun className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#8B6B32]" />
+                ) : currentTheme === "cinema" || currentTheme === "midnight" ? (
+                  <Moon className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#D6A85C]" />
                 ) : currentTheme === "oled-black" ? (
                   <Palette className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#D4AF37]" />
                 ) : (
@@ -319,9 +319,9 @@ export default function Navbar() {
                     </div>
                     {[
                       { id: "cinnoir-dark", label: "CINNOIR Dark", dot: "#09090B" },
-                      { id: "cinnoir-light", label: "CINNOIR Light", dot: "#F6F4EE" },
-                      { id: "midnight", label: "Midnight Navy", dot: "#060913" },
-                      { id: "oled-black", label: "OLED True Black", dot: "#000000" },
+                      { id: "oled-black", label: "AMOLED Black", dot: "#000000" },
+                      { id: "cinnoir-light", label: "CINNOIR Light", dot: "#F7F4EC" },
+                      { id: "cinema", label: "Cinema", dot: "#8E2936" },
                     ].map((t) => (
                       <button
                         key={t.id}

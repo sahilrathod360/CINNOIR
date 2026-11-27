@@ -29,6 +29,8 @@ interface ExistingLibraryRow {
   import_source: string;
 }
 
+const activeImportLocks = new Set<string>();
+
 function generateSlug(title: string, year?: number): string {
   const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return year ? `${cleanTitle}-${year}` : cleanTitle;
@@ -86,12 +88,21 @@ export async function POST(req: NextRequest) {
       }
 
       const body = await req.json();
-      const { action, parsedData } = body;
+      const { action, parsedData, replaceExisting = false } = body;
 
       if (action !== "confirm_import" || !parsedData) {
         return NextResponse.json({ error: "Invalid payload. Expected action: 'confirm_import' with parsedData." }, { status: 400 });
       }
 
+      if (activeImportLocks.has(user.id)) {
+        return NextResponse.json(
+          { error: "An import is already in progress for your account. Please wait for it to finish." },
+          { status: 409 }
+        );
+      }
+      activeImportLocks.add(user.id);
+
+      try {
       const typedData = parsedData as LetterboxdParsedData;
       const consolidated = new Map<string, Partial<UserLibraryItem>>();
 
@@ -259,8 +270,47 @@ export async function POST(req: NextRequest) {
         dbErrors.push(existingLibraryError.message);
       }
 
+      const previousLetterboxdRows = ((existingLibraryRows || []) as ExistingLibraryRow[]).filter(
+        (r) => r.import_source === "letterboxd"
+      );
+
+      // Enforce one-import-at-a-time replacement workflow
+      if (previousLetterboxdRows.length > 0 && !replaceExisting) {
+        return NextResponse.json(
+          {
+            requiresReplacement: true,
+            existingCount: previousLetterboxdRows.length,
+            message:
+              "You already have a Letterboxd import. To import a new archive, your previous imported Letterboxd data must first be replaced.",
+          },
+          { status: 409 }
+        );
+      }
+
+      // If replacing an existing Letterboxd import, remove ONLY Letterboxd-sourced rows
+      // (manually added ratings, reviews, and library records are strictly preserved).
+      const prevLetterboxdSnapshot = [...previousLetterboxdRows];
+      if (replaceExisting && previousLetterboxdRows.length > 0) {
+        const prevIds = previousLetterboxdRows.map((r) => r.media_id);
+        await supabase
+          .from("user_library_items")
+          .delete()
+          .eq("user_id", user.id)
+          .eq("import_source", "letterboxd");
+
+        for (let i = 0; i < prevIds.length; i += 100) {
+          const sliceIds = prevIds.slice(i, i + 100);
+          await supabase.from("watchlist_items").delete().eq("user_id", user.id).in("media_id", sliceIds);
+          await supabase.from("user_ratings").delete().eq("user_id", user.id).in("media_id", sliceIds);
+        }
+      }
+
+      const remainingLibraryRows = ((existingLibraryRows || []) as ExistingLibraryRow[]).filter(
+        (r) => !(replaceExisting && r.import_source === "letterboxd")
+      );
+
       const existingByIdentity = new Map<string, ExistingLibraryRow>();
-      for (const existing of (existingLibraryRows || []) as ExistingLibraryRow[]) {
+      for (const existing of remainingLibraryRows) {
         existingByIdentity.set(existing.media_id, existing);
         existingByIdentity.set(
           `${normalizeTitle(existing.title)}:${existing.release_year || ""}:${existing.media_type}`,
@@ -503,8 +553,16 @@ export async function POST(req: NextRequest) {
 
       const isOverallSuccess = (actualWatchlistStored > 0 || actualRatingsStored > 0 || libraryItemsStored > 0) && actualFailures === 0;
 
+      // Safe rollback if replacement failed completely
+      if (!isOverallSuccess && replaceExisting && prevLetterboxdSnapshot.length > 0 && libraryItemsStored === 0) {
+        await supabase.from("user_library_items").upsert(prevLetterboxdSnapshot, {
+          onConflict: "user_id,media_id",
+        });
+      }
+
       return NextResponse.json({
         success: isOverallSuccess,
+        replacedExisting: Boolean(replaceExisting && prevLetterboxdSnapshot.length > 0),
         importedCount: libraryItemsStored > 0 ? libraryItemsStored : (actualWatchlistStored + actualRatingsStored),
         watchedCount: actualWatchlistStored,
         ratingsCount: actualRatingsStored,
@@ -518,6 +576,9 @@ export async function POST(req: NextRequest) {
         topGenres: tasteResult.tasteProfile.topGenres,
         tasteProfile: tasteResult.tasteProfile,
       });
+      } finally {
+        activeImportLocks.delete(user.id);
+      }
     }
 
     return NextResponse.json({ error: "Unsupported content type." }, { status: 400 });

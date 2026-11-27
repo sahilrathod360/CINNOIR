@@ -359,7 +359,7 @@ export interface NotificationItem {
   actorAvatar?: string;
 }
 
-export type CinnoirTheme = "cinnoir-dark" | "cinnoir-light" | "midnight" | "oled-black" | "system";
+export type CinnoirTheme = "cinnoir-dark" | "cinnoir-light" | "cinema" | "midnight" | "oled-black" | "system";
 
 export interface UserSettings {
   account: {

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { FindMyTypeEngine } from "@/services/findMyTypeEngine";
+import { createClient } from "@/lib/supabase/server";
+import { FindMyTypeEngine, UserTasteIntelligence } from "@/services/findMyTypeEngine";
 import { FindMyTypeFilters } from "@/services/mediaFilters";
 import { UserViewingHistory } from "@/services/watchedExclusion";
-import { UserTasteIntelligence } from "@/services/findMyTypeEngine";
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,7 +26,61 @@ export async function POST(req: NextRequest) {
     };
 
     const viewingHistory: UserViewingHistory = body.viewingHistory || {};
-    const tasteIntelligence: UserTasteIntelligence | undefined = body.tasteIntelligence || undefined;
+    let tasteIntelligence: UserTasteIntelligence | undefined = body.tasteIntelligence || undefined;
+
+    // Enrich with authenticated user's persisted This-or-That & Taste Profile signals
+    try {
+      const supabase = await createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (user) {
+        const [tasteRes, choicesRes] = await Promise.all([
+          supabase
+            .from("user_taste_profiles")
+            .select("top_genres, favorite_themes, disliked_themes")
+            .eq("user_id", user.id)
+            .maybeSingle(),
+          supabase
+            .from("this_or_that_choices")
+            .select("category, media_type")
+            .eq("user_id", user.id)
+            .order("chosen_at", { ascending: false })
+            .limit(30),
+        ]);
+
+        const choiceCategories = Array.from(
+          new Set((choicesRes.data || []).map((c) => c.category).filter(Boolean))
+        );
+        const dbGenres = Array.isArray(tasteRes.data?.top_genres)
+          ? (tasteRes.data!.top_genres as { name?: string }[])
+              .map((g) => (typeof g === "string" ? g : g?.name))
+              .filter(Boolean) as string[]
+          : [];
+
+        if (dbGenres.length > 0 || choiceCategories.length > 0) {
+          tasteIntelligence = {
+            primaryGenres: Array.from(
+              new Set([...(tasteIntelligence?.primaryGenres || []), ...dbGenres, ...choiceCategories])
+            ).slice(0, 6),
+            secondaryGenres: tasteIntelligence?.secondaryGenres || [],
+            avoidedGenres: tasteIntelligence?.avoidedGenres || [],
+            favoriteThemes: Array.from(
+              new Set([
+                ...(tasteIntelligence?.favoriteThemes || []),
+                ...((tasteRes.data?.favorite_themes as string[]) || []),
+              ])
+            ).slice(0, 6),
+            preferredStorytellingTraits: tasteIntelligence?.preferredStorytellingTraits || [],
+            avoidedTropes: tasteIntelligence?.avoidedTropes || [],
+            ...(tasteIntelligence || {}),
+          };
+        }
+      }
+    } catch {
+      // Non-blocking enrichment
+    }
 
     const response = await FindMyTypeEngine.execute(filters, viewingHistory, tasteIntelligence);
 

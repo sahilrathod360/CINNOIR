@@ -2,38 +2,60 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   CalendarDays,
   Loader2,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Film,
   Tv,
+  Globe,
+  Filter,
+  List,
+  Columns,
+  Grid,
   Bookmark,
-  CheckCircle2,
-  Calendar as CalendarIcon,
 } from "lucide-react";
-import { requestJson } from "@/lib/api-client";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import type { CalendarEventItem } from "@/app/api/media/calendar/route";
 
-interface CalendarItem {
-  id: string;
-  title: string;
-  date: string;
-  kind: "theatrical" | "digital" | "episode" | "physical";
-  network?: string;
-  posterUrl?: string;
-  tmdbId?: number;
-  slug?: string;
-}
+const REGIONS = [
+  { code: "IN", label: "India (IN)" },
+  { code: "US", label: "United States (US)" },
+  { code: "GB", label: "United Kingdom (GB)" },
+  { code: "KR", label: "South Korea (KR)" },
+  { code: "JP", label: "Japan (JP)" },
+  { code: "FR", label: "France (FR)" },
+];
+
+const EVENT_TYPE_FILTERS = [
+  { id: "all", label: "All Events" },
+  { id: "theatrical", label: "Theatrical" },
+  { id: "ott", label: "OTT / Digital" },
+  { id: "episode", label: "TV Episodes" },
+  { id: "premiere_finale", label: "Premieres & Finales" },
+  { id: "festival", label: "Festivals" },
+  { id: "physical", label: "Physical Media" },
+];
 
 export default function ReleaseCalendarPage() {
-  const { trackedMovies, trackedShows, mediaCatalog } = useCinnoirStore();
-  const [items, setItems] = useState<CalendarItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { trackedMovies, trackedShows, userSettings } = useCinnoirStore();
 
-  // Dynamic system date initialization
+  const [region, setRegion] = useState<string>(userSettings?.playback?.preferredCountry || "IN");
+  const [events, setEvents] = useState<CalendarEventItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [viewMode, setViewMode] = useState<"month" | "week" | "agenda">("month");
+  const [timeBucket, setTimeBucket] = useState<"all" | "today" | "upcoming" | "past">("all");
+  const [mediaFilter, setMediaFilter] = useState<"all" | "movie" | "tv">("all");
+  const [eventTypeFilter, setEventTypeFilter] = useState<string>("all");
+  const [platformFilter, setPlatformFilter] = useState<string>("all");
+  const [languageFilter, setLanguageFilter] = useState<string>("all");
+  const [genreFilter, setGenreFilter] = useState<string>("all");
+  const [onlyTracked, setOnlyTracked] = useState(false);
+
   const [selectedYear, setSelectedYear] = useState<number>(() => new Date().getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(() => new Date().getMonth());
 
@@ -45,324 +67,508 @@ export default function ReleaseCalendarPage() {
   useEffect(() => {
     const controller = new AbortController();
     setIsLoading(true);
+    setErrorMsg(null);
 
-    Promise.all([
-      requestJson<{
-        results?: Array<{
-          id: string;
-          title: string;
-          releaseDate: string;
-          releaseType?: string;
-          posterUrl?: string;
-          tmdbId?: number;
-          slug?: string;
-        }>;
-      }>("/api/media/category?category=upcoming&type=movie", { signal: controller.signal }),
-      requestJson<{
-        results?: Array<{
-          id: string;
-          showTitle: string;
-          airDate: string;
-          network?: string;
-          showPoster?: string;
-        }>;
-      }>("/api/media/upcoming-episodes", { signal: controller.signal }),
-    ])
-      .then(([movies, episodes]) => {
-        const movieItems: CalendarItem[] = (movies.results || [])
-          .filter((item) => Boolean(item.releaseDate))
-          .map((item) => ({
-            id: item.id,
-            title: item.title,
-            date: item.releaseDate.split("T")[0],
-            kind: (item.releaseType as CalendarItem["kind"]) || "theatrical",
-            posterUrl: item.posterUrl,
-            tmdbId: item.tmdbId,
-            slug: item.slug,
-          }));
-
-        const episodeItems: CalendarItem[] = (episodes.results || [])
-          .filter((item) => Boolean(item.airDate))
-          .map((item) => ({
-            id: item.id,
-            title: item.showTitle,
-            date: item.airDate.split("T")[0],
-            kind: "episode",
-            network: item.network,
-            posterUrl: item.showPoster,
-          }));
-
-        setItems([...movieItems, ...episodeItems].sort((a, b) => a.date.localeCompare(b.date)));
+    fetch(`/api/media/calendar?region=${encodeURIComponent(region)}`, { signal: controller.signal })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load calendar");
+        setEvents(Array.isArray(data.events) ? data.events : []);
       })
-      .catch((error) => {
-        if (!controller.signal.aborted) console.error("Calendar loading failed:", error);
+      .catch((err) => {
+        if ((err as Error)?.name !== "AbortError") {
+          setErrorMsg("Unable to fetch regional release schedules right now.");
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsLoading(false);
       });
 
     return () => controller.abort();
+  }, [region]);
+
+  const availablePlatforms = useMemo(() => {
+    const set = new Set<string>();
+    events.forEach((e) => e.platforms.forEach((p) => set.add(p)));
+    return Array.from(set).sort();
+  }, [events]);
+
+  const availableLanguages = useMemo(() => {
+    const set = new Set<string>();
+    events.forEach((e) => {
+      if (e.language) set.add(e.language);
+    });
+    return Array.from(set).sort();
+  }, [events]);
+
+  const availableGenres = useMemo(() => {
+    const set = new Set<string>();
+    events.forEach((e) => e.genres.forEach((g) => set.add(g)));
+    return Array.from(set).sort();
+  }, [events]);
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((ev) => {
+      if (mediaFilter !== "all" && ev.mediaType !== mediaFilter) return false;
+      if (timeBucket === "today" && ev.date !== todayStr) return false;
+      if (timeBucket === "upcoming" && ev.date < todayStr) return false;
+      if (timeBucket === "past" && ev.date >= todayStr) return false;
+
+      if (eventTypeFilter === "theatrical" && ev.kind !== "theatrical") return false;
+      if (eventTypeFilter === "ott" && ev.kind !== "ott" && ev.kind !== "digital" && ev.kind !== "streaming_series") {
+        return false;
+      }
+      if (eventTypeFilter === "episode" && ev.kind !== "episode" && ev.kind !== "streaming_series" && ev.kind !== "broadcast") {
+        return false;
+      }
+      if (eventTypeFilter === "premiere_finale" && ev.kind !== "season_premiere" && ev.kind !== "season_finale") {
+        return false;
+      }
+      if (eventTypeFilter === "festival" && ev.kind !== "festival") return false;
+      if (eventTypeFilter === "physical" && ev.kind !== "physical") return false;
+
+      if (platformFilter !== "all" && !ev.platforms.includes(platformFilter)) return false;
+      if (languageFilter !== "all" && ev.language !== languageFilter) return false;
+      if (genreFilter !== "all" && !ev.genres.includes(genreFilter)) return false;
+
+      if (onlyTracked) {
+        const isTracked = Boolean(trackedMovies[ev.mediaId] || trackedShows[ev.mediaId]);
+        if (!isTracked) return false;
+      }
+
+      return true;
+    });
+  }, [
+    events,
+    mediaFilter,
+    timeBucket,
+    todayStr,
+    eventTypeFilter,
+    platformFilter,
+    languageFilter,
+    genreFilter,
+    onlyTracked,
+    trackedMovies,
+    trackedShows,
+  ]);
+
+  // Month grid helper
+  const monthDays = useMemo(() => {
+    const firstDay = new Date(selectedYear, selectedMonth, 1).getDay();
+    const totalDays = new Date(selectedYear, selectedMonth + 1, 0).getDate();
+    const cells: (string | null)[] = [];
+    for (let i = 0; i < firstDay; i++) cells.push(null);
+    for (let d = 1; d <= totalDays; d++) {
+      cells.push(
+        `${selectedYear}-${String(selectedMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`
+      );
+    }
+    return cells;
+  }, [selectedYear, selectedMonth]);
+
+  // Week view days (current 7-day window starting today)
+  const weekDays = useMemo(() => {
+    const list: string[] = [];
+    const base = new Date();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(base.getTime() + i * 86400000);
+      list.push(
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+      );
+    }
+    return list;
   }, []);
 
-  // Tracked releases from user's personal store
-  const userTrackedReleases = useMemo(() => {
-    const list: CalendarItem[] = [];
-    Object.entries(trackedMovies).forEach(([id, record]) => {
-      const media = mediaCatalog[id];
-      if (record.releaseDate) {
-        list.push({
-          id,
-          title: media?.title || "Tracked Movie",
-          date: record.releaseDate.split("T")[0],
-          kind: (record.releaseType as CalendarItem["kind"]) || "theatrical",
-          posterUrl: media?.posterUrl,
-          tmdbId: media?.tmdbId,
-          slug: media?.slug,
-        });
-      }
-    });
-    return list;
-  }, [trackedMovies, mediaCatalog]);
-
-  // Combine TMDB upcoming items with user's tracked releases (deduplicated by ID)
-  const combinedItems = useMemo(() => {
-    const seen = new Set<string>();
-    const all: CalendarItem[] = [];
-    [...userTrackedReleases, ...items].forEach((item) => {
-      if (!seen.has(item.id)) {
-        seen.add(item.id);
-        all.push(item);
-      }
-    });
-    return all.sort((a, b) => a.date.localeCompare(b.date));
-  }, [userTrackedReleases, items]);
-
-  // Filter items matching the selected month and year
-  const monthItems = useMemo(() => {
-    const prefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, "0")}`;
-    return combinedItems.filter((item) => item.date.startsWith(prefix));
-  }, [combinedItems, selectedYear, selectedMonth]);
-
-  // Month navigation handlers
-  const handlePrevMonth = () => {
-    if (selectedMonth === 0) {
-      setSelectedMonth(11);
-      setSelectedYear((y) => y - 1);
-    } else {
-      setSelectedMonth((m) => m - 1);
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, CalendarEventItem[]>();
+    for (const ev of filteredEvents) {
+      if (!map.has(ev.date)) map.set(ev.date, []);
+      map.get(ev.date)!.push(ev);
     }
-  };
+    return map;
+  }, [filteredEvents]);
 
-  const handleNextMonth = () => {
-    if (selectedMonth === 11) {
-      setSelectedMonth(0);
-      setSelectedYear((y) => y + 1);
-    } else {
-      setSelectedMonth((m) => m + 1);
-    }
-  };
+  const monthLabel = new Date(selectedYear, selectedMonth, 1).toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
 
-  const handleCurrentMonth = () => {
-    const now = new Date();
-    setSelectedYear(now.getFullYear());
-    setSelectedMonth(now.getMonth());
-  };
-
-  const monthNames = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ];
-
-  const getDaysDiff = (targetDate: string) => {
-    const target = new Date(targetDate).getTime();
-    const today = new Date(todayStr).getTime();
-    return Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+  const shiftMonth = (delta: number) => {
+    const next = new Date(selectedYear, selectedMonth + delta, 1);
+    setSelectedYear(next.getFullYear());
+    setSelectedMonth(next.getMonth());
   };
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl space-y-8 px-4 py-12 sm:px-6 lg:px-8 relative z-1">
+    <div className="min-h-screen w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-20 space-y-6">
       {/* Header */}
-      <header className="border-b border-white/8 pb-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
-        <div>
-          <div className="mb-3 inline-flex items-center gap-2 text-[10px] uppercase tracking-widest text-[#C5A46D] font-mono">
-            <CalendarDays className="h-4 w-4" />
-            <span>VERIFIED CINEMA CALENDAR</span>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-white/10">
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/10 border border-[#C5A46D]/25 text-[#C5A46D] text-[10px] font-mono uppercase tracking-widest">
+            <CalendarDays className="w-3.5 h-3.5" />
+            <span>Movies &amp; TV Release Calendar</span>
           </div>
-          <h1 className="font-cinzel text-3xl sm:text-4xl md:text-5xl font-bold text-[#EDEAE3]">
-            RELEASE SCHEDULE
+          <h1 className="font-cinzel text-3xl sm:text-4xl font-bold text-[#EDEAE3]">
+            Cinema &amp; Television Schedule
           </h1>
-          <p className="mt-2 text-sm text-[#77777F] max-w-xl">
-            Live theatrical debuts, premiere dates, and broadcast episodes calibrated against the current date (November 2026). Stale dates and unannounced slots are excluded.
+          <p className="text-xs sm:text-sm text-[#A1A1AA] max-w-2xl">
+            Verified TMDB theatrical dates, digital/OTT availability, TV episode air dates, season premieres, and finales. Unannounced OTT dates are clearly marked rather than guessed.
           </p>
         </div>
 
-        {/* Month Navigation Controls */}
-        <div className="flex items-center gap-2 bg-[#17171B] border border-white/8 p-1.5 rounded-2xl shrink-0">
+        {/* View Mode + Region Switcher */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#17171B] border border-white/10">
+            {[
+              { id: "month", label: "Month", icon: Grid },
+              { id: "week", label: "Week", icon: Columns },
+              { id: "agenda", label: "Agenda", icon: List },
+            ].map((v) => {
+              const Icon = v.icon;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setViewMode(v.id as typeof viewMode)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                    viewMode === v.id
+                      ? "bg-[#C5A46D] text-[#09090B] font-semibold"
+                      : "text-[#A1A1AA] hover:text-[#EDEAE3]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{v.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#17171B] border border-white/10 text-xs">
+            <Globe className="w-3.5 h-3.5 text-[#C5A46D]" />
+            <select
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              className="bg-transparent text-[#EDEAE3] focus:outline-none cursor-pointer"
+            >
+              {REGIONS.map((r) => (
+                <option key={r.code} value={r.code} className="bg-[#17171B]">
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Filters Toolbar */}
+      <div className="p-4 rounded-2xl bg-[#17171B] border border-white/10 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-mono text-[#77777F] flex items-center gap-1 mr-1">
+            <Filter className="w-3 h-3 text-[#C5A46D]" /> Filters:
+          </span>
+
+          {(["all", "movie", "tv"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMediaFilter(m)}
+              className={`px-3 py-1 rounded-full text-xs cursor-pointer ${
+                mediaFilter === m
+                  ? "bg-[#C5A46D] text-[#09090B] font-semibold"
+                  : "bg-[#09090B] text-[#A1A1AA] border border-white/10"
+              }`}
+            >
+              {m === "all" ? "Movies & TV" : m === "movie" ? "Movies" : "TV Shows"}
+            </button>
+          ))}
+
+          {(["all", "today", "upcoming", "past"] as const).map((tb) => (
+            <button
+              key={tb}
+              type="button"
+              onClick={() => setTimeBucket(tb)}
+              className={`px-3 py-1 rounded-full text-xs capitalize cursor-pointer ${
+                timeBucket === tb
+                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold"
+                  : "bg-[#09090B] text-[#A1A1AA] border border-white/10"
+              }`}
+            >
+              {tb === "all" ? "Any Date" : tb}
+            </button>
+          ))}
+
           <button
-            onClick={handlePrevMonth}
-            className="p-2 rounded-xl text-[#77777F] hover:text-[#EDEAE3] hover:bg-white/5 transition-colors cursor-pointer"
-            title="Previous Month"
+            type="button"
+            onClick={() => setOnlyTracked((prev) => !prev)}
+            className={`px-3 py-1 rounded-full text-xs flex items-center gap-1 cursor-pointer border ${
+              onlyTracked
+                ? "bg-[#C5A46D]/20 border-[#C5A46D]/40 text-[#C5A46D] font-semibold"
+                : "bg-[#09090B] border-white/10 text-[#A1A1AA]"
+            }`}
           >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            onClick={handleCurrentMonth}
-            className="px-3 py-1.5 rounded-xl font-cinzel text-xs font-bold text-[#C5A46D] hover:bg-[#C5A46D]/10 transition-colors cursor-pointer"
-            title="Jump to Current Month (Nov 2026)"
-          >
-            {monthNames[selectedMonth]} {selectedYear}
-          </button>
-          <button
-            onClick={handleNextMonth}
-            className="p-2 rounded-xl text-[#77777F] hover:text-[#EDEAE3] hover:bg-white/5 transition-colors cursor-pointer"
-            title="Next Month"
-          >
-            <ChevronRight className="w-4 h-4" />
+            <Bookmark className="w-3 h-3" />
+            <span>My Tracked Only</span>
           </button>
         </div>
-      </header>
 
-      {/* User Tracked Releases Section */}
-      {userTrackedReleases.length > 0 && (
-        <section className="rounded-3xl border border-[#C5A46D]/20 bg-gradient-to-r from-[#17171B] to-[#141418] p-6 space-y-4 shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <select
+            value={eventTypeFilter}
+            onChange={(e) => setEventTypeFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3]"
+          >
+            {EVENT_TYPE_FILTERS.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={platformFilter}
+            onChange={(e) => setPlatformFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3]"
+          >
+            <option value="all">All Platforms &amp; Networks</option>
+            {availablePlatforms.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={languageFilter}
+            onChange={(e) => setLanguageFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3]"
+          >
+            <option value="all">All Languages</option>
+            {availableLanguages.map((l) => (
+              <option key={l} value={l}>
+                Language: {l.toUpperCase()}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={genreFilter}
+            onChange={(e) => setGenreFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3]"
+          >
+            <option value="all">All Genres</option>
+            {availableGenres.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+          {errorMsg}
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="py-20 flex items-center justify-center gap-2 text-xs text-[#C5A46D] font-mono">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          <span>Loading TMDB regional releases &amp; TV episode schedules...</span>
+        </div>
+      ) : viewMode === "month" ? (
+        <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#EDEAE3]">
-              <Bookmark className="w-4 h-4 text-[#C5A46D]" />
-              <span className="font-cinzel">YOUR TRACKED RELEASES ({userTrackedReleases.length})</span>
+            <h2 className="font-cinzel text-xl font-bold text-[#EDEAE3]">{monthLabel}</h2>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                className="p-2 rounded-xl bg-[#17171B] border border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] cursor-pointer"
+                aria-label="Previous Month"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const now = new Date();
+                  setSelectedYear(now.getFullYear());
+                  setSelectedMonth(now.getMonth());
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#C5A46D] cursor-pointer"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                className="p-2 rounded-xl bg-[#17171B] border border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] cursor-pointer"
+                aria-label="Next Month"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
-            <Link
-              href="/noirtracker"
-              className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D] hover:underline"
-            >
-              Open NOIRTRACKER →
-            </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {userTrackedReleases.map((item) => {
-              const diff = getDaysDiff(item.date);
-              const isPast = diff < 0;
+
+          <div className="hidden md:grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-[10px] font-mono uppercase text-[#77777F]">
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+              <div key={d} className="py-1">
+                {d}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
+            {monthDays.map((dateStr, idx) => {
+              if (!dateStr) {
+                return <div key={`empty-${idx}`} className="hidden md:block min-h-[110px] rounded-xl bg-[#09090B]/40 border border-white/5" />;
+              }
+              const dayEvents = eventsByDate.get(dateStr) || [];
+              const isToday = dateStr === todayStr;
               return (
                 <div
-                  key={item.id}
-                  className="p-3.5 rounded-xl bg-[#09090B]/80 border border-white/5 flex items-center justify-between gap-3 text-xs"
+                  key={dateStr}
+                  className={`min-h-[110px] rounded-xl p-2 border flex flex-col gap-1.5 ${
+                    isToday
+                      ? "bg-[#C5A46D]/10 border-[#C5A46D]/50"
+                      : "bg-[#17171B] border-white/10"
+                  }`}
                 >
-                  <div className="truncate">
-                    <span className="font-semibold text-[#EDEAE3] block truncate">{item.title}</span>
-                    <span className="text-[10px] font-mono text-[#77777F] uppercase block mt-0.5">
-                      {item.date} • {item.kind}
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className={isToday ? "text-[#C5A46D] font-bold" : "text-[#A1A1AA]"}>
+                      {Number(dateStr.split("-")[2])}
                     </span>
+                    {dayEvents.length > 0 && (
+                      <span className="px-1.5 py-0.2 rounded bg-white/5 text-[9px] text-[#C5A46D]">
+                        {dayEvents.length}
+                      </span>
+                    )}
                   </div>
-                  <span
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 ${
-                      isPast
-                        ? "bg-white/5 text-[#77777F]"
-                        : diff === 0
-                        ? "bg-[#C5A46D]/20 text-[#C5A46D] font-bold"
-                        : "bg-[#722D35]/30 text-[#EDEAE3]"
-                    }`}
-                  >
-                    {isPast ? "Released" : diff === 0 ? "Today" : `In ${diff}d`}
-                  </span>
+                  <div className="space-y-1 overflow-y-auto max-h-28">
+                    {dayEvents.slice(0, 3).map((ev) => (
+                      <Link
+                        key={ev.id}
+                        href={`/${ev.mediaType}/${ev.slug}`}
+                        className="block px-1.5 py-1 rounded bg-[#09090B]/80 border border-white/5 hover:border-[#C5A46D]/40 text-[10px] leading-tight"
+                      >
+                        <span className="font-semibold text-[#EDEAE3] line-clamp-1">{ev.title}</span>
+                        <span className="text-[9px] font-mono text-[#C5A46D] block truncate">
+                          {ev.kindLabel}
+                        </span>
+                      </Link>
+                    ))}
+                    {dayEvents.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("agenda")}
+                        className="text-[9px] font-mono text-[#C5A46D] hover:underline cursor-pointer"
+                      >
+                        +{dayEvents.length - 3} more
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
-        </section>
-      )}
-
-      {/* Month Schedule Table */}
-      {isLoading ? (
-        <div className="p-16 rounded-3xl bg-[#17171B]/50 border border-white/6 text-center space-y-4">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto text-[#C5A46D]" />
-          <p className="text-sm text-[#77777F] font-mono">Synchronizing confirmed release calendar...</p>
         </div>
-      ) : monthItems.length > 0 ? (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-2 text-xs font-mono text-[#77777F] uppercase tracking-wider">
-            <span>
-              {monthNames[selectedMonth]} {selectedYear} • {monthItems.length} Confirmed Releases
-            </span>
-            <span>Status / Countdown</span>
-          </div>
-
-          {monthItems.map((item) => {
-            const diff = getDaysDiff(item.date);
-            const isPast = diff < 0;
-            const isToday = diff === 0;
-
+      ) : viewMode === "week" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+          {weekDays.map((dateStr) => {
+            const dayEvents = eventsByDate.get(dateStr) || [];
+            const isToday = dateStr === todayStr;
+            const label = new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+            });
             return (
-              <article
-                key={`${item.kind}-${item.id}-${item.date}`}
-                className="flex items-center justify-between rounded-2xl border border-white/8 bg-[#17171B]/80 hover:border-white/20 p-4 transition-all"
+              <div
+                key={dateStr}
+                className={`rounded-2xl p-3 border space-y-2.5 ${
+                  isToday ? "bg-[#C5A46D]/10 border-[#C5A46D]/50" : "bg-[#17171B] border-white/10"
+                }`}
               >
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-xl bg-[#09090B] border border-white/5 flex items-center justify-center text-[#C5A46D] shrink-0">
-                    {item.kind === "episode" ? (
-                      <Tv className="w-5 h-5" />
-                    ) : (
-                      <Film className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#EDEAE3]">{item.title}</h2>
-                    <p className="mt-1 text-[10px] uppercase font-mono tracking-widest text-[#77777F]">
-                      {item.kind}
-                      {item.network ? ` · ${item.network}` : ""}
-                    </p>
-                  </div>
+                <div className="text-xs font-mono font-semibold text-[#EDEAE3] border-b border-white/10 pb-2">
+                  {label}
                 </div>
-
-                <div className="flex items-center gap-4 shrink-0 text-right">
-                  <div className="hidden sm:block">
-                    <time className="font-mono text-xs text-[#C5A46D] block">{item.date}</time>
-                    <span className="text-[10px] font-mono text-[#77777F] block">Confirmed</span>
+                {dayEvents.length === 0 ? (
+                  <p className="text-[11px] text-[#77777F]">No scheduled releases</p>
+                ) : (
+                  <div className="space-y-2">
+                    {dayEvents.map((ev) => (
+                      <Link
+                        key={ev.id}
+                        href={`/${ev.mediaType}/${ev.slug}`}
+                        className="block p-2 rounded-xl bg-[#09090B]/80 border border-white/5 hover:border-[#C5A46D]/40 space-y-1"
+                      >
+                        <div className="text-xs font-semibold text-[#EDEAE3] line-clamp-2">{ev.title}</div>
+                        <div className="text-[10px] font-mono text-[#C5A46D]">{ev.kindLabel}</div>
+                        <div className="text-[10px] text-[#77777F]">{ev.networkOrDistributor}</div>
+                      </Link>
+                    ))}
                   </div>
-
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs font-mono font-semibold uppercase ${
-                      isPast
-                        ? "bg-white/5 text-[#77777F]"
-                        : isToday
-                        ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                        : "bg-[#722D35]/30 border border-[#722D35]/50 text-[#EDEAE3]"
-                    }`}
-                  >
-                    {isPast ? "Past Release" : isToday ? "Premieres Today" : `${diff} days`}
-                  </span>
-                </div>
-              </article>
+                )}
+              </div>
             );
           })}
         </div>
       ) : (
-        <div className="rounded-3xl border border-white/8 bg-[#17171B]/50 p-12 text-center space-y-4">
-          <CalendarIcon className="w-10 h-10 mx-auto text-[#77777F]" />
-          <div className="space-y-1">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-              No confirmed releases in {monthNames[selectedMonth]} {selectedYear}
-            </h3>
-            <p className="text-xs text-[#77777F] max-w-md mx-auto leading-relaxed">
-              TMDB has not scheduled theatrical titles or broadcast episodes for this specific month. Navigate to November or December 2026 to see verified release windows.
-            </p>
+        /* Agenda / List View */
+        filteredEvents.length === 0 ? (
+          <div className="p-12 rounded-2xl bg-[#17171B]/60 border border-white/10 text-center text-xs text-[#77777F]">
+            No calendar events match the selected filters in {region}.
           </div>
-          <button
-            onClick={handleCurrentMonth}
-            className="px-4 py-2 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider hover:bg-[#DFCA9F] transition-all cursor-pointer"
-          >
-            Jump to November 2026
-          </button>
-        </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredEvents.map((ev) => (
+              <Link
+                key={ev.id}
+                href={`/${ev.mediaType}/${ev.slug}`}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-[#17171B] border border-white/10 hover:border-[#C5A46D]/40 transition-all"
+              >
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="relative w-14 h-20 rounded-xl overflow-hidden bg-[#09090B] shrink-0 border border-white/10">
+                    {ev.posterUrl ? (
+                      <Image src={ev.posterUrl} alt={ev.title} fill sizes="56px" className="object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[#77777F]">
+                        {ev.mediaType === "tv" ? <Tv className="w-5 h-5" /> : <Film className="w-5 h-5" />}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+                      <span className="px-2 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] uppercase font-semibold">
+                        {ev.kindLabel}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3] uppercase">
+                        {ev.mediaType}
+                      </span>
+                      <span className="text-[#77777F]">{ev.date}</span>
+                      <span className="text-[#77777F]">• {ev.region}</span>
+                    </div>
+                    <h3 className="font-cinzel text-base font-bold text-[#EDEAE3] truncate">{ev.title}</h3>
+                    <p className="text-xs text-[#A1A1AA]">
+                      {ev.seasonNumber && ev.episodeNumber
+                        ? `S${ev.seasonNumber}E${ev.episodeNumber}${ev.episodeTitle ? ` — ${ev.episodeTitle}` : ""} • `
+                        : ""}
+                      Platform: <strong className="text-[#EDEAE3]">{ev.networkOrDistributor}</strong>
+                      {ev.mediaType === "movie" && ev.ottStatus === "not_announced"
+                        ? " • OTT date: Not announced"
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono text-emerald-300 shrink-0">
+                  {ev.confirmationStatus} ({ev.source})
+                </span>
+              </Link>
+            ))}
+          </div>
+        )
       )}
-    </main>
+    </div>
   );
 }

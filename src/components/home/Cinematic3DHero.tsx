@@ -155,7 +155,7 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
             </Link>
 
             {/* Title, Metadata & Synopsis */}
-            <div className="space-y-4">
+            <div className="space-y-4 cinnoir-on-backdrop">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-mono uppercase tracking-widest">
                   {activeMedia.type === "tv" ? <Tv className="w-3 h-3" /> : <Film className="w-3 h-3" />}

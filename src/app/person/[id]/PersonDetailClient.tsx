@@ -16,6 +16,7 @@ import {
   Award,
 } from "lucide-react";
 import { PersonDetails, PersonCreditItem } from "@/types";
+import AwardsSection from "@/components/media/AwardsSection";
 
 export default function PersonDetailClient({ person }: { person: PersonDetails }) {
   const defaultTab =
@@ -68,7 +69,7 @@ export default function PersonDetailClient({ person }: { person: PersonDetails }
   ].filter((t) => t.count > 0 || t.id === "all");
 
   return (
-    <main className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-10">
+    <div className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-14 space-y-10">
       {/* Person Hero Profile */}
       <div className="flex flex-col md:flex-row gap-8 items-start pb-10 border-b border-white/8">
         <div className="relative w-44 sm:w-56 aspect-[2/3] rounded-2xl overflow-hidden bg-[#17171B] border border-white/10 shadow-2xl shrink-0 mx-auto md:mx-0">
@@ -253,6 +254,8 @@ export default function PersonDetailClient({ person }: { person: PersonDetails }
           </div>
         )}
       </section>
-    </main>
+
+      <AwardsSection entityType="person" tmdbId={person.id} />
+    </div>
   );
 }

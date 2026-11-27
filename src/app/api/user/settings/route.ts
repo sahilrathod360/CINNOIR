@@ -13,18 +13,21 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { data, error } = await supabase
-      .from("user_settings")
-      .select("*")
-      .eq("user_id", user.id)
-      .maybeSingle();
+    const [{ data, error }, { data: profileData }] = await Promise.all([
+      supabase.from("user_settings").select("*").eq("user_id", user.id).maybeSingle(),
+      supabase
+        .from("profiles")
+        .select("profile_visibility, is_private")
+        .eq("id", user.id)
+        .maybeSingle(),
+    ]);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // If no row exists yet, insert initial defaults
-    if (!data) {
+    let settingsRow = data;
+    if (!settingsRow) {
       const { data: newRow, error: insertErr } = await supabase
         .from("user_settings")
         .insert({ user_id: user.id })
@@ -34,18 +37,15 @@ export async function GET() {
       if (insertErr) {
         return NextResponse.json({ error: insertErr.message }, { status: 500 });
       }
-
-      return NextResponse.json({
-        success: true,
-        settings: newRow,
-        theme: user.user_metadata?.theme || "cinnoir-dark",
-      });
+      settingsRow = newRow;
     }
 
     return NextResponse.json({
       success: true,
-      settings: data,
+      settings: settingsRow,
       theme: user.user_metadata?.theme || "cinnoir-dark",
+      profileVisibility:
+        profileData?.profile_visibility || (profileData?.is_private ? "private" : "public"),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to fetch user settings";
@@ -92,7 +92,20 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: settingsError.message }, { status: 500 });
     }
 
-    // Persist theme to auth user metadata if provided
+    if (
+      body.profileVisibility === "public" ||
+      body.profileVisibility === "friends" ||
+      body.profileVisibility === "private"
+    ) {
+      await supabase
+        .from("profiles")
+        .update({
+          profile_visibility: body.profileVisibility,
+          is_private: body.profileVisibility !== "public",
+        })
+        .eq("id", user.id);
+    }
+
     if (body.theme) {
       await supabase.auth.updateUser({
         data: { theme: body.theme },
@@ -105,7 +118,7 @@ export async function PATCH(req: NextRequest) {
       theme: body.theme || user.user_metadata?.theme || "cinnoir-dark",
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to update user settings";
+    const message = err instanceof Error ? err.message : "Failed to save settings";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

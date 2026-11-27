@@ -29,6 +29,7 @@ import InteractiveStarRating from "@/components/media/InteractiveStarRating";
 import RichReviewEditor, { SafeReviewMarkdown } from "@/components/media/RichReviewEditor";
 import FriendsTitleActivity from "@/components/media/FriendsTitleActivity";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
+import AwardsSection from "@/components/media/AwardsSection";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 import ReactionPicker from "@/components/community/ReactionPicker";
 import ReportModal from "@/components/community/ReportModal";
@@ -758,6 +759,11 @@ export default function MovieDetailClient({
           </div>
         )}
       </section>
+
+      {/* 3.5 VERIFIED AWARDS & NOMINATIONS */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
+        <AwardsSection entityType="movie" tmdbId={movie.tmdbId || movie.id} />
+      </div>
 
       {/* 4. RELATED MOVIES CAROUSEL */}
       {relatedMovies.length > 0 && (
