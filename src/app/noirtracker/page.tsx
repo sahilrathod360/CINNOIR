@@ -864,7 +864,7 @@ export default function NoirTrackerPage() {
                                         </span>
                                       </div>
                                       <div className="text-[10px] text-[#77777F] truncate">
-                                        {ep.runtimeMinutes} min • {ep.airDate}
+                                        {ep.runtimeMinutes ? `${ep.runtimeMinutes} min • ` : ""}{ep.airDate}
                                       </div>
                                     </div>
                                   </div>

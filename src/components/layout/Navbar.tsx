@@ -96,8 +96,8 @@ export default function Navbar() {
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
     { href: "/find-my-type", label: "Find My Type" },
     { href: "/moods", label: "Moods" },
+    { href: "/news", label: "News" },
     { href: "/calendar", label: "Calendar" },
-    { href: "/friends", label: "Friends" },
   ];
 
   // Mobile drawer links
@@ -107,8 +107,8 @@ export default function Navbar() {
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
     { href: "/find-my-type", label: "Find My Type" },
     { href: "/moods", label: "Moods" },
+    { href: "/news", label: "News" },
     { href: "/calendar", label: "Calendar" },
-    { href: "/friends", label: "Friends" },
     { href: "/this-or-that", label: "This or That", isVs: true },
     { href: "/watchlist", label: "Watchlist", count: watchlistCount },
   ];

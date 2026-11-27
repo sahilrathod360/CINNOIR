@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { dispatchSocialNotification } from "@/lib/notifications";
 
 export async function POST(
   _req: NextRequest,
@@ -61,12 +62,28 @@ export async function POST(
       liked = true;
     }
 
-    // Fetch updated count
+    // Fetch updated count & review author for notification
     const { data: reviewData } = await supabase
       .from("reviews")
-      .select("likes_count")
+      .select("likes_count, user_id, media_id")
       .eq("id", reviewId)
       .single();
+
+    if (liked && reviewData?.user_id && reviewData.user_id !== user.id) {
+      const actorProfile = await ensureUserProfile(supabase, user);
+      const actorName = actorProfile?.username || user.user_metadata?.username || "A cinephile";
+      const mediaSlugPart = reviewData.media_id?.startsWith("tmdb-tv-")
+        ? `/tv/${reviewData.media_id.replace("tmdb-tv-", "")}`
+        : `/movie/${(reviewData.media_id || "").replace("tmdb-movie-", "")}`;
+      await dispatchSocialNotification(supabase, {
+        recipientId: reviewData.user_id,
+        type: "review_like",
+        title: "Review Liked",
+        message: `@${actorName} liked your review.`,
+        link: mediaSlugPart,
+        data: { reviewId, mediaId: reviewData.media_id, actorUsername: actorName },
+      });
+    }
 
     return NextResponse.json({
       success: true,

@@ -42,7 +42,6 @@ import { RecommendationResult, FindMyTypeResponse } from "@/services/findMyTypeE
 import { LetterboxdImportPreview } from "@/services/letterboxdImport";
 import { TasteAnchorItem, RecommendationFeedbackType, MediaItem } from "@/types";
 import MediaImage from "@/components/media/MediaImage";
-import CinematicChatAssistant from "@/components/ai/CinematicChatAssistant";
 
 const QUERY_PRESETS = [
   "High-tension psychological thrillers with slow-burn dread and moral ambiguity",
@@ -564,10 +563,30 @@ export default function FindMyTypePage() {
           </div>
 
           {/* ========================================================= */}
-          {/* CONVERSATIONAL CINEMATIC AI ASSISTANT                     */}
+          {/* COMPACT ASK AI LAUNCHER -> DEDICATED /ai-chat PAGE        */}
           {/* ========================================================= */}
-          <div className="mt-8">
-            <CinematicChatAssistant />
+          <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-[#17171B]/90 border border-[#C5A46D]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#C5A46D]/15 border border-[#C5A46D]/40 flex items-center justify-center text-[#C5A46D] shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-cinzel text-sm font-bold text-[#EDEAE3]">
+                  Need Conversational Recommendations?
+                </h3>
+                <p className="text-xs text-[#77777F] truncate sm:whitespace-normal">
+                  Chat directly with CINNOIR AI (Gemini & Groq) grounded in your personal taste profile and TMDB.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/ai-chat"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-bold text-xs uppercase tracking-wider transition-all shrink-0 whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Ask AI</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
 
           {/* ========================================================= */}

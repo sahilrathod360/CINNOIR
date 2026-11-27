@@ -1,5 +1,5 @@
 import Cinematic3DHero from "@/components/home/Cinematic3DHero";
-import FeaturedCinematicSpotlight from "@/components/home/FeaturedCinematicSpotlight";
+import YourCinnoirSection from "@/components/home/YourCinnoirSection";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
 import HomeUpcomingTheatrical from "@/components/home/HomeUpcomingTheatrical";
 import HomeUpcomingTVEpisodes from "@/components/home/HomeUpcomingTVEpisodes";
@@ -50,12 +50,12 @@ export default async function HomePage() {
   const internationalCinema = internationalResult?.results?.slice(0, 12) || [];
 
   return (
-    <div className="flex flex-col w-full pb-20 space-y-4 relative z-1">
+    <div className="flex flex-col w-full min-w-0 max-w-full overflow-x-clip pb-16 sm:pb-20 space-y-2 sm:space-y-4 relative z-1">
       {/* 1. Cinematic Featured Slideshow Hero */}
       <Cinematic3DHero featuredItems={spotlightItems} />
 
-      {/* 2. Curator's Spotlight Billboard */}
-      <FeaturedCinematicSpotlight items={spotlightItems} />
+      {/* 2. Personalized YOUR CINNOIR (Continue Watching / Activity / Onboarding) */}
+      <YourCinnoirSection />
 
       {/* 3. Trending Movies */}
       <MediaHorizontalRow

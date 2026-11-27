@@ -14,7 +14,8 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const limit = Math.min(Number(searchParams.get("limit")) || 20, 50);
+    const limit = Math.min(Math.max(Number(searchParams.get("limit")) || 20, 1), 50);
+    const offset = Math.max(Number(searchParams.get("offset")) || 0, 0);
 
     const [notificationsRes, unreadRes] = await Promise.all([
       supabase
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
         )
         .eq("user_id", user.id)
         .order("created_at", { ascending: false })
-        .limit(limit),
+        .range(offset, offset + limit),
       supabase
         .from("notifications")
         .select("id", { count: "exact", head: true })
@@ -53,9 +54,13 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const rows = notificationsRes.data || [];
+    const hasMore = rows.length > limit;
+
     return NextResponse.json({
-      notifications: notificationsRes.data || [],
+      notifications: rows.slice(0, limit),
       unreadCount: unreadRes.count || 0,
+      hasMore,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";

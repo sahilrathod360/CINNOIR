@@ -14,12 +14,22 @@ export async function GET(
   // Handle dedicated endpoints
   if (endpoint === "search") {
     const query = searchParams.get("query") || "";
-    const filterType = (searchParams.get("type") as "all" | "movie" | "tv" | "person") || "all";
-    const results = await MediaDataService.search(query, filterType);
+    const filterType =
+      (searchParams.get("type") as "all" | "movie" | "tv" | "person" | "episode") || "all";
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const searchRes = await MediaDataService.universalSearch(query, filterType, page);
     return NextResponse.json({
       source: "tmdb_live",
-      results,
+      ...searchRes,
     });
+  }
+
+  if (path[0] === "person" && path[1]) {
+    const person = await MediaDataService.getPersonDetails(path[1]);
+    if (!person) {
+      return NextResponse.json({ error: "Person not found" }, { status: 404 });
+    }
+    return NextResponse.json({ source: "tmdb_live", person });
   }
 
   if (endpoint === "discover") {

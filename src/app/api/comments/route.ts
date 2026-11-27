@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { dispatchSocialNotification } from "@/lib/notifications";
 
 const CreateCommentSchema = z.object({
   targetType: z.enum(["review", "list"]),
@@ -90,7 +91,7 @@ export async function POST(req: NextRequest) {
     const { targetType, targetId, content, parentId } = parsed.data;
 
     // Ensure profile row exists to satisfy foreign key constraint on comments.user_id
-    await ensureUserProfile(supabase, user);
+    const actorProfile = await ensureUserProfile(supabase, user);
 
     const { data: newComment, error } = await supabase
       .from("comments")
@@ -118,6 +119,41 @@ export async function POST(req: NextRequest) {
       `
       )
       .single();
+
+    if (newComment) {
+      const actorName = actorProfile?.username || user.user_metadata?.username || "A cinephile";
+      if (parentId) {
+        const { data: parentRow } = await supabase
+          .from("comments")
+          .select("user_id")
+          .eq("id", parentId)
+          .maybeSingle();
+        if (parentRow?.user_id && parentRow.user_id !== user.id) {
+          await dispatchSocialNotification(supabase, {
+            recipientId: parentRow.user_id,
+            type: "reply",
+            title: "New Reply",
+            message: `@${actorName} replied to your comment.`,
+            data: { commentId: newComment.id, parentId, targetType, targetId, actorUsername: actorName },
+          });
+        }
+      } else if (targetType === "review") {
+        const { data: reviewRow } = await supabase
+          .from("reviews")
+          .select("user_id, media_id")
+          .eq("id", targetId)
+          .maybeSingle();
+        if (reviewRow?.user_id && reviewRow.user_id !== user.id) {
+          await dispatchSocialNotification(supabase, {
+            recipientId: reviewRow.user_id,
+            type: "comment",
+            title: "New Comment on Review",
+            message: `@${actorName} commented on your review.`,
+            data: { commentId: newComment.id, reviewId: targetId, mediaId: reviewRow.media_id, actorUsername: actorName },
+          });
+        }
+      }
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

@@ -352,9 +352,11 @@ export interface NotificationItem {
   message: string;
   timestamp: string;
   read: boolean;
-  type: "reminder" | "release" | "episode" | "system";
+  type: "reminder" | "release" | "episode" | "system" | "social" | "review_like" | "comment" | "reply" | "follow";
   link?: string;
   mediaId?: string;
+  actorUsername?: string;
+  actorAvatar?: string;
 }
 
 export type CinnoirTheme = "cinnoir-dark" | "cinnoir-light" | "midnight" | "oled-black" | "system";
@@ -421,4 +423,56 @@ export interface TasteAnchorItem {
 }
 
 export type RecommendationFeedbackType = "loved" | "interested" | "watched" | "not_for_me";
+
+export interface PersonSearchResult {
+  id: number;
+  name: string;
+  profileUrl: string;
+  knownForDepartment: string;
+  popularity: number;
+  knownForTitles: string[];
+}
+
+export interface PersonCreditItem {
+  id: string;
+  tmdbId: number;
+  slug: string;
+  mediaType: MediaType;
+  title: string;
+  releaseYear: number;
+  posterUrl: string;
+  voteAverage: number;
+  popularity: number;
+  role: string;
+  department: "Acting" | "Directing" | "Writing" | "Production" | "Crew";
+}
+
+export interface PersonDetails {
+  id: number;
+  name: string;
+  biography: string;
+  birthday: string | null;
+  deathday: string | null;
+  placeOfBirth: string | null;
+  profileUrl: string;
+  knownForDepartment: string;
+  imdbId?: string | null;
+  actingCredits: PersonCreditItem[];
+  directingCredits: PersonCreditItem[];
+  writingCredits: PersonCreditItem[];
+  productionCredits: PersonCreditItem[];
+}
+
+export interface EpisodeSearchResult {
+  id: string;
+  showId: string;
+  showSlug: string;
+  showTitle: string;
+  seasonNumber: number;
+  episodeNumber: number;
+  episodeTitle: string;
+  airDate: string;
+  overview: string;
+  stillUrl: string;
+}
 

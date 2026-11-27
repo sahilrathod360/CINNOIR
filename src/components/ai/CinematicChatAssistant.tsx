@@ -35,12 +35,20 @@ const PROMPT_SUGGESTIONS = [
   "What should I watch after Parasite?",
 ];
 
-export default function CinematicChatAssistant() {
+interface CinematicChatAssistantProps {
+  externalConversationId?: string | null;
+  onConversationIdChange?: (id: string | null) => void;
+}
+
+export default function CinematicChatAssistant({
+  externalConversationId,
+  onConversationIdChange,
+}: CinematicChatAssistantProps) {
   const { currentUser, cacheMultipleMedia } = useCinnoirStore();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(externalConversationId ?? null);
   const [provider, setProvider] = useState<"auto" | "gemini" | "groq">("auto");
   const [mediaType, setMediaType] = useState<"all" | "movie" | "tv">("all");
   const [includeWatched, setIncludeWatched] = useState(false);
@@ -48,9 +56,29 @@ export default function CinematicChatAssistant() {
 
   const endRef = useRef<HTMLDivElement>(null);
 
-  // Load most recent conversation if authenticated
+  // Sync external conversation selection
   useEffect(() => {
-    if (!currentUser) return;
+    if (externalConversationId === undefined) return;
+    setConversationId(externalConversationId);
+    if (!externalConversationId) {
+      setMessages([]);
+      return;
+    }
+    if (currentUser) {
+      fetch(`/api/ai/chat?conversationId=${encodeURIComponent(externalConversationId)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (Array.isArray(data?.messages)) {
+            setMessages(data.messages);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [externalConversationId, currentUser]);
+
+  // Load most recent conversation if no external ID is controlled
+  useEffect(() => {
+    if (!currentUser || externalConversationId !== undefined) return;
     fetch("/api/ai/chat")
       .then((res) => (res.ok ? res.json() : null))
       .then(async (data) => {
@@ -67,7 +95,7 @@ export default function CinematicChatAssistant() {
         }
       })
       .catch(() => {});
-  }, [currentUser]);
+  }, [currentUser, externalConversationId]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -109,7 +137,10 @@ export default function CinematicChatAssistant() {
         throw new Error(data.error || "AI assistant failed to respond.");
       }
 
-      if (data.conversationId) setConversationId(data.conversationId);
+      if (data.conversationId) {
+        setConversationId(data.conversationId);
+        onConversationIdChange?.(data.conversationId);
+      }
       if (Array.isArray(data.recommendations) && data.recommendations.length > 0) {
         cacheMultipleMedia(data.recommendations);
       }
@@ -132,6 +163,7 @@ export default function CinematicChatAssistant() {
 
   const handleNewChat = () => {
     setConversationId(null);
+    onConversationIdChange?.(null);
     setMessages([]);
     setErrorMsg(null);
   };

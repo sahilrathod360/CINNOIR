@@ -12,19 +12,29 @@ import {
   ArrowRight,
   Filter,
   Loader2,
+  User,
+  Tv,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MOCK_GENRES } from "@/data/mockData";
-import { MediaItem } from "@/types";
+import { MediaItem, PersonSearchResult, EpisodeSearchResult } from "@/types";
 import { requestJson } from "@/lib/api-client";
+
+const clientSearchCache = new Map<
+  string,
+  { results: MediaItem[]; people: PersonSearchResult[]; episodes: EpisodeSearchResult[] }
+>();
 
 export default function SearchCommandPalette() {
   const router = useRouter();
   const { isSearchOpen, closeSearch, cacheMedia, mediaCatalog } = useCinnoirStore();
   const [query, setQuery] = useState("");
-  const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
+  const [filterType, setFilterType] = useState<"all" | "movie" | "tv" | "person" | "episode">("all");
   const [liveResults, setLiveResults] = useState<MediaItem[]>([]);
+  const [peopleResults, setPeopleResults] = useState<PersonSearchResult[]>([]);
+  const [episodeResults, setEpisodeResults] = useState<EpisodeSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([
     "Oppenheimer",
     "Dune",
@@ -62,35 +72,76 @@ export default function SearchCommandPalette() {
       setQuery("");
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLiveResults([]);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPeopleResults([]);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setEpisodeResults([]);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSearchError(null);
     }
   }, [isSearchOpen]);
 
-  // Live debounced TMDB API search
+  // Live debounced TMDB Universal Search
   useEffect(() => {
-    if (!query.trim()) {
-      // Clear stale results when the external search input becomes empty.
+    const trimmed = query.trim();
+    if (!trimmed) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLiveResults([]);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPeopleResults([]);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setEpisodeResults([]);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSearchError(null);
       return;
     }
 
-    // The request lifecycle owns this transient loading state.
+    const cacheKey = `${filterType}::${trimmed.toLowerCase()}`;
+    const cached = clientSearchCache.get(cacheKey);
+    if (cached) {
+      setLiveResults(cached.results);
+      setPeopleResults(cached.people);
+      setEpisodeResults(cached.episodes);
+      setIsSearching(false);
+      setSearchError(null);
+      return;
+    }
+
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsSearching(true);
+    setSearchError(null);
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const data = await requestJson<{ results?: MediaItem[] }>(
-          `/api/media/search?query=${encodeURIComponent(query.trim())}&type=${filterType}`,
-          { signal: controller.signal }
-        );
-        setLiveResults(Array.isArray(data.results) ? data.results : []);
+        const data = await requestJson<{
+          results?: MediaItem[];
+          people?: PersonSearchResult[];
+          episodes?: EpisodeSearchResult[];
+        }>(`/api/media/search?query=${encodeURIComponent(trimmed)}&type=${filterType}`, {
+          signal: controller.signal,
+        });
+        const nextPayload = {
+          results: Array.isArray(data.results) ? data.results : [],
+          people: Array.isArray(data.people) ? data.people : [],
+          episodes: Array.isArray(data.episodes) ? data.episodes : [],
+        };
+        if (clientSearchCache.size > 60) {
+          const firstKey = clientSearchCache.keys().next().value;
+          if (firstKey) clientSearchCache.delete(firstKey);
+        }
+        clientSearchCache.set(cacheKey, nextPayload);
+        setLiveResults(nextPayload.results);
+        setPeopleResults(nextPayload.people);
+        setEpisodeResults(nextPayload.episodes);
       } catch (err) {
-        if (!controller.signal.aborted) console.error("Search failed:", err);
+        if (!controller.signal.aborted) {
+          console.error("Search failed:", err);
+          setSearchError("Search request failed. Check your connection and try again.");
+        }
       } finally {
         if (!controller.signal.aborted) setIsSearching(false);
       }
-    }, 280);
+    }, 260);
 
     return () => {
       clearTimeout(timer);
@@ -102,7 +153,7 @@ export default function SearchCommandPalette() {
 
   // Search active query in liveResults and local media catalog
   const cleanQuery = query.toLowerCase().trim();
-  const localMatches = cleanQuery
+  const localMatches = cleanQuery && (filterType === "all" || filterType === "movie" || filterType === "tv")
     ? Object.values(mediaCatalog).filter((item) => {
         if (filterType === "movie" && item.type !== "movie") return false;
         if (filterType === "tv" && item.type !== "tv") return false;
@@ -115,14 +166,16 @@ export default function SearchCommandPalette() {
     : [];
 
   const combinedMap = new Map<string, MediaItem>();
-  liveResults.forEach((item) => combinedMap.set(item.id, item));
-  localMatches.forEach((item) => {
-    if (!combinedMap.has(item.id)) combinedMap.set(item.id, item);
-  });
+  if (filterType === "all" || filterType === "movie" || filterType === "tv") {
+    liveResults.forEach((item) => combinedMap.set(item.id, item));
+    localMatches.forEach((item) => {
+      if (!combinedMap.has(item.id)) combinedMap.set(item.id, item);
+    });
+  }
 
   const displayMedia = cleanQuery ? Array.from(combinedMap.values()) : [];
 
-  const matchingGenres = cleanQuery
+  const matchingGenres = cleanQuery && filterType === "all"
     ? MOCK_GENRES.filter((g) => g.toLowerCase().includes(cleanQuery))
     : [];
 
@@ -133,6 +186,23 @@ export default function SearchCommandPalette() {
     }
     closeSearch();
     router.push(`/${item.type}/${item.slug}`);
+  };
+
+  const handleSelectPerson = (person: PersonSearchResult) => {
+    if (!recentSearches.includes(person.name)) {
+      setRecentSearches((prev) => [person.name, ...prev.slice(0, 4)]);
+    }
+    closeSearch();
+    router.push(`/person/${person.id}`);
+  };
+
+  const handleSelectEpisode = (ep: EpisodeSearchResult) => {
+    const label = `${ep.showTitle} S${ep.seasonNumber}E${ep.episodeNumber}`;
+    if (!recentSearches.includes(label)) {
+      setRecentSearches((prev) => [label, ...prev.slice(0, 4)]);
+    }
+    closeSearch();
+    router.push(`/tv/${ep.showSlug}`);
   };
 
   const handleSearchGenre = (genre: string) => {
@@ -159,7 +229,7 @@ export default function SearchCommandPalette() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search TMDB by title, director, actor, genre..."
+            placeholder="Search movies, TV shows, directors, actors, episodes..."
             className="w-full bg-transparent text-sm text-[#EDEAE3] placeholder-[#77777F] focus:outline-none"
           />
           {query && (
@@ -183,17 +253,25 @@ export default function SearchCommandPalette() {
           <span className="text-[#77777F] flex items-center gap-1 shrink-0 text-[11px]">
             <Filter className="w-3 h-3 text-[#C5A46D]" /> Filter:
           </span>
-          {(["all", "movie", "tv"] as const).map((t) => (
+          {(["all", "movie", "tv", "person", "episode"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setFilterType(t)}
-              className={`px-3 py-1 rounded-full capitalize text-xs tracking-wide transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-full capitalize text-xs tracking-wide transition-all cursor-pointer shrink-0 ${
                 filterType === t
                   ? "bg-[#C5A46D] text-[#09090B] font-semibold"
                   : "bg-[#222228] text-[#77777F] hover:text-[#EDEAE3]"
               }`}
             >
-              {t === "all" ? "All Formats" : t === "movie" ? "Movies" : "TV Shows"}
+              {t === "all"
+                ? "All"
+                : t === "movie"
+                ? "Movies"
+                : t === "tv"
+                ? "TV Shows"
+                : t === "person"
+                ? "People"
+                : "Episodes"}
             </button>
           ))}
           {query && (
@@ -228,6 +306,86 @@ export default function SearchCommandPalette() {
                   >
                     <span>{rec}</span>
                   </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Error Banner */}
+          {searchError && query && (
+            <div className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-300">
+              {searchError}
+            </div>
+          )}
+
+          {/* Loading Skeleton */}
+          {isSearching &&
+            query &&
+            displayMedia.length === 0 &&
+            peopleResults.length === 0 &&
+            episodeResults.length === 0 && (
+              <div className="space-y-2 py-2">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="flex items-center gap-3 p-2.5 rounded-xl bg-[#222228]/50 animate-pulse"
+                  >
+                    <div className="w-10 h-14 rounded bg-white/5 shrink-0" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3.5 w-44 rounded bg-white/10" />
+                      <div className="h-2.5 w-28 rounded bg-white/5" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+          {/* People Results (Directors, Actors, Writers) */}
+          {peopleResults.length > 0 && (filterType === "all" || filterType === "person") && (
+            <div className="space-y-2">
+              <div className="text-[10px] uppercase tracking-widest text-[#77777F] px-2 flex items-center justify-between">
+                <span>People ({peopleResults.length})</span>
+                <span className="text-[10px] text-[#C5A46D]">Cast &amp; Crew</span>
+              </div>
+              <div className="space-y-1">
+                {peopleResults.slice(0, filterType === "person" ? 12 : 4).map((person) => (
+                  <div
+                    key={`person-${person.id}`}
+                    onClick={() => handleSelectPerson(person)}
+                    className="flex items-center justify-between p-2.5 rounded-xl hover:bg-[#222228] transition-colors cursor-pointer group border border-transparent hover:border-white/5"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="relative w-10 h-10 rounded-full overflow-hidden bg-[#09090B] shrink-0 border border-white/10 flex items-center justify-center">
+                        {person.profileUrl ? (
+                          <Image
+                            src={person.profileUrl}
+                            alt={person.name}
+                            fill
+                            sizes="40px"
+                            className="object-cover"
+                          />
+                        ) : (
+                          <User className="w-4 h-4 text-[#77777F]" />
+                        )}
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors truncate">
+                            {person.name}
+                          </span>
+                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] shrink-0">
+                            {person.knownForDepartment || "Cinema"}
+                          </span>
+                        </div>
+                        {person.knownForTitles.length > 0 && (
+                          <p className="text-xs text-[#77777F] truncate mt-0.5">
+                            Known for: {person.knownForTitles.join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[#77777F] group-hover:text-[#C5A46D] group-hover:translate-x-1 transition-all shrink-0" />
+                  </div>
                 ))}
               </div>
             </div>
@@ -288,6 +446,56 @@ export default function SearchCommandPalette() {
             </div>
           )}
 
+          {/* TV Episodes Results */}
+          {episodeResults.length > 0 && (filterType === "all" || filterType === "episode") && (
+            <div className="space-y-2">
+              <div className="text-[10px] uppercase tracking-widest text-[#77777F] px-2 flex items-center justify-between">
+                <span>Episodes ({episodeResults.length})</span>
+                <span className="text-[10px] text-[#C5A46D]">TV Episodes</span>
+              </div>
+              <div className="space-y-1">
+                {episodeResults.slice(0, filterType === "episode" ? 12 : 4).map((ep) => (
+                  <div
+                    key={`ep-${ep.id}-${ep.seasonNumber}-${ep.episodeNumber}`}
+                    onClick={() => handleSelectEpisode(ep)}
+                    className="flex items-center justify-between p-2.5 rounded-xl hover:bg-[#222228] transition-colors cursor-pointer group border border-transparent hover:border-white/5"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="relative w-14 h-10 rounded overflow-hidden bg-[#09090B] shrink-0 border border-white/10 flex items-center justify-center">
+                        {ep.stillUrl ? (
+                          <Image
+                            src={ep.stillUrl}
+                            alt={ep.episodeTitle}
+                            fill
+                            sizes="56px"
+                            className="object-cover"
+                          />
+                        ) : (
+                          <Tv className="w-4 h-4 text-[#77777F]" />
+                        )}
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors truncate">
+                            {ep.episodeTitle}
+                          </span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/5 text-[#C5A46D] shrink-0">
+                            S{String(ep.seasonNumber).padStart(2, "0")}E{String(ep.episodeNumber).padStart(2, "0")}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#77777F] truncate mt-0.5">
+                          {ep.showTitle}
+                          {ep.airDate ? ` • ${ep.airDate}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[#77777F] group-hover:text-[#C5A46D] group-hover:translate-x-1 transition-all shrink-0" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Genre Tags Suggestions */}
           {query && matchingGenres.length > 0 && (
             <div className="space-y-2 pt-2 border-t border-white/5">
@@ -309,14 +517,19 @@ export default function SearchCommandPalette() {
           )}
 
           {/* Empty State */}
-          {!isSearching && query && displayMedia.length === 0 && matchingGenres.length === 0 && (
+          {!isSearching &&
+            query &&
+            displayMedia.length === 0 &&
+            peopleResults.length === 0 &&
+            episodeResults.length === 0 &&
+            matchingGenres.length === 0 && (
             <div className="text-center py-12 px-4 space-y-3">
               <div className="w-12 h-12 rounded-full bg-[#222228] flex items-center justify-center mx-auto text-[#77777F]">
                 <Search className="w-6 h-6" />
               </div>
               <p className="text-sm font-medium text-[#EDEAE3]">No cinema matches found</p>
               <p className="text-xs text-[#77777F] max-w-sm mx-auto">
-                No titles or directors matched &quot;{query}&quot;. Try searching for another film, creator, or actor.
+                No titles, people, or episodes matched &quot;{query}&quot;. Try searching for another film, creator, or actor.
               </p>
             </div>
           )}

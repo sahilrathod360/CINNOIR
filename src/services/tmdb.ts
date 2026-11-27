@@ -1,4 +1,20 @@
-import { MediaItem, TVSeason, TVEpisode, CastMember, CrewMember } from "@/types";
+import {
+  MediaItem,
+  TVSeason,
+  TVEpisode,
+  CastMember,
+  CrewMember,
+  PersonSearchResult,
+  PersonCreditItem,
+  PersonDetails,
+  EpisodeSearchResult,
+} from "@/types";
+
+const universalSearchCache = new Map<
+  string,
+  { expiresAt: number; payload: { results: MediaItem[]; people: PersonSearchResult[]; episodes: EpisodeSearchResult[] } }
+>();
+const personDetailsCache = new Map<number, { expiresAt: number; payload: PersonDetails }>();
 
 const LEGACY_ID_TO_TMDB: Record<string, number> = {
   "m-1": 11324,
@@ -2175,5 +2191,309 @@ export const MediaDataService = {
       strongestMatches: strongestMatchesList,
       outsideUsualTaste: outsideList,
     };
+  },
+
+  /**
+   * Universal Search across Movies, TV Shows, People (Directors/Actors/Writers),
+   * and indexed TV Episodes (via TVmaze/TMDB show episode lookups).
+   * Uses a 5-minute TTL cache to prevent redundant external API calls.
+   */
+  async universalSearch(
+    query: string,
+    filterType: "all" | "movie" | "tv" | "person" | "episode" = "all",
+    page = 1
+  ): Promise<{ results: MediaItem[]; people: PersonSearchResult[]; episodes: EpisodeSearchResult[]; cached: boolean }> {
+    const trimmed = query.trim();
+    if (!trimmed) return { results: [], people: [], episodes: [], cached: false };
+
+    const cacheKey = `${filterType}::${page}::${trimmed.toLowerCase()}`;
+    const cachedEntry = universalSearchCache.get(cacheKey);
+    if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+      return { ...cachedEntry.payload, cached: true };
+    }
+
+    if (universalSearchCache.size > 300) {
+      const now = Date.now();
+      for (const [k, v] of universalSearchCache.entries()) {
+        if (v.expiresAt <= now) universalSearchCache.delete(k);
+      }
+    }
+
+    const results: MediaItem[] = [];
+    const people: PersonSearchResult[] = [];
+    const episodes: EpisodeSearchResult[] = [];
+
+    if (filterType === "person") {
+      const data = await fetchFromTMDB<{
+        results: Array<{
+          id: number;
+          name: string;
+          profile_path?: string | null;
+          known_for_department?: string;
+          popularity?: number;
+          known_for?: Array<{ title?: string; name?: string }>;
+        }>;
+      }>("/search/person", { query: trimmed, page });
+
+      for (const p of data?.results || []) {
+        people.push({
+          id: p.id,
+          name: p.name,
+          profileUrl: p.profile_path ? tmdbImage(p.profile_path, "w185") : "",
+          knownForDepartment: p.known_for_department || "Film",
+          popularity: p.popularity || 0,
+          knownForTitles: (p.known_for || []).map((k) => k.title || k.name || "").filter(Boolean).slice(0, 3),
+        });
+      }
+    } else if (filterType === "episode") {
+      // Search matching TV shows via TMDB, then scan their Season 1/2 episodes for title matches
+      // (TMDB does not expose a global arbitrary episode-title index endpoint)
+      const tvSearch = await fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/search/tv", {
+        query: trimmed.split(":")[0].trim(),
+        page: 1,
+      });
+      const candidateShows = (tvSearch?.results || []).slice(0, 4);
+      const qLower = trimmed.toLowerCase();
+
+      await Promise.all(
+        candidateShows.map(async (s) => {
+          try {
+            const season1 = await fetchFromTMDB<{
+              episodes?: Array<{
+                id: number;
+                name: string;
+                overview?: string;
+                air_date?: string;
+                episode_number: number;
+                season_number: number;
+                still_path?: string | null;
+              }>;
+            }>(`/tv/${s.id}/season/1`);
+
+            for (const ep of season1?.episodes || []) {
+              if (
+                ep.name?.toLowerCase().includes(qLower) ||
+                s.name?.toLowerCase().includes(qLower.split(":")[0].trim())
+              ) {
+                episodes.push({
+                  id: `tmdb-ep-${s.id}-s${ep.season_number}-e${ep.episode_number}`,
+                  showId: `tmdb-tv-${s.id}`,
+                  showSlug: createSlug(s.name, s.id),
+                  showTitle: s.name,
+                  seasonNumber: ep.season_number,
+                  episodeNumber: ep.episode_number,
+                  episodeTitle: ep.name,
+                  airDate: ep.air_date || "",
+                  overview: ep.overview || "",
+                  stillUrl: ep.still_path ? tmdbImage(ep.still_path, "w500") : tmdbImage(s.backdrop_path, "w500"),
+                });
+              }
+            }
+          } catch {
+            // Skip failed season fetch
+          }
+        })
+      );
+    } else {
+      const endpoint =
+        filterType === "movie" ? "/search/movie" : filterType === "tv" ? "/search/tv" : "/search/multi";
+
+      const data = await fetchFromTMDB<{
+        results: Array<
+          TMDBMovieDTO &
+            TMDBTVShowDTO & {
+              media_type?: string;
+              profile_path?: string | null;
+              known_for_department?: string;
+              popularity?: number;
+              known_for?: Array<TMDBMovieDTO & TMDBTVShowDTO>;
+            }
+        >;
+      }>(endpoint, { query: trimmed, page });
+
+      for (const item of data?.results || []) {
+        const mType = item.media_type || (filterType === "movie" ? "movie" : filterType === "tv" ? "tv" : "");
+        if (mType === "person") {
+          people.push({
+            id: item.id,
+            name: item.name,
+            profileUrl: item.profile_path ? tmdbImage(item.profile_path, "w185") : "",
+            knownForDepartment: item.known_for_department || "Film",
+            popularity: item.popularity || 0,
+            knownForTitles: (item.known_for || []).map((k) => k.title || k.name || "").filter(Boolean).slice(0, 3),
+          });
+          // Also surface their top 2 known-for works in results if filterType === "all"
+          if (filterType === "all" && item.known_for) {
+            for (const k of item.known_for.slice(0, 2)) {
+              if (k.title) results.push(normalizeTMDBMovie(k));
+              else if (k.name) results.push(normalizeTMDBTV(k));
+            }
+          }
+        } else if (mType === "movie" || (!mType && item.title)) {
+          results.push(normalizeTMDBMovie(item));
+        } else if (mType === "tv" || (!mType && item.name)) {
+          results.push(normalizeTMDBTV(item));
+        }
+      }
+    }
+
+    // Deduplicate results
+    const seenIds = new Set<string>();
+    const uniqueResults = results.filter((r) => {
+      if (seenIds.has(r.id)) return false;
+      seenIds.add(r.id);
+      return true;
+    });
+
+    const payload = {
+      results: uniqueResults.slice(0, 18),
+      people: people.slice(0, 12),
+      episodes: episodes.slice(0, 15),
+    };
+
+    universalSearchCache.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, payload });
+    return { ...payload, cached: false };
+  },
+
+  /**
+   * Fetch full Person Profile + Separated Filmography (Directing, Acting, Writing, Production)
+   */
+  async getPersonDetails(personId: number | string): Promise<PersonDetails | null> {
+    const idNum = Number(personId);
+    if (!idNum || isNaN(idNum)) return null;
+
+    const cached = personDetailsCache.get(idNum);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.payload;
+    }
+
+    interface TMDBPersonDTO {
+      id: number;
+      name: string;
+      biography?: string;
+      birthday?: string | null;
+      deathday?: string | null;
+      place_of_birth?: string | null;
+      profile_path?: string | null;
+      known_for_department?: string;
+      imdb_id?: string | null;
+      combined_credits?: {
+        cast?: Array<{
+          id: number;
+          media_type: "movie" | "tv";
+          title?: string;
+          name?: string;
+          release_date?: string;
+          first_air_date?: string;
+          poster_path?: string | null;
+          vote_average?: number;
+          popularity?: number;
+          character?: string;
+        }>;
+        crew?: Array<{
+          id: number;
+          media_type: "movie" | "tv";
+          title?: string;
+          name?: string;
+          release_date?: string;
+          first_air_date?: string;
+          poster_path?: string | null;
+          vote_average?: number;
+          popularity?: number;
+          job?: string;
+          department?: string;
+        }>;
+      };
+    }
+
+    const data = await fetchFromTMDB<TMDBPersonDTO>(`/person/${idNum}`, {
+      append_to_response: "combined_credits",
+    });
+    if (!data || !data.id) return null;
+
+    const mapCredit = (
+      raw: {
+        id: number;
+        media_type: "movie" | "tv";
+        title?: string;
+        name?: string;
+        release_date?: string;
+        first_air_date?: string;
+        poster_path?: string | null;
+        vote_average?: number;
+        popularity?: number;
+      },
+      role: string,
+      department: PersonCreditItem["department"]
+    ): PersonCreditItem => {
+      const title = raw.title || raw.name || "Untitled";
+      const dateStr = raw.release_date || raw.first_air_date || "";
+      const releaseYear = dateStr ? parseInt(dateStr.slice(0, 4), 10) || 0 : 0;
+      return {
+        id: `tmdb-${raw.media_type}-${raw.id}`,
+        tmdbId: raw.id,
+        slug: createSlug(title, raw.id),
+        mediaType: raw.media_type === "tv" ? "tv" : "movie",
+        title,
+        releaseYear,
+        posterUrl: raw.poster_path ? tmdbImage(raw.poster_path, "w500") : "",
+        voteAverage: raw.vote_average || 0,
+        popularity: raw.popularity || 0,
+        role: role || department,
+        department,
+      };
+    };
+
+    const actingCredits = (data.combined_credits?.cast || [])
+      .map((c) => mapCredit(c, c.character || "Actor", "Acting"))
+      .sort((a, b) => b.popularity - a.popularity);
+
+    const directingCredits: PersonCreditItem[] = [];
+    const writingCredits: PersonCreditItem[] = [];
+    const productionCredits: PersonCreditItem[] = [];
+
+    for (const c of data.combined_credits?.crew || []) {
+      const dept = (c.department || "").toLowerCase();
+      const job = (c.job || "").toLowerCase();
+      if (dept === "directing" || job === "director") {
+        directingCredits.push(mapCredit(c, c.job || "Director", "Directing"));
+      } else if (dept === "writing" || job.includes("writer") || job.includes("screenplay")) {
+        writingCredits.push(mapCredit(c, c.job || "Writer", "Writing"));
+      } else if (dept === "production" || job.includes("producer")) {
+        productionCredits.push(mapCredit(c, c.job || "Producer", "Production"));
+      }
+    }
+
+    const dedupeById = (arr: PersonCreditItem[]) => {
+      const map = new Map<string, PersonCreditItem>();
+      for (const item of arr) {
+        const existing = map.get(item.id);
+        if (!existing) {
+          map.set(item.id, item);
+        } else if (!existing.role.includes(item.role)) {
+          existing.role = `${existing.role}, ${item.role}`;
+        }
+      }
+      return Array.from(map.values()).sort((a, b) => b.releaseYear - a.releaseYear || b.popularity - a.popularity);
+    };
+
+    const details: PersonDetails = {
+      id: data.id,
+      name: data.name,
+      biography: data.biography || "",
+      birthday: data.birthday || null,
+      deathday: data.deathday || null,
+      placeOfBirth: data.place_of_birth || null,
+      profileUrl: data.profile_path ? tmdbImage(data.profile_path, "w500") : "",
+      knownForDepartment: data.known_for_department || "Acting",
+      imdbId: data.imdb_id || null,
+      actingCredits: dedupeById(actingCredits),
+      directingCredits: dedupeById(directingCredits),
+      writingCredits: dedupeById(writingCredits),
+      productionCredits: dedupeById(productionCredits),
+    };
+
+    personDetailsCache.set(idNum, { expiresAt: Date.now() + 10 * 60_000, payload: details });
+    return details;
   },
 };

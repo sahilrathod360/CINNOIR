@@ -37,6 +37,11 @@ export const metadata: Metadata = {
   ],
 };
 
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -45,7 +50,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cinzel.variable} ${plusJakarta.variable} dark antialiased`}
+      className={`${cinzel.variable} ${plusJakarta.variable} dark antialiased overflow-x-clip max-w-full`}
       data-theme="cinnoir-dark"
       suppressHydrationWarning
     >
@@ -56,7 +61,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-screen bg-[#09090B] text-[#EDEAE3] flex flex-col font-jakarta selection:bg-[#C5A46D]/20 selection:text-[#EDEAE3] relative">
+      <body className="min-h-screen w-full max-w-full overflow-x-clip bg-[#09090B] text-[#EDEAE3] flex flex-col font-jakarta selection:bg-[#C5A46D]/20 selection:text-[#EDEAE3] relative">
         {/* Living 3D Cinematic Atmosphere Background */}
         <CinematicLivingBackground />
 
@@ -70,7 +75,7 @@ export default function RootLayout({
         <QuickNotificationToast />
 
         {/* Main Content */}
-        <main className="flex-1 flex flex-col relative z-10">{children}</main>
+        <main className="flex-1 flex flex-col w-full min-w-0 max-w-full overflow-x-clip relative z-10">{children}</main>
 
         {/* Cinematic Footer */}
         <Footer />

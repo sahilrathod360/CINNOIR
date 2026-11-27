@@ -33,6 +33,7 @@ import {
   Search,
   Loader2,
   Upload,
+  Users,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MOCK_GENRES } from "@/data/mockData";
@@ -41,6 +42,7 @@ import MediaPosterCard from "@/components/media/MediaPosterCard";
 import MediaImage from "@/components/media/MediaImage";
 import ShareableTasteCard from "@/components/profile/ShareableTasteCard";
 import ProfileLibraryTab from "@/components/profile/ProfileLibraryTab";
+import ProfileFriendsTab from "@/components/profile/ProfileFriendsTab";
 import { requestJson } from "@/lib/api-client";
 
 // Dynamically import the heavy edit profile modal to keep initial profile page load lightweight
@@ -88,7 +90,7 @@ export default function ProfileClient({
 
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<
-    "overview" | "library" | "analytics" | "rated" | "reviews" | "lists"
+    "overview" | "library" | "friends" | "analytics" | "rated" | "reviews" | "lists"
   >("overview");
   const [initialOpenImport, setInitialOpenImport] = useState(false);
 
@@ -173,6 +175,7 @@ export default function ProfileClient({
 
     if (
       tabParam === "library" ||
+      tabParam === "friends" ||
       tabParam === "overview" ||
       tabParam === "analytics" ||
       tabParam === "rated" ||
@@ -935,6 +938,7 @@ export default function ProfileClient({
         {[
           { id: "overview", label: "Vault Overview", icon: Eye },
           { id: "library", label: "My Film Library & Imports", icon: Film, highlight: true },
+          ...(isOwnProfile ? [{ id: "friends", label: "Friends", icon: Users }] : []),
           { id: "analytics", label: "Rating Analytics", icon: BarChart2 },
           { id: "rated", label: `Rated Titles (${totalRatingsCount})`, icon: Star },
           { id: "reviews", label: `Authored Reviews (${totalReviewsCount})`, icon: MessageSquare },
@@ -1085,6 +1089,9 @@ export default function ProfileClient({
           onLibraryUpdated={fetchProfileLibrary}
         />
       )}
+
+      {/* TAB: FRIENDS (Integrated inside Profile) */}
+      {activeTab === "friends" && isOwnProfile && <ProfileFriendsTab />}
 
       {/* TAB 2: ANALYTICS & GRAPHS (PRIORITY 4.D) */}
       {activeTab === "analytics" && (

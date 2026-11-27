@@ -164,6 +164,8 @@ interface CinnoirStoreState {
 
   // Real Notification Center
   notifications: NotificationItem[];
+  setNotifications: (items: NotificationItem[]) => void;
+  upsertNotification: (item: NotificationItem) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   deleteNotification: (id: string) => void;
@@ -297,6 +299,20 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           link: "/discover",
         },
       ],
+
+      setNotifications: (items) => set({ notifications: items }),
+
+      upsertNotification: (item) => {
+        set((state) => {
+          const exists = state.notifications.some((n) => n.id === item.id);
+          if (exists) {
+            return {
+              notifications: state.notifications.map((n) => (n.id === item.id ? item : n)),
+            };
+          }
+          return { notifications: [item, ...state.notifications] };
+        });
+      },
 
       markNotificationRead: (id) => {
         set((state) => ({

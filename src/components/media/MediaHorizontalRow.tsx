@@ -34,12 +34,12 @@ export default function MediaHorizontalRow({
   };
 
   return (
-    <section className="relative w-full py-8">
+    <section className="relative w-full min-w-0 max-w-full overflow-hidden py-6 sm:py-8">
       {/* Section Header */}
-      <div className="flex items-end justify-between mb-5 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="font-cinzel text-xl sm:text-2xl font-bold tracking-tight text-[#EDEAE3]">
+      <div className="flex items-end justify-between gap-3 mb-4 sm:mb-5 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-cinzel text-lg sm:text-2xl font-bold tracking-tight text-[#EDEAE3] break-words">
               {title}
             </h2>
             {badge && (
@@ -85,12 +85,12 @@ export default function MediaHorizontalRow({
       {/* Horizontal Carousel */}
       <div
         ref={scrollContainerRef}
-        className="flex items-stretch gap-4 sm:gap-6 overflow-x-auto no-scrollbar px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-smooth py-2"
+        className="flex items-stretch gap-3 sm:gap-5 w-full max-w-7xl mx-auto overflow-x-auto no-scrollbar px-4 sm:px-6 lg:px-8 scroll-smooth py-2"
       >
         {items.map((item) => (
           <div
             key={item.id}
-            className="w-[160px] sm:w-[200px] md:w-[220px] shrink-0"
+            className="w-[144px] sm:w-[190px] md:w-[215px] shrink-0"
           >
             <MediaPosterCard media={item} />
           </div>

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { dispatchSocialNotification } from "@/lib/notifications";
+import { checkRateLimit } from "@/lib/rateLimit";
 import { z } from "zod";
 
 const FriendActionSchema = z.discriminatedUnion("action", [
@@ -167,7 +169,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    await ensureUserProfile(supabase, user);
+    const actorProfile = await ensureUserProfile(supabase, user);
+    const actorUsername = actorProfile?.username || user.user_metadata?.username || "cinephile";
 
     const body = await req.json();
     const parsed = FriendActionSchema.safeParse(body);
@@ -182,6 +185,14 @@ export async function POST(req: NextRequest) {
 
     switch (payload.action) {
       case "send_request": {
+        const rl = checkRateLimit(`friend-req:${user.id}`, 20, 60_000);
+        if (!rl.allowed) {
+          return NextResponse.json(
+            { error: "Too many friend requests. Please wait a moment." },
+            { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+          );
+        }
+
         if (payload.targetUserId === user.id) {
           return NextResponse.json({ error: "You cannot send a friend request to yourself." }, { status: 400 });
         }
@@ -232,6 +243,15 @@ export async function POST(req: NextRequest) {
             .insert({ user_id_1: u1, user_id_2: u2 });
           if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
 
+          await dispatchSocialNotification(supabase, {
+            recipientId: payload.targetUserId,
+            type: "social",
+            title: "Friend Request Accepted",
+            message: `@${actorUsername} accepted your friend request.`,
+            link: `/profile/${actorUsername}`,
+            data: { actorUsername },
+          });
+
           return NextResponse.json({ success: true, status: "accepted" });
         }
 
@@ -253,6 +273,15 @@ export async function POST(req: NextRequest) {
             { status: isDuplicate ? 409 : 400 }
           );
         }
+
+        await dispatchSocialNotification(supabase, {
+          recipientId: payload.targetUserId,
+          type: "social",
+          title: "New Friend Request",
+          message: `@${actorUsername} sent you a friend request.`,
+          link: "/profile?tab=friends",
+          data: { actorUsername, requestId: inserted?.id },
+        });
 
         return NextResponse.json({ success: true, request: inserted, status: "pending" });
       }
@@ -286,6 +315,15 @@ export async function POST(req: NextRequest) {
           .upsert({ user_id_1: u1, user_id_2: u2 }, { onConflict: "user_id_1,user_id_2" });
 
         if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
+
+        await dispatchSocialNotification(supabase, {
+          recipientId: reqRow.sender_id,
+          type: "social",
+          title: "Friend Request Accepted",
+          message: `@${actorUsername} accepted your friend request.`,
+          link: `/profile/${actorUsername}`,
+          data: { actorUsername },
+        });
 
         return NextResponse.json({ success: true, status: "accepted" });
       }
