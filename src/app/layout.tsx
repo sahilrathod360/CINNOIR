@@ -6,7 +6,6 @@ import Footer from "@/components/layout/Footer";
 import QuickNotificationToast from "@/components/shared/QuickNotificationToast";
 import LazyLivingBackground from "@/components/layout/LazyLivingBackground";
 import GlobalModals from "@/components/layout/GlobalModals";
-import CinnoirLaunchSplash from "@/components/pwa/CinnoirLaunchSplash";
 
 const cinzel = Cinzel({
   variable: "--font-cinzel",
@@ -93,11 +92,8 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-screen w-full max-w-full overflow-x-clip bg-[#09090B] text-[#EDEAE3] flex flex-col font-jakarta selection:bg-[#C5A46D]/20 selection:text-[#EDEAE3] relative">
-        {/* Cinematic Launch Reveal (once per session, respects reduced-motion) */}
-        <CinnoirLaunchSplash />
-
-        {/* Deferred Living 3D Cinematic Atmosphere Background */}
+      <body className="min-h-screen w-full max-w-full overflow-x-clip bg-[#09090B] text-[#EDEAE3] flex flex-col font-jakarta selection:bg-[#C5A46D]/20 selection:text-[#EDEAE3] relative pb-16 lg:pb-0">
+        {/* Lightweight Ambient Cinema Background */}
         <LazyLivingBackground />
 
         {/* Global Navigation */}

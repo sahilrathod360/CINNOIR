@@ -343,6 +343,12 @@
   box-sizing: border-box;
 }
 
+a,
+button,
+[role="button"] {
+  touch-action: manipulation;
+}
+
 html {
   background-color: #09090B;
   color: #EDEAE3;

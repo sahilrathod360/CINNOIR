@@ -1,8 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import MediaImage from "@/components/media/MediaImage";
 import { Star, Bookmark, Check, Film, Tv } from "lucide-react";
 import { MediaItem } from "@/types";
@@ -15,10 +13,8 @@ interface MediaPosterCardProps {
 }
 
 export default function MediaPosterCard({ media, priority = false }: MediaPosterCardProps) {
-  const router = useRouter();
   const isHydrated = useHydrated();
   const { watchlist, setWatchlistStatus, userRatings } = useCinnoirStore();
-  const [isHovered, setIsHovered] = useState(false);
 
   const watchlistItem = isHydrated ? watchlist[media.id] : undefined;
   const isBookmarked = !!watchlistItem;
@@ -26,17 +22,6 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
 
   const resolvedSlug = media.slug || (media.tmdbId ? String(media.tmdbId) : media.id);
   const targetUrl = `/${media.type || "movie"}/${resolvedSlug}`;
-
-  const handleMouseEnter = useCallback(() => {
-    setIsHovered(true);
-    try {
-      router.prefetch(targetUrl);
-    } catch {}
-  }, [router, targetUrl]);
-
-  const handleMouseLeave = useCallback(() => {
-    setIsHovered(false);
-  }, []);
 
   const toggleBookmark = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -49,15 +34,7 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
   };
 
   return (
-    <div
-      className="group relative flex flex-col rounded-2xl overflow-hidden bg-[#17171B] border border-white/10 hover:border-[#C5A46D]/60 transition-all duration-300 hover:shadow-[0_20px_45px_rgba(0,0,0,0.85),0_0_20px_rgba(197,164,109,0.12)] w-full ring-1 ring-white/[0.03]"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      style={{
-        transform: isHovered ? "translateY(-5px)" : "none",
-        transition: "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease",
-      }}
-    >
+    <div className="group relative flex flex-col rounded-2xl overflow-hidden bg-[#17171B] border border-white/10 hover:border-[#C5A46D]/60 hover:-translate-y-1 transition-[transform,border-color] duration-200 w-full">
       {/* Poster Image Container (Guaranteed 2:3 aspect ratio) */}
       <Link href={targetUrl} prefetch={false} className="relative aspect-[2/3] w-full block overflow-hidden bg-[#09090B]">
         <MediaImage
@@ -67,18 +44,18 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
           type={media.type}
           aspectRatio="poster"
           fill
-          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 220px"
+          sizes="(max-width: 640px) 42vw, (max-width: 1024px) 28vw, 210px"
           priority={priority}
-          className="object-cover object-center transition-transform duration-500 ease-out group-hover:scale-105"
+          className="object-cover object-center transition-transform duration-300 ease-out group-hover:scale-105"
         />
 
         {/* Gradient dark scrim for contrast */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#17171B] via-transparent to-black/30 opacity-70 group-hover:opacity-90 transition-opacity" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#17171B] via-transparent to-black/30 opacity-75" />
 
         {/* Top Badges */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none z-10">
+        <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none z-10">
           {/* Format / Status pill */}
-          <span className="text-[9.5px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-[#09090B]/80 text-[#EDEAE3] backdrop-blur-md border border-white/10 flex items-center gap-1">
+          <span className="text-[9.5px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-[#09090B]/90 text-[#EDEAE3] border border-white/10 flex items-center gap-1">
             {media.type === "movie" ? (
               <>
                 <Film className="w-2.5 h-2.5 text-[#C5A46D]" /> Film
@@ -93,10 +70,10 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
           {/* Quick Bookmark Button */}
           <button
             onClick={toggleBookmark}
-            className={`pointer-events-auto p-1.5 rounded-full backdrop-blur-md transition-all duration-200 cursor-pointer ${
+            className={`pointer-events-auto p-1.5 rounded-full transition-colors duration-150 cursor-pointer ${
               isBookmarked
-                ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_15px_rgba(197,164,109,0.5)]"
-                : "bg-[#09090B]/70 text-[#EDEAE3] hover:bg-[#C5A46D] hover:text-[#09090B] border border-white/10"
+                ? "bg-[#C5A46D] text-[#09090B]"
+                : "bg-[#09090B]/85 text-[#EDEAE3] hover:bg-[#C5A46D] hover:text-[#09090B] border border-white/15"
             }`}
             title={isBookmarked ? "In your watchlist" : "Add to watchlist"}
             aria-label="Add to watchlist"
@@ -111,13 +88,13 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
 
         {/* User Rating badge if rated */}
         {userRating && (
-          <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#722D35]/90 border border-[#9C323D] text-[10px] font-semibold text-[#EDEAE3] backdrop-blur-md shadow-md">
+          <div className="absolute bottom-2 left-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#722D35]/95 border border-[#9C323D] text-[10px] font-semibold text-[#EDEAE3]">
             <span>You: {userRating} ★</span>
           </div>
         )}
 
         {/* Community Rating */}
-        <div className="absolute bottom-2.5 right-2.5 z-10 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#09090B]/85 border border-white/10 text-[10px] font-semibold text-[#C5A46D] backdrop-blur-md shadow-md">
+        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#09090B]/90 border border-white/10 text-[10px] font-semibold text-[#C5A46D]">
           <Star className="w-3 h-3 fill-[#C5A46D] text-[#C5A46D]" />
           <span>{media.communityRating.toFixed(1)}</span>
         </div>

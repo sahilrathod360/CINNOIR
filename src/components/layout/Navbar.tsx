@@ -16,6 +16,10 @@ import {
   Sun,
   Moon,
   Palette,
+  Home,
+  Compass,
+  Sparkles,
+  User,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
@@ -149,20 +153,20 @@ export default function Navbar() {
       {/* Mobile Drawer Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-black/75 backdrop-blur-sm z-30 lg:hidden transition-opacity"
+          className="fixed inset-0 bg-black/75 z-30 lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
           aria-hidden="true"
         />
       )}
 
       <header
-        className={`sticky top-0 z-40 w-full transition-all duration-300 ${
+        className={`sticky top-0 z-40 w-full transition-colors duration-200 ${
           isScrolled
-            ? "bg-[#09090B]/92 backdrop-blur-xl border-b border-white/8 shadow-[0_4px_30px_rgba(0,0,0,0.6)]"
-            : "bg-[#09090B]/60 backdrop-blur-md border-b border-white/5"
+            ? "bg-[#09090B]/96 border-b border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.6)]"
+            : "bg-[#09090B]/85 border-b border-white/5"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-18 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-14 sm:h-16 lg:h-18 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
           {/* LEFT: Logo & Brand Wordmark */}
           <Link href="/" className="group flex items-center gap-2 sm:gap-2.5 shrink-0">
             <div className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg bg-gradient-to-br from-[#17171B] to-[#09090B] border border-[#C5A46D]/40 flex items-center justify-center shadow-[0_0_15px_rgba(197,164,109,0.15)] group-hover:border-[#C5A46D] transition-colors">
@@ -469,35 +473,35 @@ export default function Navbar() {
           </div>
         </div>
 
-        {/* MOBILE SLIDE-OUT DRAWER MENU */}
+        {/* MOBILE SLIDE-OUT DRAWER MENU (Compact 2-Column Hub) */}
         {mobileMenuOpen && (
           <div
-            className="lg:hidden border-t border-white/10 bg-[#09090B]/98 backdrop-blur-2xl px-4 py-5 space-y-4 max-h-[85vh] overflow-y-auto z-40 relative shadow-2xl animate-fade-in"
+            className="lg:hidden border-t border-white/10 bg-[#09090B] px-4 py-4 space-y-4 max-h-[82vh] overflow-y-auto z-40 relative shadow-2xl"
             role="dialog"
             aria-modal="true"
             aria-label="Mobile Navigation Menu"
           >
             {/* Mobile Auth / Profile Card */}
             {currentUser ? (
-              <div className="space-y-2">
+              <div className="flex items-center gap-2">
                 <Link
                   href="/profile"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-3.5 rounded-xl bg-gradient-to-r from-[#17171B] to-[#141418] border border-[#C5A46D]/30 hover:border-[#C5A46D] flex items-center justify-between transition-all min-h-[56px]"
+                  className="flex-1 min-w-0 p-3 rounded-xl bg-[#17171B] border border-[#C5A46D]/30 hover:border-[#C5A46D] flex items-center justify-between transition-colors"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="relative w-10 h-10 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center font-cinzel text-base font-bold text-[#C5A46D] shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="relative w-9 h-9 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center font-cinzel text-sm font-bold text-[#C5A46D] shrink-0">
                       {currentUser.username
                         ? currentUser.username.charAt(0).toUpperCase()
                         : "C"}
                       <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 border border-[#09090B]" />
                     </div>
-                    <div className="overflow-hidden">
+                    <div className="min-w-0">
                       <span className="font-semibold text-sm text-[#EDEAE3] block truncate">
                         {currentUser.displayName || currentUser.username || "Curator"}
                       </span>
-                      <span className="text-xs text-[#C5A46D] font-mono block truncate">
-                        @{currentUser.username || "curator"} • View Profile
+                      <span className="text-[11px] text-[#C5A46D] font-mono block truncate">
+                        @{currentUser.username || "curator"}
                       </span>
                     </div>
                   </div>
@@ -508,20 +512,20 @@ export default function Navbar() {
                     setMobileMenuOpen(false);
                     logout();
                   }}
-                  className="w-full py-2 rounded-xl bg-[#722D35]/20 hover:bg-[#722D35]/40 border border-[#722D35]/40 text-[#DFCA9F] hover:text-[#EDEAE3] text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  aria-label="Sign Out"
+                  className="p-3 rounded-xl bg-[#722D35]/20 hover:bg-[#722D35]/40 border border-[#722D35]/40 text-[#DFCA9F] flex items-center justify-center cursor-pointer shrink-0"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
+                  <LogOut className="w-4 h-4" />
                 </button>
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#17171B] to-[#141418] border border-[#C5A46D]/40 flex items-center justify-between gap-3">
-                <div className="flex flex-col">
-                  <span className="font-cinzel text-sm font-bold text-[#EDEAE3]">
+              <div className="p-3 rounded-xl bg-[#17171B] border border-[#C5A46D]/40 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="font-cinzel text-sm font-bold text-[#EDEAE3] block">
                     Cinema Curator
                   </span>
-                  <span className="text-xs text-[#77777F]">
-                    Sign in to track ratings & library
+                  <span className="text-[11px] text-[#77777F] block truncate">
+                    Sign in to sync ratings & watchlist
                   </span>
                 </div>
                 <button
@@ -529,15 +533,15 @@ export default function Navbar() {
                     setMobileMenuOpen(false);
                     openAuth("signin");
                   }}
-                  className="px-3.5 py-1.5 rounded-lg bg-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wide cursor-pointer hover:bg-[#d8b87d] transition-colors"
+                  className="px-3.5 py-2 rounded-lg bg-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wide cursor-pointer shrink-0"
                 >
                   Sign In
                 </button>
               </div>
             )}
 
-            {/* Mobile Navigation Links */}
-            <nav className="space-y-1" aria-label="Mobile Menu Links">
+            {/* Compact 2-Column Mobile Links */}
+            <nav className="grid grid-cols-2 gap-2" aria-label="Mobile Menu Links">
               {mobileNavLinks.map((link) => {
                 const isActive =
                   link.href === "/"
@@ -549,31 +553,29 @@ export default function Navbar() {
                     key={link.href}
                     href={link.href}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between p-3.5 rounded-xl text-sm transition-all min-h-[46px] ${
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors border ${
                       isActive
-                        ? "bg-[#C5A46D] text-[#09090B] font-semibold shadow-[0_0_15px_rgba(197,164,109,0.2)]"
-                        : "text-[#EDEAE3]/80 hover:bg-white/5 hover:text-[#EDEAE3]"
+                        ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] font-semibold"
+                        : "bg-[#17171B]/80 border-white/8 text-[#EDEAE3]/85 hover:text-[#EDEAE3]"
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
-                      {link.isVs ? (
-                        <span className="px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D] font-cinzel font-bold text-[10px] tracking-tight">
+                    <span className="truncate flex items-center gap-1.5">
+                      {link.isVs && (
+                        <span className="px-1 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D] font-cinzel font-bold text-[9px]">
                           VS
                         </span>
-                      ) : null}
-                      <span>{link.label}</span>
-                      {link.isLive && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D] font-mono font-bold">
-                          LIVE
-                        </span>
                       )}
-                    </div>
+                      <span className="truncate">{link.label}</span>
+                    </span>
+                    {link.isLive && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] shrink-0" />
+                    )}
                     {typeof link.count === "number" && link.count > 0 && (
                       <span
-                        className={`text-xs px-2 py-0.5 rounded-full font-mono ${
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono shrink-0 ${
                           isActive
                             ? "bg-[#09090B] text-[#C5A46D]"
-                            : "bg-[#17171B] text-[#C5A46D] border border-[#C5A46D]/30"
+                            : "bg-[#09090B] text-[#C5A46D] border border-[#C5A46D]/30"
                         }`}
                       >
                         {link.count}
@@ -585,13 +587,13 @@ export default function Navbar() {
             </nav>
 
             {/* Preferences & Quick Actions */}
-            <div className="pt-3 border-t border-white/8 grid grid-cols-2 gap-2">
+            <div className="pt-2 border-t border-white/8 grid grid-cols-2 gap-2">
               <button
                 onClick={() => {
                   setMobileMenuOpen(false);
                   openSettings();
                 }}
-                className="p-3.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 min-h-[46px] cursor-pointer hover:border-white/20 transition-all active:scale-[0.98]"
+                className="p-2.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Settings className="w-4 h-4 text-[#C5A46D]" />
                 <span>Preferences</span>
@@ -602,7 +604,7 @@ export default function Navbar() {
                   setMobileMenuOpen(false);
                   openNotifications();
                 }}
-                className="p-3.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 min-h-[46px] cursor-pointer hover:border-white/20 transition-all active:scale-[0.98]"
+                className="p-2.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Bell className="w-4 h-4 text-[#C5A46D]" />
                 <span>Alerts ({unreadNotificationsCount})</span>
@@ -610,21 +612,21 @@ export default function Navbar() {
             </div>
 
             {/* Mobile Theme Selection Row */}
-            <div className="pt-2">
+            <div>
               <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] mb-1.5 block">
-                Visual Atmosphere Theme
+                Theme
               </span>
               <div className="grid grid-cols-4 gap-1.5">
                 {[
                   { id: "cinnoir-dark", label: "Dark" },
                   { id: "cinnoir-light", label: "Light" },
-                  { id: "midnight", label: "Navy" },
+                  { id: "cinema", label: "Cinema" },
                   { id: "oled-black", label: "OLED" },
                 ].map((t) => (
                   <button
                     key={t.id}
                     onClick={() => setTheme(t.id as CinnoirTheme)}
-                    className={`py-2 px-1 rounded-lg border text-center text-[11px] font-medium transition-all ${
+                    className={`py-2 px-1 rounded-lg border text-center text-[11px] font-medium transition-colors cursor-pointer ${
                       currentTheme === t.id
                         ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] font-bold"
                         : "bg-[#17171B] border-white/8 text-[#77777F]"
@@ -638,6 +640,82 @@ export default function Navbar() {
           </div>
         )}
       </header>
+
+      {/* STICKY MOBILE BOTTOM NAVIGATION BAR (<1024px) */}
+      <nav
+        aria-label="Mobile Bottom Navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#09090B]/96 border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-5 h-15 max-w-lg mx-auto">
+          <Link
+            href="/"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              pathname === "/" ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            }`}
+          >
+            <Home className="w-4.5 h-4.5" />
+            <span>Home</span>
+          </Link>
+
+          <Link
+            href="/discover"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              pathname.startsWith("/discover") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            }`}
+          >
+            <Compass className="w-4.5 h-4.5" />
+            <span>Discover</span>
+          </Link>
+
+          <Link
+            href="/find-my-type"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              pathname.startsWith("/find-my-type") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            }`}
+          >
+            <Sparkles className="w-4.5 h-4.5" />
+            <span>For You</span>
+          </Link>
+
+          <Link
+            href="/watchlist"
+            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              pathname.startsWith("/watchlist") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            }`}
+          >
+            <div className="relative">
+              <Bookmark className="w-4.5 h-4.5" />
+              {watchlistCount > 0 && (
+                <span className="absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-[#C5A46D] text-[#09090B] font-mono text-[8px] font-bold flex items-center justify-center">
+                  {watchlistCount > 99 ? "99+" : watchlistCount}
+                </span>
+              )}
+            </div>
+            <span>Watchlist</span>
+          </Link>
+
+          {isHydrated && currentUser ? (
+            <Link
+              href="/profile"
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                pathname.startsWith("/profile") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+              }`}
+            >
+              <User className="w-4.5 h-4.5" />
+              <span>Profile</span>
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuth("signin")}
+              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#77777F] hover:text-[#EDEAE3] transition-colors cursor-pointer"
+            >
+              <User className="w-4.5 h-4.5" />
+              <span>Sign In</span>
+            </button>
+          )}
+        </div>
+      </nav>
     </>
   );
 }

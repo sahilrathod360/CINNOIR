@@ -8,6 +8,19 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
+  // Fast-path: skip remote Supabase auth roundtrip on Next.js RSC prefetches
+  // or when the visitor has no Supabase session cookies yet.
+  const isPrefetch =
+    request.headers.get("next-router-prefetch") === "1" ||
+    request.headers.get("purpose") === "prefetch";
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith("sb-"));
+
+  if (isPrefetch || !hasAuthCookie) {
+    return supabaseResponse;
+  }
+
   const { supabaseUrl, supabaseAnonKey } = getSupabaseConfig();
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {

@@ -24,18 +24,27 @@ const AuthModal = dynamic(
 );
 
 export default function GlobalModals() {
-  const { isAuthOpen, closeAuth, authMode } = useCinnoirStore();
+  const {
+    isSearchOpen,
+    isNotificationsOpen,
+    isSettingsOpen,
+    isAuthOpen,
+    closeAuth,
+    authMode,
+  } = useCinnoirStore();
 
   return (
     <>
-      <SearchCommandPalette />
-      <NotificationDrawer />
-      <SettingsModal />
-      <AuthModal
-        isOpen={isAuthOpen}
-        onClose={closeAuth}
-        defaultMode={authMode === "signin" ? "login" : "signup"}
-      />
+      {isSearchOpen && <SearchCommandPalette />}
+      {isNotificationsOpen && <NotificationDrawer />}
+      {isSettingsOpen && <SettingsModal />}
+      {isAuthOpen && (
+        <AuthModal
+          isOpen={isAuthOpen}
+          onClose={closeAuth}
+          defaultMode={authMode === "signin" ? "login" : "signup"}
+        />
+      )}
     </>
   );
 }

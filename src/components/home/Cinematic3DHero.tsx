@@ -109,32 +109,23 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
       onMouseLeave={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="relative w-full min-h-[78vh] sm:min-h-[84vh] flex items-end pb-12 sm:pb-16 pt-28 overflow-hidden border-b border-white/8 bg-[#09090B]"
+      className="relative w-full min-h-[60vh] sm:min-h-[76vh] flex items-end pb-8 sm:pb-14 pt-20 sm:pt-28 overflow-hidden border-b border-white/8 bg-[#09090B]"
     >
-      {/* Full-Bleed Cinematic Backdrop */}
+      {/* Full-Bleed Cinematic Backdrop (renders active slide only for zero-lag mobile decoding) */}
       <div className="absolute inset-0 z-0">
-        {slides.map((item, idx) => (
-          <div
-            key={item.id}
-            className={`absolute inset-0 transition-all duration-1000 ease-out ${
-              idx === activeIndex ? "opacity-100 scale-100" : "opacity-0 scale-105 pointer-events-none"
-            }`}
-          >
-            <Image
-              src={item.backdropUrl}
-              alt={item.title}
-              fill
-              unoptimized={item.backdropUrl.includes("image.tmdb.org")}
-              priority={idx === 0}
-              sizes="100vw"
-              className="object-cover object-center"
-            />
-          </div>
-        ))}
+        <Image
+          key={activeMedia.id}
+          src={activeMedia.backdropUrl}
+          alt={activeMedia.title}
+          fill
+          unoptimized={activeMedia.backdropUrl.includes("image.tmdb.org")}
+          priority
+          sizes="100vw"
+          className="object-cover object-center"
+        />
         {/* Controlled Chiaroscuro Gradients */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/60 to-[#09090B]/25" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09090B]/95 via-[#09090B]/50 to-transparent" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(197,164,109,0.12),transparent_60%)]" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/65 to-[#09090B]/30" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09090B]/95 via-[#09090B]/55 to-transparent" />
       </div>
 
       {/* Main Content Composition */}
@@ -184,7 +175,7 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
                   {activeMedia.genres.slice(0, 3).map((g) => (
                     <span
                       key={g}
-                      className="px-2.5 py-0.5 rounded-md bg-white/10 backdrop-blur-sm text-[11px] text-[#EDEAE3]/90"
+                      className="px-2.5 py-0.5 rounded-md bg-white/10 text-[11px] text-[#EDEAE3]/90"
                     >
                       {g}
                     </span>
@@ -197,10 +188,10 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
               </p>
 
               {/* Actions */}
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-2">
                 <Link
                   href={`/${activeMedia.type}/${activeMedia.slug}`}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs uppercase tracking-wider transition-all shadow-[0_0_25px_rgba(197,164,109,0.3)]"
+                  className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs uppercase tracking-wider transition-colors"
                 >
                   <span>Explore Title</span>
                   <ArrowRight className="w-4 h-4" />
@@ -209,10 +200,10 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
                 <button
                   type="button"
                   onClick={handleToggleWatchlist}
-                  className={`inline-flex items-center gap-2 px-5 py-3 rounded-xl border text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl border text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
                     isBookmarked
                       ? "bg-[#C5A46D]/20 border-[#C5A46D] text-[#C5A46D]"
-                      : "bg-[#17171B]/80 backdrop-blur-md border-white/15 text-[#EDEAE3] hover:border-[#C5A46D]"
+                      : "bg-[#17171B]/90 border-white/15 text-[#EDEAE3] hover:border-[#C5A46D]"
                   }`}
                 >
                   {isBookmarked ? <Check className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
@@ -244,7 +235,7 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
                   type="button"
                   aria-label="Previous featured title"
                   onClick={goPrev}
-                  className="p-2.5 rounded-xl bg-[#17171B]/80 backdrop-blur-md border border-white/15 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D] transition-colors cursor-pointer"
+                  className="p-2.5 rounded-xl bg-[#17171B]/90 border border-white/15 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D] transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -252,7 +243,7 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
                   type="button"
                   aria-label="Next featured title"
                   onClick={goNext}
-                  className="p-2.5 rounded-xl bg-[#17171B]/80 backdrop-blur-md border border-white/15 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D] transition-colors cursor-pointer"
+                  className="p-2.5 rounded-xl bg-[#17171B]/90 border border-white/15 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D] transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>

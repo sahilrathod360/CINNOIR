@@ -34,7 +34,10 @@ export default function MediaHorizontalRow({
   };
 
   return (
-    <section className="relative w-full min-w-0 max-w-full overflow-hidden py-6 sm:py-8">
+    <section
+      className="relative w-full min-w-0 max-w-full overflow-hidden py-5 sm:py-8"
+      style={{ contentVisibility: "auto", containIntrinsicSize: "400px" }}
+    >
       {/* Section Header */}
       <div className="flex items-end justify-between gap-3 mb-4 sm:mb-5 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
         <div className="min-w-0">
@@ -90,7 +93,7 @@ export default function MediaHorizontalRow({
         {items.map((item) => (
           <div
             key={item.id}
-            className="w-[144px] sm:w-[190px] md:w-[215px] shrink-0"
+            className="w-[136px] sm:w-[185px] md:w-[210px] shrink-0"
           >
             <MediaPosterCard media={item} />
           </div>
