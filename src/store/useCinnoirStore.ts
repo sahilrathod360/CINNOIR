@@ -600,15 +600,12 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                     const watchMap: Record<string, StoredWatchlistItem> = {};
                     watchlistData.items.forEach((item: { media_id: string; status: string; priority: number; note: string | null; added_at: string }) => {
                       const rawStatus = item.status;
-                      const mappedStatus: WatchlistStatus =
-                        rawStatus === "plan_to_watch"
-                          ? "want_to_watch"
-                          : rawStatus === "completed"
-                          ? "watched"
-                          : (rawStatus as WatchlistStatus);
+                      if (rawStatus !== "want_to_watch" && rawStatus !== "plan_to_watch") {
+                        return;
+                      }
                       watchMap[item.media_id] = {
                         mediaId: item.media_id,
-                        status: mappedStatus,
+                        status: "want_to_watch",
                         priority: (item.priority || 2) as 1 | 2 | 3,
                         note: item.note || undefined,
                         addedAt: item.added_at,
@@ -628,6 +625,11 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                       isWatched?: boolean;
                       inWatchlist?: boolean;
                     }) => {
+                      const hasWatchedSignal =
+                        Boolean(it.isWatched) ||
+                        (typeof it.rating === "number" && it.rating > 0) ||
+                        Boolean(it.watchedDate);
+
                       if (it.rating && it.rating > 0) {
                         const star = Math.min(5, Math.max(1, Math.round(it.rating))) as StarRatingValue;
                         existingRatings[it.mediaId] = {
@@ -643,37 +645,24 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                           };
                         }
                       }
-                      if (it.isWatched) {
-                        existingWatch[it.mediaId] = {
-                          mediaId: it.mediaId,
-                          status: "watched",
-                          priority: 2,
-                          addedAt: it.watchedDate || new Date().toISOString(),
-                        };
+                      if (hasWatchedSignal) {
+                        delete existingWatch[it.mediaId];
                         if (it.tmdbId) {
-                          existingWatch[String(it.tmdbId)] = {
-                            mediaId: String(it.tmdbId),
-                            status: "watched",
-                            priority: 2,
-                            addedAt: it.watchedDate || new Date().toISOString(),
-                          };
+                          delete existingWatch[String(it.tmdbId)];
                         }
-                      } else if (it.inWatchlist) {
+                      } else if (it.inWatchlist && !existingWatch[it.mediaId]) {
                         existingWatch[it.mediaId] = {
                           mediaId: it.mediaId,
                           status: "want_to_watch",
                           priority: 2,
-                          addedAt: it.watchedDate || new Date().toISOString(),
+                          addedAt: new Date().toISOString(),
                         };
-                        if (it.tmdbId) {
-                          existingWatch[String(it.tmdbId)] = {
-                            mediaId: String(it.tmdbId),
-                            status: "want_to_watch",
-                            priority: 2,
-                            addedAt: it.watchedDate || new Date().toISOString(),
-                          };
-                        }
                       }
+                    });
+
+                    // Ensure no rated title remains in watchlist
+                    Object.keys(existingRatings).forEach((ratedKey) => {
+                      delete existingWatch[ratedKey];
                     });
 
                     updates.userRatings = existingRatings;
@@ -765,16 +754,21 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
 
       setRating: (mediaId, rating) => {
         const previousRating = get().userRatings[mediaId];
-        set((state) => ({
-          userRatings: {
-            ...state.userRatings,
-            [mediaId]: {
-              mediaId,
-              rating,
-              ratedAt: new Date().toISOString(),
+        set((state) => {
+          const nextWatchlist = { ...state.watchlist };
+          delete nextWatchlist[mediaId];
+          return {
+            userRatings: {
+              ...state.userRatings,
+              [mediaId]: {
+                mediaId,
+                rating,
+                ratedAt: new Date().toISOString(),
+              },
             },
-          },
-        }));
+            watchlist: nextWatchlist,
+          };
+        });
 
         if (get().currentUser) {
           fetch("/api/user/ratings", {
@@ -852,7 +846,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               .then(async (response) => {
                 if (!response.ok) {
                   const data = await response.json().catch(() => null);
-                  throw new Error(data?.error || "Library item could not be removed.");
+                  throw new Error(data?.error || "Watchlist item could not be removed.");
                 }
               })
               .catch((error: unknown) => {
@@ -862,13 +856,45 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                   }));
                 }
                 get().showToast(
-                  "Library update failed",
+                  "Watchlist update failed",
                   error instanceof Error ? error.message : "Please try again.",
                   "crimson"
                 );
               });
           }
-          get().showToast("Removed from library", media?.title, "default");
+          get().showToast("Removed from Watchlist", media?.title, "default");
+          return;
+        }
+
+        // If marked as watched/completed, remove from Watchlist immediately and preserve watched record
+        if (status === "watched" || (status as string) === "completed") {
+          set((state) => {
+            const next = { ...state.watchlist };
+            delete next[mediaId];
+            return { watchlist: next };
+          });
+          if (get().currentUser) {
+            fetch("/api/user/watchlist", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ mediaId, status: "watched" }),
+            }).catch(() => {});
+          }
+          get().showToast("Marked as watched & removed from Watchlist", media?.title, "gold");
+          return;
+        }
+
+        // Strict exclusion: prevent adding already-watched titles to Watchlist
+        const stateSnapshot = get();
+        const alreadyRated = Boolean(stateSnapshot.userRatings[mediaId]?.rating);
+        const alreadyTrackedMovieWatched = Boolean(stateSnapshot.trackedMovies[mediaId]?.isWatched);
+        const alreadyCompletedShow = stateSnapshot.trackedShows[mediaId]?.status === "completed";
+        if (alreadyRated || alreadyTrackedMovieWatched || alreadyCompletedShow) {
+          get().showToast(
+            "Already Watched",
+            `${media?.title || "This title"} is already in your watched history and cannot be added to your Watchlist.`,
+            "crimson"
+          );
           return;
         }
 
@@ -877,8 +903,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             ...state.watchlist,
             [mediaId]: {
               mediaId,
-              status,
-              addedAt: new Date().toISOString(),
+              status: "want_to_watch",
+              addedAt: state.watchlist[mediaId]?.addedAt || new Date().toISOString(),
               priority: state.watchlist[mediaId]?.priority || 2,
               note: state.watchlist[mediaId]?.note,
               category: state.watchlist[mediaId]?.category,
@@ -891,7 +917,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           fetch("/api/user/watchlist", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mediaId, status }),
+            body: JSON.stringify({ mediaId, status: "want_to_watch" }),
           })
             .then(async (response) => {
               if (!response.ok) {
@@ -914,13 +940,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             });
         }
 
-        const statusLabels: Record<WatchlistStatus, string> = {
-          want_to_watch: "Added to Want to Watch",
-          watching: "Marked as Currently Watching",
-          watched: "Marked as Watched",
-          dropped: "Marked as Dropped",
-        };
-        get().showToast(statusLabels[status], media?.title, "gold");
+        get().showToast("Added to Watchlist", media?.title, "gold");
       },
 
       updateWatchlistMeta: (mediaId, meta) => {
@@ -1137,21 +1157,19 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           trackedAt: new Date().toISOString(),
         };
 
-        set((state) => ({
-          trackedMovies: {
-            ...state.trackedMovies,
-            [mediaId]: { ...record, isWatched },
-          },
-          watchlist: {
-            ...state.watchlist,
-            [mediaId]: {
-              mediaId,
-              status: isWatched ? "watched" : "want_to_watch",
-              addedAt: new Date().toISOString(),
-              priority: (state.watchlist[mediaId]?.priority || 2) as 1 | 2 | 3,
+        set((state) => {
+          const nextWatchlist = { ...state.watchlist };
+          if (isWatched) {
+            delete nextWatchlist[mediaId];
+          }
+          return {
+            trackedMovies: {
+              ...state.trackedMovies,
+              [mediaId]: { ...record, isWatched },
             },
-          },
-        }));
+            watchlist: nextWatchlist,
+          };
+        });
 
         if (get().currentUser) {
           fetch("/api/user/tracker", {
@@ -1160,17 +1178,18 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             body: JSON.stringify({ action: "update_movie", mediaId, isWatched }),
           }).catch(() => {});
 
-          fetch("/api/user/watchlist", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              mediaId,
-              status: isWatched ? "watched" : "want_to_watch",
-            }),
-          }).catch(() => {});
+          if (isWatched) {
+            fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(mediaId)}`, {
+              method: "DELETE",
+            }).catch(() => {});
+          }
         }
 
-        get().showToast(isWatched ? "Marked as watched" : "Marked as unwatched", undefined, "gold");
+        get().showToast(
+          isWatched ? "Marked as watched & removed from Watchlist" : "Marked as unwatched",
+          undefined,
+          "gold"
+        );
       },
 
       trackedShows: {},

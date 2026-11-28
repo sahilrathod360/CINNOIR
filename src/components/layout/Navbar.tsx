@@ -10,6 +10,7 @@ import {
   Menu,
   X,
   ChevronRight,
+  ChevronDown,
   Bookmark,
   LogOut,
   Sun,
@@ -43,6 +44,7 @@ export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themeDropdownOpen, setThemeDropdownOpen] = useState(false);
+  const [exploreDropdownOpen, setExploreDropdownOpen] = useState(false);
 
   useEffect(() => {
     checkAuth();
@@ -90,30 +92,47 @@ export default function Navbar() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [mobileMenuOpen]);
 
-  // Center desktop navigation links
+  // Center desktop navigation links (core CINNOIR experience)
   const centerNavLinks = [
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
-    { href: "/find-my-type", label: "Find My Type" },
-    { href: "/moods", label: "Moods" },
-    { href: "/news", label: "News" },
-    { href: "/calendar", label: "Calendar" },
-    ...(isDoomsdayActive ? [{ href: "/road-to-doomsday", label: "Doomsday" }] : []),
+    { href: "/taste-analysis", label: "Taste DNA" },
+    { href: "/collections", label: "Collections" },
+    { href: "/double-feature", label: "Double Feature" },
+    { href: "/profile?tab=friends", label: "Friends" },
   ];
 
-  // Mobile drawer links
-  const mobileNavLinks = [
+  // Compact secondary group inside "More" dropdown
+  const ecosystemLinks = [
+    { href: "/find-my-type", label: "Find My Type" },
+    { href: "/moods", label: "Moods" },
+    { href: "/calendar", label: "Calendar" },
+    { href: "/news", label: "News" },
+    ...(isDoomsdayActive ? [{ href: "/road-to-doomsday", label: "Road to Doomsday" }] : []),
+  ];
+
+  const mobileNavLinks: Array<{
+    href: string;
+    label: string;
+    isLive?: boolean;
+    isVs?: boolean;
+    count?: number;
+  }> = [
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
+    { href: "/watchlist", label: "Watchlist", count: watchlistCount },
+    { href: "/taste-analysis", label: "Taste DNA" },
+    { href: "/collections", label: "Collections" },
+    { href: "/profile?tab=friends", label: "Friends" },
+    { href: "/double-feature", label: "Double Feature" },
+    { href: "/this-or-that", label: "This or That", isVs: true },
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
     { href: "/find-my-type", label: "Find My Type" },
     { href: "/moods", label: "Moods" },
-    { href: "/news", label: "News" },
     { href: "/calendar", label: "Calendar" },
+    { href: "/news", label: "News" },
     ...(isDoomsdayActive ? [{ href: "/road-to-doomsday", label: "Road to Doomsday" }] : []),
-    { href: "/this-or-that", label: "This or That", isVs: true },
-    { href: "/watchlist", label: "Watchlist", count: watchlistCount },
   ];
 
   return (
@@ -176,6 +195,45 @@ export default function Navbar() {
                 </Link>
               );
             })}
+
+            {/* Compact Ecosystem Hub Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setExploreDropdownOpen((prev) => !prev)}
+                aria-expanded={exploreDropdownOpen}
+                aria-label="Explore Cinema Ecosystem"
+                className={`px-2 py-1.5 xl:px-2.5 rounded-lg text-[11.5px] xl:text-[12px] whitespace-nowrap transition-all duration-200 flex items-center gap-1 cursor-pointer ${
+                  ecosystemLinks.some((e) => pathname.startsWith(e.href.split("?")[0]))
+                    ? "text-[#C5A46D] font-semibold bg-[#17171B]/90 border border-[#C5A46D]/30"
+                    : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.04]"
+                }`}
+              >
+                <span>More</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {exploreDropdownOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setExploreDropdownOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="absolute right-0 mt-2 w-52 rounded-2xl bg-[#17171B] border border-white/15 shadow-2xl p-2 z-50 space-y-0.5">
+                    {ecosystemLinks.map((item) => (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setExploreDropdownOpen(false)}
+                        className="block px-3 py-2 rounded-xl text-xs text-[#EDEAE3]/85 hover:text-[#C5A46D] hover:bg-white/5 transition-colors"
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </nav>
 
           {/* RIGHT: Desktop Actions & Profile (Always visible on a single row) */}
@@ -218,7 +276,7 @@ export default function Navbar() {
             </Link>
 
             {/* 3. Auth / Profile (Curator Account or Sign In trigger) */}
-            {currentUser ? (
+            {isHydrated && currentUser ? (
               <div className="flex items-center gap-1">
                 <Link
                   href="/profile"

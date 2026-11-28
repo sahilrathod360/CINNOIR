@@ -23,8 +23,10 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 import { TasteProfile, PersonalizedRecommendation } from "@/types";
 import MediaImage from "@/components/media/MediaImage";
+import { CentralTasteEngine, TasteDNA2Output } from "@/services/centralTasteEngine";
 
 const INTERVIEW_QUESTIONS = [
   {
@@ -105,6 +107,8 @@ export default function TasteAnalysisPage() {
   const {
     userRatings,
     watchlist,
+    trackedMovies,
+    mediaCatalog,
     interviewAnswers,
     saveInterviewAnswers,
     calculateLiveTasteProfile,
@@ -114,7 +118,64 @@ export default function TasteAnalysisPage() {
     showToast,
   } = useCinnoirStore();
 
+  const isHydrated = useHydrated();
   const [activeTab, setActiveTab] = useState<"profile" | "interview" | "recommendations">("profile");
+  const [cloudTasteDna, setCloudTasteDna] = useState<TasteDNA2Output | null>(null);
+  const [tasteDnaLoading, setTasteDnaLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setTasteDnaLoading(true);
+    fetch("/api/user/taste-dna")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.tasteDna) {
+          setCloudTasteDna(data.tasteDna);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setTasteDnaLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const localTasteDna = useMemo(() => {
+    const safeRatings = isHydrated ? userRatings : {};
+    const items = Object.entries(safeRatings).map(([id, r]) => {
+      const m = mediaCatalog[id];
+      return {
+        id,
+        userId: "local",
+        mediaId: id,
+        tmdbId: m?.tmdbId,
+        mediaType: (m?.type || "movie") as "movie" | "tv",
+        title: m?.title || id,
+        releaseYear: m?.releaseYear,
+        posterPath: m?.posterUrl,
+        genres: m?.genres || [],
+        overview: m?.synopsis,
+        country: m?.country,
+        language: m?.language,
+        directors: m?.director ? [m.director] : [],
+        isWatched: true,
+        isLiked: r.rating >= 4,
+        isFavorite: r.rating >= 4.5,
+        inWatchlist: false,
+        rating: r.rating,
+        watchedDate: r.ratedAt?.split("T")[0],
+        rewatch: false,
+        importSource: "manual" as const,
+      };
+    });
+    return CentralTasteEngine.computeTasteDNA2(items, [], {
+      pacingPreference: isHydrated ? interviewAnswers?.pacingPreference : undefined,
+    });
+  }, [isHydrated, userRatings, mediaCatalog, interviewAnswers]);
+
+  const tasteDna = cloudTasteDna || localTasteDna;
   const [recommendations, setRecommendations] = useState<{
     movies: PersonalizedRecommendation[];
     tvShows: PersonalizedRecommendation[];
@@ -124,12 +185,12 @@ export default function TasteAnalysisPage() {
   } | null>(null);
   const [recLoading, setRecLoading] = useState(false);
 
-  const ratedCount = Object.keys(userRatings).length;
+  const ratedCount = isHydrated ? Object.keys(userRatings).length : 0;
   const isDataSufficient = ratedCount >= 3;
 
   const liveProfile: TasteProfile | null = useMemo(() => {
-    return calculateLiveTasteProfile();
-  }, [userRatings, calculateLiveTasteProfile]);
+    return isHydrated ? calculateLiveTasteProfile() : null;
+  }, [isHydrated, userRatings, calculateLiveTasteProfile]);
 
   // Fetch real personalized recommendations from TMDB
   useEffect(() => {
@@ -392,6 +453,274 @@ export default function TasteAnalysisPage() {
               </div>
             </div>
           )}
+
+          {/* TASTE DNA 2.0 — DEEP SIGNAL & DIMENSION ANALYSIS */}
+          <div className="space-y-6">
+            <div className="p-6 sm:p-8 rounded-3xl bg-[#17171B] border border-[#C5A46D]/25 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/8">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#C5A46D]">
+                    CINNOIR Taste DNA 2.0
+                  </span>
+                  <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3] mt-0.5">
+                    Storytelling Dimensions &amp; Evidence Strength
+                  </h3>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider border self-start sm:self-auto ${
+                    tasteDna.evidence.level === "strong"
+                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                      : tasteDna.evidence.level === "moderate"
+                      ? "bg-[#C5A46D]/15 text-[#C5A46D] border-[#C5A46D]/30"
+                      : "bg-white/5 text-[#A1A1AA] border-white/10"
+                  }`}
+                >
+                  {tasteDnaLoading
+                    ? "Syncing signals..."
+                    : `Evidence: ${tasteDna.evidence.level}`}
+                </span>
+              </div>
+
+              <p className="text-xs sm:text-sm text-[#A1A1AA] leading-relaxed">
+                {tasteDna.evidence.summary}
+              </p>
+
+              {/* Signal Source Counters */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {[
+                  { label: "Ratings", val: tasteDna.evidence.ratedCount },
+                  { label: "Watched", val: tasteDna.evidence.watchedCount },
+                  { label: "Reviews", val: tasteDna.evidence.reviewCount },
+                  { label: "Letterboxd", val: tasteDna.evidence.letterboxdCount },
+                  { label: "This or That", val: tasteDna.evidence.thisOrThatCount },
+                  { label: "Movies / TV", val: `${tasteDna.formatPreference.movieCount} / ${tasteDna.formatPreference.tvCount}` },
+                ].map((stat) => (
+                  <div key={stat.label} className="p-3 rounded-xl bg-[#09090B]/70 border border-white/5">
+                    <span className="text-[10px] font-mono uppercase text-[#77777F] block">
+                      {stat.label}
+                    </span>
+                    <span className="font-cinzel text-lg font-bold text-[#EDEAE3]">
+                      {stat.val}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Storytelling Dimensions */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {tasteDna.dimensions.map((dim) => (
+                  <div key={dim.key} className="p-4 rounded-2xl bg-[#09090B]/70 border border-white/8 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-cinzel text-sm font-bold text-[#EDEAE3]">{dim.title}</h4>
+                      <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-white/5 text-[#C5A46D]">
+                        {dim.evidenceStrength}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#A1A1AA] leading-relaxed">{dim.summary}</p>
+                    {dim.sources.length > 0 && (
+                      <p className="text-[10px] font-mono text-[#77777F]">
+                        Sources: {dim.sources.join(" • ")}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Grounded Explanations */}
+              {tasteDna.explanations.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-white/6">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#C5A46D] block">
+                    Why These Conclusions Were Made
+                  </span>
+                  <div className="space-y-2">
+                    {tasteDna.explanations.map((exp, idx) => (
+                      <div key={idx} className="p-3 rounded-xl bg-[#09090B]/50 border border-white/5 text-xs text-[#EDEAE3]/90">
+                        {exp.conclusion}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Countries, Languages, Directors & Actors */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-white/6">
+                <div className="p-4 rounded-2xl bg-[#09090B]/60 border border-white/5 space-y-2">
+                  <h4 className="text-xs font-mono uppercase tracking-wider text-[#C5A46D]">
+                    Countries &amp; Languages
+                  </h4>
+                  {tasteDna.countryPreferences.length > 0 || tasteDna.languagePreferences.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {tasteDna.countryPreferences.map((c) => (
+                        <span key={c.country} className="px-2.5 py-1 rounded-lg bg-[#17171B] border border-white/8 text-[11px] text-[#EDEAE3]">
+                          {c.country} ({c.count})
+                        </span>
+                      ))}
+                      {tasteDna.languagePreferences.map((l) => (
+                        <span key={l.language} className="px-2.5 py-1 rounded-lg bg-[#C5A46D]/10 border border-[#C5A46D]/25 text-[11px] text-[#C5A46D]">
+                          {l.language.toUpperCase()} ({l.count})
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#77777F]">Rate or log titles to map your country &amp; language footprint.</p>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[#09090B]/60 border border-white/5 space-y-2">
+                  <h4 className="text-xs font-mono uppercase tracking-wider text-[#C5A46D]">
+                    Favourite Directors &amp; Actors
+                  </h4>
+                  {tasteDna.favoriteDirectors.length > 0 || tasteDna.favoriteActors.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {tasteDna.favoriteDirectors.map((d) => (
+                        <span key={d.name} className="px-2.5 py-1 rounded-lg bg-[#17171B] border border-[#C5A46D]/30 text-[11px] text-[#EDEAE3]">
+                          Dir. {d.name} ({d.count})
+                        </span>
+                      ))}
+                      {tasteDna.favoriteActors.map((a) => (
+                        <span key={a.name} className="px-2.5 py-1 rounded-lg bg-[#17171B] border border-white/10 text-[11px] text-[#A1A1AA]">
+                          {a.name} ({a.count})
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#77777F]">No recurring directors or actors detected yet.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Evolving Taste History */}
+              <div className="p-4 rounded-2xl bg-[#09090B]/60 border border-white/5 space-y-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#C5A46D]">
+                  Evolving Taste History
+                </span>
+                <p className="text-xs text-[#EDEAE3]/90">{tasteDna.evolvingHistory.summary}</p>
+                {tasteDna.evolvingHistory.available && (
+                  <p className="text-[11px] text-[#77777F]">
+                    Recent avg rating: {tasteDna.evolvingHistory.recentAvgRating ?? "N/A"} • Earlier avg rating: {tasteDna.evolvingHistory.earlierAvgRating ?? "N/A"}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Structured Evidence-Backed Sections (1–15, conditionally shown when sufficient evidence exists) */}
+            {tasteDna.structuredSections && tasteDna.structuredSections.length > 0 && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-mono uppercase tracking-widest text-[#C5A46D]">
+                      Evidence-Backed Cinema Profile
+                    </span>
+                    <h3 className="font-cinzel text-2xl font-bold text-[#EDEAE3]">
+                      Detailed Taste Breakdown
+                    </h3>
+                  </div>
+                  <p className="text-[11px] text-[#77777F]">
+                    Only sections with sufficient real evidence in your history are shown.
+                  </p>
+                </div>
+
+                <div className="space-y-5">
+                  {tasteDna.structuredSections.map((sec) => (
+                    <article
+                      key={sec.id}
+                      className="p-6 rounded-3xl bg-[#17171B]/90 border border-white/8 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/6">
+                        <div className="space-y-0.5">
+                          <span className="text-[10px] font-mono uppercase text-[#C5A46D]">
+                            Section {sec.number}
+                          </span>
+                          <h4 className="font-cinzel text-lg sm:text-xl font-bold text-[#EDEAE3]">
+                            {sec.title}
+                          </h4>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-[10px] font-mono uppercase border ${
+                            sec.evidenceStrength === "Strong"
+                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                              : sec.evidenceStrength === "Moderate"
+                              ? "bg-[#C5A46D]/15 text-[#C5A46D] border-[#C5A46D]/30"
+                              : "bg-white/5 text-[#A1A1AA] border-white/10"
+                          }`}
+                        >
+                          Evidence: {sec.evidenceStrength}
+                        </span>
+                      </div>
+
+                      <p className="text-sm font-semibold text-[#DFCA9F]">{sec.pattern}</p>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        <div className="p-3.5 rounded-xl bg-[#09090B]/70 border border-white/5 space-y-1">
+                          <span className="text-[10px] font-mono uppercase text-[#C5A46D] block">
+                            Observed Behaviour
+                          </span>
+                          <p className="text-[#EDEAE3]/85 leading-relaxed">{sec.observedBehaviour}</p>
+                        </div>
+                        <div className="p-3.5 rounded-xl bg-[#09090B]/70 border border-white/5 space-y-1">
+                          <span className="text-[10px] font-mono uppercase text-[#C5A46D] block">
+                            Calculated Statistics
+                          </span>
+                          <p className="text-[#EDEAE3]/85 leading-relaxed">{sec.calculatedStatistics}</p>
+                        </div>
+                        <div className="p-3.5 rounded-xl bg-[#09090B]/70 border border-white/5 space-y-1">
+                          <span className="text-[10px] font-mono uppercase text-[#C5A46D] block">
+                            Interpretation
+                          </span>
+                          <p className="text-[#EDEAE3]/85 leading-relaxed">{sec.interpretation}</p>
+                        </div>
+                      </div>
+
+                      {sec.evidenceTitles.length > 0 && (
+                        <div className="space-y-2 pt-2">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-[#77777F] block">
+                            Supporting Titles from Your Library
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            {sec.evidenceTitles.map((et) => {
+                              const targetHref = `/${et.mediaType}/${et.tmdbId || et.mediaId}`;
+                              return (
+                                <Link
+                                  key={`${sec.id}-${et.mediaId}`}
+                                  href={targetHref}
+                                  className="flex gap-3 p-2.5 rounded-xl bg-[#09090B]/80 border border-white/8 hover:border-[#C5A46D]/40 transition-colors"
+                                >
+                                  <div className="relative w-12 aspect-[2/3] rounded-lg overflow-hidden bg-[#17171B] shrink-0">
+                                    <MediaImage
+                                      src={et.posterUrl || ""}
+                                      alt={et.title}
+                                      title={et.title}
+                                      type={et.mediaType}
+                                      aspectRatio="poster"
+                                      fill
+                                      sizes="60px"
+                                      className="object-cover"
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="text-xs font-semibold text-[#EDEAE3] line-clamp-1">
+                                      {et.title}
+                                    </div>
+                                    <div className="text-[10px] font-mono text-[#77777F]">
+                                      {et.releaseYear || "—"} • {et.mediaType === "tv" ? "TV" : "Film"}
+                                      {et.userRating ? ` • Your rating: ${et.userRating}★` : ""}
+                                    </div>
+                                    <p className="text-[10px] text-[#A1A1AA] line-clamp-2 leading-snug">
+                                      {et.whySupports}
+                                    </p>
+                                  </div>
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Genre Breakdown & Ratings Distribution */}
           {liveProfile && (

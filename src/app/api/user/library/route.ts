@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { UserLibraryItem } from "@/services/centralTasteEngine";
 import { MediaDataService } from "@/services/tmdb";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { isMediaWatchedForUser, removeMediaFromWatchlist } from "@/lib/supabase/watchlistRules";
 
 type LibraryAggregateRow = {
   media_type: "movie" | "tv";
@@ -405,6 +406,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "mediaId and title are required" }, { status: 400 });
     }
 
+    const numericRating = rating ? parseFloat(String(rating)) : null;
+    const effectiveIsWatched =
+      Boolean(isWatched) ||
+      (numericRating !== null && numericRating > 0) ||
+      Boolean(watchedDate);
+    let effectiveInWatchlist = effectiveIsWatched ? false : Boolean(inWatchlist);
+
+    if (effectiveInWatchlist) {
+      const watchedCheck = await isMediaWatchedForUser(
+        supabase,
+        user.id,
+        mediaId,
+        tmdbId ? parseInt(String(tmdbId), 10) : null
+      );
+      if (watchedCheck.isWatched) {
+        effectiveInWatchlist = false;
+      }
+    }
+
+    if (effectiveIsWatched) {
+      await removeMediaFromWatchlist(
+        supabase,
+        user.id,
+        mediaId,
+        tmdbId ? parseInt(String(tmdbId), 10) : null
+      );
+    }
+
     const row = {
       user_id: user.id,
       media_id: mediaId,
@@ -414,11 +443,11 @@ export async function POST(req: NextRequest) {
       release_year: releaseYear ? parseInt(String(releaseYear), 10) : null,
       poster_path: posterPath || null,
       genres,
-      is_watched: Boolean(isWatched),
+      is_watched: effectiveIsWatched,
       is_liked: Boolean(isLiked),
       is_favorite: Boolean(isFavorite),
-      in_watchlist: Boolean(inWatchlist),
-      rating: rating ? parseFloat(String(rating)) : null,
+      in_watchlist: effectiveInWatchlist,
+      rating: numericRating,
       watched_date: watchedDate || null,
       rewatch: Boolean(rewatch),
       review_text: reviewText || null,
@@ -458,17 +487,14 @@ export async function POST(req: NextRequest) {
           { onConflict: "user_id,media_id" }
         );
       }
-      if (isWatched) {
-        await supabase.from("watchlist_items").upsert(
-          {
-            user_id: user.id,
-            media_id: mediaId,
-            status: "watched",
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "user_id,media_id" }
+      if (effectiveIsWatched) {
+        await removeMediaFromWatchlist(
+          supabase,
+          user.id,
+          mediaId,
+          tmdbId ? parseInt(String(tmdbId), 10) : null
         );
-      } else if (inWatchlist) {
+      } else if (effectiveInWatchlist) {
         await supabase.from("watchlist_items").upsert(
           {
             user_id: user.id,

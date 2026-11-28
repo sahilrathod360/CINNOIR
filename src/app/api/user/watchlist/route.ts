@@ -3,6 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
+import {
+  cleanAndFilterWatchlistRows,
+  isMediaWatchedForUser,
+  removeMediaFromWatchlist,
+} from "@/lib/supabase/watchlistRules";
 
 const WatchlistSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
@@ -55,7 +60,11 @@ export async function GET(req: NextRequest) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
-      return NextResponse.json({ item: data });
+      if (!data) {
+        return NextResponse.json({ item: null });
+      }
+      const cleaned = await cleanAndFilterWatchlistRows(supabase, user.id, [data]);
+      return NextResponse.json({ item: cleaned[0] || null });
     }
 
     const { data, error } = await query.order("added_at", { ascending: false });
@@ -63,7 +72,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ items: data || [] });
+    const validItems = await cleanAndFilterWatchlistRows(supabase, user.id, data || []);
+    return NextResponse.json({ items: validItems });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -96,13 +106,55 @@ export async function POST(req: NextRequest) {
     // Ensure profile row exists to satisfy foreign key constraint
     await ensureUserProfile(supabase, user);
 
+    // If a caller marks a title as watched/completed, remove it from Watchlist
+    // and preserve/set its watched status in user_library_items.
+    if (status === "watched" || status === "completed") {
+      await removeMediaFromWatchlist(supabase, user.id, mediaId, parsed.data.tmdbId);
+      await syncLibraryItem(supabase, {
+        userId: user.id,
+        mediaId,
+        tmdbId: parsed.data.tmdbId,
+        mediaType: parsed.data.mediaType,
+        title: parsed.data.title,
+        releaseYear: parsed.data.releaseYear,
+        posterPath: parsed.data.posterPath,
+        backdropPath: parsed.data.backdropPath,
+        isWatched: true,
+        inWatchlist: false,
+      });
+      return NextResponse.json({
+        success: true,
+        removedFromWatchlist: true,
+        markedWatched: true,
+      });
+    }
+
+    // Strict exclusion: never add an already-watched title to the future Watchlist
+    const watchedCheck = await isMediaWatchedForUser(
+      supabase,
+      user.id,
+      mediaId,
+      parsed.data.tmdbId
+    );
+    if (watchedCheck.isWatched) {
+      return NextResponse.json(
+        {
+          error: `${watchedCheck.reason || "Already watched."} Watched titles cannot be added to your Watchlist.`,
+          alreadyWatched: true,
+          reason: watchedCheck.reason,
+        },
+        { status: 409 }
+      );
+    }
+
+    // Store strictly as future-watch ('want_to_watch')
     const { data, error } = await supabase
       .from("watchlist_items")
       .upsert(
         {
           user_id: user.id,
           media_id: mediaId,
-          status,
+          status: "want_to_watch",
           priority,
           note: note || null,
           category: category || null,
@@ -118,14 +170,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Synchronize to unified user_library_items
-    const isWatched =
-      status === "watched" || status === "completed"
-        ? true
-        : status === "want_to_watch" || status === "plan_to_watch" || status === "watching"
-        ? false
-        : undefined;
-    const inWatchlist = status === "want_to_watch" || status === "plan_to_watch" || status === "watching";
+    // Synchronize ONLY inWatchlist: true (never create a rating, review, tracker, or watched record)
     await syncLibraryItem(supabase, {
       userId: user.id,
       mediaId,
@@ -135,8 +180,7 @@ export async function POST(req: NextRequest) {
       releaseYear: parsed.data.releaseYear,
       posterPath: parsed.data.posterPath,
       backdropPath: parsed.data.backdropPath,
-      isWatched,
-      inWatchlist,
+      inWatchlist: true,
     });
 
     return NextResponse.json({ success: true, item: data });
@@ -165,22 +209,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "mediaId is required" }, { status: 400 });
     }
 
-    const { error } = await supabase
-      .from("watchlist_items")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("media_id", mediaId);
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    // Synchronize removal to user_library_items
-    await syncLibraryItem(supabase, {
-      userId: user.id,
-      mediaId,
-      inWatchlist: false,
-    });
+    await removeMediaFromWatchlist(supabase, user.id, mediaId);
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

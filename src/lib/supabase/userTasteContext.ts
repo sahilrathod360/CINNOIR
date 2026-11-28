@@ -1,0 +1,274 @@
+import { SupabaseClient } from "@supabase/supabase-js";
+import {
+  CentralTasteEngine,
+  EnrichedTasteLibraryItem,
+  PairwiseChoice,
+  TasteDNA2Output,
+} from "@/services/centralTasteEngine";
+import { WatchedExclusionEngine } from "@/services/watchedExclusion";
+import { MediaDataService } from "@/services/tmdb";
+import { parseTmdbNumericId } from "./watchlistRules";
+
+export interface UserTasteContext {
+  userId: string;
+  libraryItems: EnrichedTasteLibraryItem[];
+  pairwiseChoices: PairwiseChoice[];
+  tasteDna: TasteDNA2Output;
+  exclusionEngine: WatchedExclusionEngine;
+  watchedKeys: Set<string>;
+  watchedTmdbIds: Set<number>;
+  preferences: {
+    preferredCountry: string;
+    preferredLanguage: string;
+    pacingPreference?: string;
+  };
+}
+
+/**
+ * Loads the authenticated user's real viewing history, ratings, reviews,
+ * cinema journal, tracked movies/shows, This-or-That choices, and preferences,
+ * then builds Taste DNA 2.0 + strict WatchedExclusionEngine.
+ */
+export async function loadUserTasteContext(
+  supabase: SupabaseClient,
+  userId: string,
+  options?: { enrichMetadataLimit?: number }
+): Promise<UserTasteContext> {
+  const [
+    libraryRes,
+    ratingsRes,
+    reviewsRes,
+    journalRes,
+    trackedMoviesRes,
+    trackedShowsRes,
+    thisOrThatRes,
+    settingsRes,
+    tasteProfileRes,
+  ] = await Promise.all([
+    supabase.from("user_library_items").select("*").eq("user_id", userId),
+    supabase.from("user_ratings").select("media_id, rating, rated_at").eq("user_id", userId),
+    supabase.from("reviews").select("media_id, rating, review_text, created_at").eq("user_id", userId),
+    supabase.from("cinema_journal_entries").select("media_id, rating, watched_on, logged_notes").eq("user_id", userId),
+    supabase.from("tracked_movies").select("media_id, is_watched, tracked_at").eq("user_id", userId),
+    supabase.from("tracked_shows").select("media_id, status, watched_episodes, tracked_at").eq("user_id", userId),
+    supabase.from("this_or_that_choices").select("*").eq("user_id", userId).order("chosen_at", { ascending: false }).limit(200),
+    supabase.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
+    supabase.from("user_taste_profiles").select("*").eq("user_id", userId).maybeSingle(),
+  ]);
+
+  const byKey = new Map<string, EnrichedTasteLibraryItem>();
+
+  if (Array.isArray(libraryRes.data)) {
+    for (const row of libraryRes.data) {
+      const item: EnrichedTasteLibraryItem = {
+        id: row.id,
+        userId,
+        mediaId: row.media_id,
+        tmdbId: row.tmdb_id || parseTmdbNumericId(row.media_id) || undefined,
+        mediaType: row.media_type === "tv" ? "tv" : "movie",
+        title: row.title || row.media_id,
+        releaseYear: row.release_year || undefined,
+        posterPath: row.poster_path || undefined,
+        backdropPath: row.backdrop_path || undefined,
+        genres: Array.isArray(row.genres) ? row.genres : [],
+        overview: row.overview || undefined,
+        isWatched: Boolean(row.is_watched || (typeof row.rating === "number" && row.rating > 0) || row.watched_date),
+        isLiked: Boolean(row.is_liked),
+        isFavorite: Boolean(row.is_favorite),
+        inWatchlist: Boolean(row.in_watchlist),
+        rating: typeof row.rating === "number" ? row.rating : undefined,
+        watchedDate: row.watched_date || undefined,
+        rewatch: Boolean(row.rewatch),
+        reviewText: row.review_text || undefined,
+        letterboxdUri: row.letterboxd_uri || undefined,
+        importSource: row.import_source || "manual",
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+      byKey.set(row.media_id, item);
+    }
+  }
+
+  const ensureItem = (mediaId: string, mediaType: "movie" | "tv" = "movie"): EnrichedTasteLibraryItem => {
+    const existing = byKey.get(mediaId);
+    if (existing) return existing;
+    const tmdbId = parseTmdbNumericId(mediaId) || undefined;
+    const created: EnrichedTasteLibraryItem = {
+      id: mediaId,
+      userId,
+      mediaId,
+      tmdbId,
+      mediaType: mediaId.includes("tv") ? "tv" : mediaType,
+      title: mediaId,
+      genres: [],
+      isWatched: false,
+      isLiked: false,
+      isFavorite: false,
+      inWatchlist: false,
+      rewatch: false,
+      importSource: "manual",
+    };
+    byKey.set(mediaId, created);
+    return created;
+  };
+
+  if (Array.isArray(ratingsRes.data)) {
+    for (const r of ratingsRes.data) {
+      const it = ensureItem(r.media_id);
+      it.isWatched = true;
+      if (!it.rating && typeof r.rating === "number") it.rating = r.rating;
+      if (!it.watchedDate && r.rated_at) it.watchedDate = String(r.rated_at).split("T")[0];
+    }
+  }
+
+  if (Array.isArray(reviewsRes.data)) {
+    for (const rv of reviewsRes.data) {
+      const it = ensureItem(rv.media_id);
+      if (!it.reviewText && rv.review_text) it.reviewText = rv.review_text;
+      if (!it.rating && typeof rv.rating === "number") it.rating = rv.rating;
+    }
+  }
+
+  if (Array.isArray(journalRes.data)) {
+    for (const j of journalRes.data) {
+      const it = ensureItem(j.media_id);
+      it.isWatched = true;
+      if (!it.watchedDate && j.watched_on) it.watchedDate = j.watched_on;
+      if (!it.rating && typeof j.rating === "number") it.rating = j.rating;
+      if (!it.reviewText && j.logged_notes) it.reviewText = j.logged_notes;
+    }
+  }
+
+  if (Array.isArray(trackedMoviesRes.data)) {
+    for (const tm of trackedMoviesRes.data) {
+      if (tm.is_watched) {
+        const it = ensureItem(tm.media_id, "movie");
+        it.isWatched = true;
+      }
+    }
+  }
+
+  if (Array.isArray(trackedShowsRes.data)) {
+    for (const ts of trackedShowsRes.data) {
+      if (ts.status === "completed") {
+        const it = ensureItem(ts.media_id, "tv");
+        it.isWatched = true;
+      }
+    }
+  }
+
+  const libraryItems = Array.from(byKey.values());
+
+  // Bounded enrichment of top watched items so countries, languages, directors, and actors are grounded in real TMDB data
+  const enrichLimit = options?.enrichMetadataLimit ?? 12;
+  const toEnrich = libraryItems
+    .filter((i) => i.isWatched && i.tmdbId && (!i.country || !i.directors?.length))
+    .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+    .slice(0, enrichLimit);
+
+  if (toEnrich.length > 0) {
+    await Promise.all(
+      toEnrich.map(async (item) => {
+        try {
+          if (item.mediaType === "tv") {
+            const det = await MediaDataService.getTVDetails(String(item.tmdbId));
+            if (det?.show) {
+              item.title = item.title === item.mediaId ? det.show.title : item.title;
+              item.releaseYear = item.releaseYear || det.show.releaseYear;
+              item.posterPath = item.posterPath || det.show.posterUrl;
+              item.overview = item.overview || det.show.synopsis;
+              item.genres = item.genres.length > 0 ? item.genres : det.show.genres || [];
+              item.country = det.show.country;
+              item.language = det.show.language;
+              item.directors = det.show.director ? [det.show.director] : [];
+              item.actors = (det.show.cast || []).slice(0, 4).map((c) => c.name);
+            }
+          } else {
+            const det = await MediaDataService.getMovieDetails(String(item.tmdbId));
+            if (det?.movie) {
+              item.title = item.title === item.mediaId ? det.movie.title : item.title;
+              item.releaseYear = item.releaseYear || det.movie.releaseYear;
+              item.posterPath = item.posterPath || det.movie.posterUrl;
+              item.overview = item.overview || det.movie.synopsis;
+              item.genres = item.genres.length > 0 ? item.genres : det.movie.genres || [];
+              item.country = det.movie.country;
+              item.language = det.movie.language;
+              item.directors = det.movie.director ? [det.movie.director] : [];
+              item.actors = (det.movie.cast || []).slice(0, 4).map((c) => c.name);
+            }
+          }
+        } catch {
+          // Graceful fallback if TMDB detail fetch fails
+        }
+      })
+    );
+  }
+
+  const pairwiseChoices: PairwiseChoice[] = Array.isArray(thisOrThatRes.data)
+    ? thisOrThatRes.data.map((c) => ({
+        id: c.id,
+        userId,
+        itemAId: c.item_a_id,
+        itemBId: c.item_b_id,
+        chosenItemId: c.chosen_item_id,
+        mediaType: c.media_type === "tv" ? "tv" : "movie",
+        category: c.category || undefined,
+        chosenAt: c.chosen_at,
+      }))
+    : [];
+
+  const settingsRow = settingsRes.data;
+  const tastePrefs = tasteProfileRes.data;
+  const preferredCountry = settingsRow?.preferred_country || "IN";
+  const preferredLanguage = settingsRow?.preferred_language || "en";
+  const pacingPreference = tastePrefs?.pacing_preference || undefined;
+
+  const tasteDna = CentralTasteEngine.computeTasteDNA2(libraryItems, pairwiseChoices, {
+    preferredCountry,
+    preferredLanguage,
+    pacingPreference,
+  });
+
+  const watchedItems = libraryItems.filter((i) => i.isWatched);
+  const exclusionEngine = new WatchedExclusionEngine({
+    watchedMediaIds: watchedItems.map((i) => i.mediaId),
+    ratedMediaIds: libraryItems
+      .filter((i) => typeof i.rating === "number" && i.rating > 0)
+      .map((i) => i.mediaId),
+    trackedWatchedMovieIds: (trackedMoviesRes.data || [])
+      .filter((m) => m.is_watched)
+      .map((m) => m.media_id),
+    trackedShowIds: (trackedShowsRes.data || [])
+      .filter((s) => s.status === "completed")
+      .map((s) => s.media_id),
+    letterboxdWatchedTitles: watchedItems
+      .filter((i) => i.importSource === "letterboxd" || i.title !== i.mediaId)
+      .map((i) => ({
+        title: i.title,
+        year: i.releaseYear,
+        tmdbId: i.tmdbId,
+      })),
+  });
+
+  const watchedKeys = new Set<string>();
+  const watchedTmdbIds = new Set<number>();
+  for (const w of watchedItems) {
+    watchedKeys.add(w.mediaId);
+    if (w.tmdbId) watchedTmdbIds.add(w.tmdbId);
+  }
+
+  return {
+    userId,
+    libraryItems,
+    pairwiseChoices,
+    tasteDna,
+    exclusionEngine,
+    watchedKeys,
+    watchedTmdbIds,
+    preferences: {
+      preferredCountry,
+      preferredLanguage,
+      pacingPreference,
+    },
+  };
+}

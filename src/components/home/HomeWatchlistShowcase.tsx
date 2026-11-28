@@ -18,15 +18,15 @@ export default function HomeWatchlistShowcase() {
         <div className="space-y-4 max-w-xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[#C5A46D] text-[10px] font-semibold tracking-widest uppercase">
             <Bookmark className="w-3.5 h-3.5" />
-            <span>FOUR-SHELF CELLULOID VAULT</span>
+            <span>FUTURE WATCHLIST</span>
           </div>
 
           <h2 className="font-cinzel text-2xl sm:text-3xl lg:text-4xl font-bold text-[#EDEAE3]">
-            ORGANIZE YOUR VIEWING VOYAGE
+            MOVIES &amp; TV SHOWS YOU PLAN TO WATCH
           </h2>
 
           <p className="text-xs sm:text-sm text-[#77777F] leading-relaxed">
-            Separate what you intend to watch from active series and finished masterworks. Our four-tier structure (*Want to Watch*, *Watching*, *Watched*, *Dropped*) keeps your library immaculate with cloud and local synchronization.
+            Save films and series you want to watch next. Once you mark a title as watched or rate it, it moves out of your Watchlist automatically.
           </p>
 
           <div className="flex flex-wrap gap-3 pt-2">
@@ -34,7 +34,7 @@ export default function HomeWatchlistShowcase() {
               href="/watchlist"
               className="px-6 py-3 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] font-semibold text-xs uppercase tracking-wider transition-all flex items-center gap-2 border border-white/10"
             >
-              <span>View Your Library ({Object.keys(activeWatchlist).length})</span>
+              <span>Open Watchlist ({Object.keys(activeWatchlist).length})</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -62,7 +62,7 @@ export default function HomeWatchlistShowcase() {
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2">
                     <span className="text-[9px] uppercase font-mono text-[#C5A46D] truncate">
-                      {item.status.replace("_", " ")}
+                      Plan to Watch
                     </span>
                   </div>
                 </div>

@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
+import { removeMediaFromWatchlist } from "@/lib/supabase/watchlistRules";
 
 const TrackerActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -267,11 +268,13 @@ export async function POST(req: NextRequest) {
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
         if (payload.isWatched) {
+          await removeMediaFromWatchlist(supabase, user.id, payload.mediaId);
           await syncLibraryItem(supabase, {
             userId: user.id,
             mediaId: payload.mediaId,
             mediaType: "movie",
             isWatched: true,
+            inWatchlist: false,
           });
         }
 
@@ -301,11 +304,15 @@ export async function POST(req: NextRequest) {
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
         if (payload.isWatched !== undefined) {
+          if (payload.isWatched) {
+            await removeMediaFromWatchlist(supabase, user.id, payload.mediaId);
+          }
           await syncLibraryItem(supabase, {
             userId: user.id,
             mediaId: payload.mediaId,
             mediaType: "movie",
             isWatched: payload.isWatched,
+            ...(payload.isWatched ? { inWatchlist: false } : {}),
           });
         }
 

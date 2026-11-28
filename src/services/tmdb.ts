@@ -650,6 +650,14 @@ export function slugMatchesTitle(slug: string, title?: string, originalTitle?: s
   return matchCount > 0;
 }
 
+export function buildMediaSlug(id: number | string, title: string): string {
+  const clean = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return clean ? `${id}-${clean}` : String(id);
+}
+
 export function parseIdFromSlug(slug: string): number | null {
   if (/^\d+$/.test(slug)) {
     return parseInt(slug, 10);

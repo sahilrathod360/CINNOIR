@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -14,9 +14,11 @@ import {
   Clapperboard,
   PenTool,
   Award,
+  Users,
 } from "lucide-react";
 import { PersonDetails, PersonCreditItem } from "@/types";
 import AwardsSection from "@/components/media/AwardsSection";
+import { useCinnoirStore } from "@/store/useCinnoirStore";
 
 export default function PersonDetailClient({ person }: { person: PersonDetails }) {
   const defaultTab =
@@ -28,12 +30,59 @@ export default function PersonDetailClient({ person }: { person: PersonDetails }
       ? "acting"
       : "all";
 
+  const { userRatings, trackedMovies, trackedShows } = useCinnoirStore();
   const [activeDept, setActiveDept] = useState<
     "all" | "directing" | "acting" | "writing" | "production"
   >(defaultTab);
   const [formatFilter, setFormatFilter] = useState<"all" | "movie" | "tv">("all");
-  const [sortBy, setSortBy] = useState<"popularity" | "year" | "rating">("year");
+  const [sortBy, setSortBy] = useState<"popularity" | "year" | "chronological" | "rating">("year");
+  const [unwatchedOnly, setUnwatchedOnly] = useState(false);
   const [expandBio, setExpandBio] = useState(false);
+  const [collaborators, setCollaborators] = useState<Array<{ id?: number; name: string; count: number }>>([]);
+
+  useEffect(() => {
+    let active = true;
+    const seenIds = new Set<string>();
+    const topMovies = [...person.directingCredits, ...person.actingCredits]
+      .filter((c) => {
+        if (c.mediaType !== "movie" || seenIds.has(c.id)) return false;
+        seenIds.add(c.id);
+        return true;
+      })
+      .sort((a, b) => b.popularity - a.popularity)
+      .slice(0, 5);
+
+    if (topMovies.length === 0) return;
+    Promise.all(
+      topMovies.map((m) =>
+        fetch(`/api/media/movie-details/${m.id}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      )
+    ).then((results) => {
+      if (!active) return;
+      const counts = new Map<string, { id?: number; name: string; count: number }>();
+      for (const res of results) {
+        const castList: Array<{ id?: number; name: string }> =
+          res?.movie?.cast || res?.cast || [];
+        for (const c of castList.slice(0, 8)) {
+          if (!c?.name || c.name === person.name) continue;
+          const prev = counts.get(c.name) || { id: c.id, name: c.name, count: 0 };
+          if (!prev.id && c.id) prev.id = c.id;
+          prev.count += 1;
+          counts.set(c.name, prev);
+        }
+      }
+      const sorted = Array.from(counts.values())
+        .filter((x) => x.count >= 2)
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 6);
+      setCollaborators(sorted);
+    });
+    return () => {
+      active = false;
+    };
+  }, [person]);
 
   const activeCredits = useMemo(() => {
     let pool: PersonCreditItem[] = [];
@@ -50,15 +99,29 @@ export default function PersonDetailClient({ person }: { person: PersonDetails }
       ];
     }
 
-    const filtered =
+    let filtered =
       formatFilter === "all" ? pool : pool.filter((c) => c.mediaType === formatFilter);
 
+    if (unwatchedOnly) {
+      filtered = filtered.filter((c) => {
+        const key = String(c.id);
+        const isWatched =
+          Boolean(userRatings[key]?.rating) ||
+          Boolean(trackedMovies[key]?.isWatched) ||
+          trackedShows[key]?.status === "completed";
+        return !isWatched;
+      });
+    }
+
     return [...filtered].sort((a, b) => {
+      if (sortBy === "chronological") {
+        return (a.releaseYear || 9999) - (b.releaseYear || 9999) || b.popularity - a.popularity;
+      }
       if (sortBy === "year") return b.releaseYear - a.releaseYear || b.popularity - a.popularity;
       if (sortBy === "rating") return b.voteAverage - a.voteAverage || b.popularity - a.popularity;
       return b.popularity - a.popularity;
     });
-  }, [person, activeDept, formatFilter, sortBy]);
+  }, [person, activeDept, formatFilter, sortBy, unwatchedOnly, userRatings, trackedMovies, trackedShows]);
 
   const deptTabs = [
     { id: "directing", label: `Directing (${person.directingCredits.length})`, icon: Clapperboard, count: person.directingCredits.length },
@@ -186,15 +249,47 @@ export default function PersonDetailClient({ person }: { person: PersonDetails }
 
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "popularity" | "year" | "rating")}
+              onChange={(e) =>
+                setSortBy(e.target.value as "popularity" | "year" | "chronological" | "rating")
+              }
               className="px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
             >
-              <option value="year">Sort: Release Year</option>
+              <option value="year">Sort: Newest First</option>
+              <option value="chronological">Sort: Chronological (Oldest → Newest)</option>
               <option value="popularity">Sort: Popularity</option>
               <option value="rating">Sort: TMDB Rating</option>
             </select>
+
+            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={unwatchedOnly}
+                onChange={(e) => setUnwatchedOnly(e.target.checked)}
+                className="accent-[#C5A46D]"
+              />
+              <span>Unwatched Only</span>
+            </label>
           </div>
         </div>
+
+        {/* Notable Recurring Collaborations */}
+        {collaborators.length > 0 && (
+          <div className="p-4 rounded-2xl bg-[#17171B]/70 border border-white/8 flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#C5A46D] mr-1">
+              <Users className="w-3.5 h-3.5" />
+              <span>Recurring Collaborators:</span>
+            </span>
+            {collaborators.map((col) => (
+              <Link
+                key={col.name}
+                href={col.id ? `/person/${col.id}` : `/discover?q=${encodeURIComponent(col.name)}`}
+                className="px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/10 hover:border-[#C5A46D]/40 text-[#EDEAE3] transition-colors"
+              >
+                {col.name} ({col.count})
+              </Link>
+            ))}
+          </div>
+        )}
 
         {/* Filmography Grid */}
         {activeCredits.length === 0 ? (

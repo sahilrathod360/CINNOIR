@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 import { syncLibraryItem } from "@/lib/supabase/syncLibraryItem";
+import { removeMediaFromWatchlist } from "@/lib/supabase/watchlistRules";
 
 const RatingSchema = z.object({
   mediaId: z.string().min(1, "mediaId is required"),
@@ -123,6 +124,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    // Rating a title establishes it as watched: remove from Watchlist automatically
+    // while preserving rating, review, journal, and catalogue records.
+    await removeMediaFromWatchlist(supabase, user.id, mediaId, parsed.data.tmdbId);
+
     // Synchronize rating to unified user_library_items
     await syncLibraryItem(supabase, {
       userId: user.id,
@@ -134,6 +139,8 @@ export async function POST(req: NextRequest) {
       posterPath: parsed.data.posterPath,
       backdropPath: parsed.data.backdropPath,
       rating: storedRating,
+      isWatched: true,
+      inWatchlist: false,
     });
 
     return NextResponse.json({ success: true, rating: data });

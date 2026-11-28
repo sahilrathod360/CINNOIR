@@ -30,6 +30,7 @@ import RichReviewEditor, { SafeReviewMarkdown } from "@/components/media/RichRev
 import FriendsTitleActivity from "@/components/media/FriendsTitleActivity";
 import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
 import AwardsSection from "@/components/media/AwardsSection";
+import AfterCreditsModal from "@/components/media/AfterCreditsModal";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 import ReactionPicker from "@/components/community/ReactionPicker";
 import ReportModal from "@/components/community/ReportModal";
@@ -57,6 +58,7 @@ export default function MovieDetailClient({
     trackedMovies,
     trackMovie,
     untrackMovie,
+    setMovieWatched,
     cacheMedia,
     showToast,
   } = useCinnoirStore();
@@ -67,6 +69,7 @@ export default function MovieDetailClient({
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
   const [dbReviews, setDbReviews] = useState<UserReview[]>([]);
   const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
+  const [afterCreditsOpen, setAfterCreditsOpen] = useState(false);
 
   const personalRating =
     userRatings[movie.id]?.rating ??
@@ -148,23 +151,37 @@ export default function MovieDetailClient({
     return merged;
   }, [reviews, dbReviews, movie.id]);
 
+  const isAlreadyWatched = Boolean(
+    userRatings[movie.id]?.rating || trackedMovies[movie.id]?.isWatched
+  );
+
   const handleStatusChange = async (status: WatchlistStatus) => {
-    const nextStatus = currentStatus === status ? null : status;
+    if (status === "watched") {
+      setMovieWatched(movie.id, true);
+      setWatchlistStatus(movie.id, "watched");
+      return;
+    }
+
+    if (isAlreadyWatched) {
+      showToast(
+        "Already Watched",
+        `${movie.title} is already in your watched history and cannot be added to your Watchlist.`,
+        "crimson"
+      );
+      return;
+    }
+
+    const nextStatus = currentStatus === "want_to_watch" ? null : "want_to_watch";
     setWatchlistStatus(movie.id, nextStatus);
 
     try {
       if (nextStatus) {
-        await fetch("/api/user/watchlist", {
+        const res = await fetch("/api/user/watchlist", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mediaId: movie.id,
-            status:
-              nextStatus === "want_to_watch"
-                ? "plan_to_watch"
-                : nextStatus === "watched"
-                ? "completed"
-                : nextStatus,
+            status: "want_to_watch",
             tmdbId: movie.tmdbId,
             mediaType: "movie",
             title: movie.title,
@@ -173,6 +190,15 @@ export default function MovieDetailClient({
             backdropPath: movie.backdropUrl,
           }),
         });
+        if (res.status === 409) {
+          const data = await res.json().catch(() => null);
+          setWatchlistStatus(movie.id, null);
+          showToast(
+            "Already Watched",
+            data?.error || "Watched titles cannot be added to your Watchlist.",
+            "crimson"
+          );
+        }
       } else {
         await fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(movie.id)}`, {
           method: "DELETE",
@@ -289,51 +315,59 @@ export default function MovieDetailClient({
             {/* Watchlist Status Action Buttons */}
             <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2.5">
               <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] block">
-                Library Status
+                Watchlist &amp; Status
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <button
                   onClick={() => handleStatusChange("want_to_watch")}
+                  disabled={isAlreadyWatched}
+                  title={
+                    isAlreadyWatched
+                      ? "Already watched — cannot be added to future Watchlist"
+                      : "Save to your future Watchlist"
+                  }
                   className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    currentStatus === "want_to_watch"
+                    isAlreadyWatched
+                      ? "bg-[#222228]/50 border-white/5 text-[#77777F] cursor-not-allowed opacity-70"
+                      : currentStatus === "want_to_watch"
                       ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
                       : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
                   }`}
                 >
-                  Want to Watch
-                </button>
-                <button
-                  onClick={() => handleStatusChange("watching")}
-                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    currentStatus === "watching"
-                      ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
-                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
-                  }`}
-                >
-                  Watching
+                  {isAlreadyWatched
+                    ? "Already Watched"
+                    : currentStatus === "want_to_watch"
+                    ? "In Watchlist"
+                    : "Add to Watchlist"}
                 </button>
                 <button
                   onClick={() => handleStatusChange("watched")}
                   className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    currentStatus === "watched"
-                      ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
+                    isAlreadyWatched
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                       : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
                   }`}
                 >
-                  Watched
-                </button>
-                <button
-                  onClick={() => handleStatusChange("dropped")}
-                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    currentStatus === "dropped"
-                      ? "bg-[#722D35] text-[#EDEAE3] border-[#722D35]"
-                      : "bg-[#222228] border-white/5 text-[#77777F] hover:border-white/20"
-                  }`}
-                >
-                  Dropped
+                  {isAlreadyWatched ? "Watched" : "Mark as Watched"}
                 </button>
               </div>
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={() => setAfterCreditsOpen(true)}
+                  className="w-full py-1.5 px-3 rounded-lg bg-[#09090B] hover:bg-[#222228] border border-white/10 text-[11px] text-[#C5A46D] font-medium transition-colors cursor-pointer"
+                >
+                  After Credits (Optional Private Reflection)
+                </button>
+              )}
             </div>
+            <AfterCreditsModal
+              isOpen={afterCreditsOpen}
+              onClose={() => setAfterCreditsOpen(false)}
+              mediaId={movie.id}
+              mediaType="movie"
+              title={movie.title}
+            />
 
             {/* NOIRTRACKER Quick Tracking Strip */}
             <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2">

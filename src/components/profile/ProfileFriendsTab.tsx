@@ -14,6 +14,7 @@ import {
   Shield,
   Loader2,
   ArrowRight,
+  Sparkles,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 
@@ -59,6 +60,44 @@ export default function ProfileFriendsTab() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
+  const [compatLoading, setCompatLoading] = useState(false);
+  const [compatError, setCompatError] = useState("");
+  const [compatData, setCompatData] = useState<{
+    friend: { id: string; username: string; displayName: string };
+    compatibility: {
+      sufficientEvidence: boolean;
+      compatibilityScore: number | null;
+      statusMessage: string;
+      calculationBreakdown: string | null;
+      sharedRatedCount: number;
+      sharedFavorites: Array<{ mediaId: string; title: string }>;
+      similarRatings: Array<{ mediaId: string; title: string; myRating: number; friendRating: number }>;
+      opinionDifferences: Array<{ mediaId: string; title: string; myRating: number; friendRating: number; gap: number }>;
+      sharedGenres: string[];
+      differentGenres: { mineOnly: string[]; friendOnly: string[] };
+      commonDirectors: string[];
+      commonActors: string[];
+    };
+    unwatchedForBoth: Array<{ id: string; slug: string; title: string; releaseYear: number; communityRating: number }>;
+  } | null>(null);
+
+  const handleCompareTaste = async (friendId: string) => {
+    setCompatLoading(true);
+    setCompatError("");
+    try {
+      const res = await fetch(`/api/social/compatibility?friendId=${encodeURIComponent(friendId)}`);
+      const d = await res.json();
+      if (!res.ok) {
+        throw new Error(d?.error || "Could not load compatibility.");
+      }
+      setCompatData(d);
+    } catch (err) {
+      setCompatError(err instanceof Error ? err.message : "Could not compare taste.");
+      setCompatData(null);
+    } finally {
+      setCompatLoading(false);
+    }
+  };
 
   const loadFriendsData = useCallback(async () => {
     if (!currentUser) {
@@ -451,15 +490,150 @@ export default function ProfileFriendsTab() {
                     <UserMinus className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <Link
-                  href={`/profile/${f.username}`}
-                  className="text-[11px] text-[#C5A46D] hover:underline flex items-center gap-1 pt-2 border-t border-white/5"
-                >
-                  <span>Visit Profile & Library</span>
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5">
+                  <Link
+                    href={`/profile/${f.username}`}
+                    className="text-[11px] text-[#C5A46D] hover:underline flex items-center gap-1"
+                  >
+                    <span>Visit Profile</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void handleCompareTaste(f.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#C5A46D]/15 hover:bg-[#C5A46D]/25 border border-[#C5A46D]/30 text-[11px] text-[#C5A46D] font-medium cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Compare Taste</span>
+                  </button>
+                </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Friend Taste Compatibility Panel */}
+        {(compatLoading || compatError || compatData) && (
+          <div className="mt-4 p-5 sm:p-6 rounded-2xl bg-[#09090B]/80 border border-[#C5A46D]/35 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#C5A46D]" />
+                <h4 className="font-cinzel text-base font-bold text-[#EDEAE3]">
+                  Friend Taste Compatibility
+                  {compatData?.friend ? ` — @${compatData.friend.username}` : ""}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCompatData(null);
+                  setCompatError("");
+                }}
+                className="p-1 text-[#77777F] hover:text-[#EDEAE3] cursor-pointer"
+                aria-label="Close compatibility panel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {compatLoading ? (
+              <div className="flex items-center gap-2 text-xs text-[#77777F]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#C5A46D]" />
+                <span>Comparing permitted library &amp; genre signals...</span>
+              </div>
+            ) : compatError ? (
+              <p className="text-xs text-red-400">{compatError}</p>
+            ) : compatData ? (
+              <div className="space-y-4 text-xs">
+                <div className="p-4 rounded-xl bg-[#17171B] border border-white/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-mono uppercase text-[#C5A46D] block">
+                      Compatibility Assessment
+                    </span>
+                    <p className="text-sm font-semibold text-[#EDEAE3] mt-0.5">
+                      {compatData.compatibility.statusMessage}
+                    </p>
+                    {compatData.compatibility.calculationBreakdown && (
+                      <p className="text-[11px] text-[#77777F] mt-1">
+                        {compatData.compatibility.calculationBreakdown}
+                      </p>
+                    )}
+                  </div>
+                  {compatData.compatibility.sufficientEvidence &&
+                  compatData.compatibility.compatibilityScore !== null ? (
+                    <div className="px-4 py-2 rounded-xl bg-[#C5A46D]/20 border border-[#C5A46D]/40 text-center shrink-0">
+                      <span className="font-cinzel text-2xl font-bold text-[#C5A46D]">
+                        {compatData.compatibility.compatibilityScore}%
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="px-3 py-1.5 rounded-lg bg-white/5 text-[11px] font-mono text-[#A1A1AA] shrink-0">
+                      Need 3+ shared ratings
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-xl bg-[#17171B]/70 border border-white/5 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-[#C5A46D]">Shared Genres</span>
+                    <p className="text-[#EDEAE3]">
+                      {compatData.compatibility.sharedGenres.join(", ") || "None detected yet"}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#17171B]/70 border border-white/5 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-[#C5A46D]">Common Directors &amp; Actors</span>
+                    <p className="text-[#EDEAE3]">
+                      {[...compatData.compatibility.commonDirectors, ...compatData.compatibility.commonActors].join(", ") || "None detected yet"}
+                    </p>
+                  </div>
+                </div>
+
+                {compatData.compatibility.similarRatings.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase text-emerald-300">Similar Ratings</span>
+                    <div className="flex flex-wrap gap-2">
+                      {compatData.compatibility.similarRatings.map((s) => (
+                        <span key={s.mediaId} className="px-2.5 py-1 rounded-lg bg-[#17171B] border border-white/8 text-[11px] text-[#EDEAE3]">
+                          {s.title} (You {s.myRating}★ / Friend {s.friendRating}★)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {compatData.compatibility.opinionDifferences.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase text-amber-300">Differences in Opinion</span>
+                    <div className="flex flex-wrap gap-2">
+                      {compatData.compatibility.opinionDifferences.map((d) => (
+                        <span key={d.mediaId} className="px-2.5 py-1 rounded-lg bg-[#17171B] border border-white/8 text-[11px] text-[#EDEAE3]">
+                          {d.title} (You {d.myRating}★ vs Friend {d.friendRating}★)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {compatData.unwatchedForBoth.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-white/5">
+                    <span className="text-[10px] font-mono uppercase text-[#C5A46D] block">
+                      Unwatched Films You Could Watch Together
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {compatData.unwatchedForBoth.map((m) => (
+                        <Link
+                          key={m.id}
+                          href={`/movie/${m.slug}`}
+                          className="px-3 py-1.5 rounded-lg bg-[#17171B] hover:border-[#C5A46D]/50 border border-white/10 text-[11px] text-[#EDEAE3]"
+                        >
+                          {m.title} ({m.releaseYear})
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
         )}
       </div>

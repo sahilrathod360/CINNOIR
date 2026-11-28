@@ -18,6 +18,10 @@ const REGION_OPTIONS = [
   { code: "GB", label: "United Kingdom" },
   { code: "CA", label: "Canada" },
   { code: "AU", label: "Australia" },
+  { code: "KR", label: "South Korea" },
+  { code: "JP", label: "Japan" },
+  { code: "FR", label: "France" },
+  { code: "DE", label: "Germany" },
 ];
 
 // Client-side cache to eliminate duplicate network requests for the same media & country
@@ -259,10 +263,10 @@ export default function WatchProviderPanel({ mediaId, type, imdbId, title }: Wat
       ) : (
         <div className="py-8 text-center space-y-2">
           <p className="text-xs text-[#EDEAE3] font-medium">
-            No confirmed streaming or digital purchase options found for {currentCountryName}.
+            Streaming availability not available.
           </p>
           <p className="text-[11px] text-[#77777F] max-w-md mx-auto">
-            Availability varies by region and licensing agreements. Try switching to another region using the selector above.
+            No confirmed streaming, rent, or buy providers were found for {currentCountryName}. Availability varies by region — try switching countries above.
           </p>
         </div>
       )}

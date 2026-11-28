@@ -362,10 +362,27 @@ export async function POST(req: NextRequest) {
             backdropPath: existing?.backdrop_path || enriched.backdropPath || undefined,
             genres: existing?.genres?.length ? existing.genres : enriched.genres || [],
             overview: existing?.overview || enriched.overview || undefined,
-            isWatched: Boolean(existing?.is_watched || enriched.isWatched),
+            isWatched: Boolean(
+              existing?.is_watched ||
+                enriched.isWatched ||
+                (typeof enriched.rating === "number" && enriched.rating > 0) ||
+                (typeof existing?.rating === "number" && existing.rating > 0) ||
+                enriched.watchedDate ||
+                existing?.watched_date
+            ),
             isLiked: Boolean(existing?.is_liked || enriched.isLiked),
             isFavorite: Boolean(existing?.is_favorite || enriched.isFavorite),
-            inWatchlist: Boolean(existing?.in_watchlist || enriched.inWatchlist),
+            inWatchlist:
+              Boolean(
+                existing?.is_watched ||
+                  enriched.isWatched ||
+                  (typeof enriched.rating === "number" && enriched.rating > 0) ||
+                  (typeof existing?.rating === "number" && existing.rating > 0) ||
+                  enriched.watchedDate ||
+                  existing?.watched_date
+              )
+                ? false
+                : Boolean(existing?.in_watchlist || enriched.inWatchlist),
             rating:
               enriched.rating ??
               (existing?.rating === null || existing?.rating === undefined
@@ -427,15 +444,33 @@ export async function POST(req: NextRequest) {
       }
 
       // 9. Dual-Path Storage: Ingest into active production tables (watchlist_items, user_ratings, reviews)
-      // A. Watchlist & Watched items
+      // A. Watchlist (strictly future-watch items ONLY — never insert watched items into watchlist_items)
+      const watchedImportedIds = libraryItems
+        .filter((i) => i.isWatched)
+        .map((i) => i.mediaId);
+      for (let i = 0; i < watchedImportedIds.length; i += batchSize) {
+        const sliceIds = watchedImportedIds.slice(i, i + batchSize);
+        await supabase
+          .from("watchlist_items")
+          .delete()
+          .eq("user_id", user.id)
+          .in("media_id", sliceIds);
+      }
+
       const watchlistRows = libraryItems
-        .filter((i) => i.isWatched || i.inWatchlist)
+        .filter(
+          (i) =>
+            i.inWatchlist &&
+            !i.isWatched &&
+            !(typeof i.rating === "number" && i.rating > 0) &&
+            !i.watchedDate
+        )
         .map((item) => ({
           user_id: user.id,
           media_id: item.mediaId,
-          status: item.isWatched ? "watched" : "want_to_watch",
+          status: "want_to_watch",
           priority: 2,
-          added_at: item.watchedDate ? new Date(item.watchedDate).toISOString() : new Date().toISOString(),
+          added_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         }));
 

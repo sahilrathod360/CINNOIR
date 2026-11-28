@@ -1,5 +1,6 @@
 import { MediaItem, TasteProfile, StarRatingValue } from "@/types";
 import { UserTasteIntelligence } from "./findMyTypeEngine";
+import { buildTasteDNA2Output } from "./tasteDna2Builder";
 
 export interface UserLibraryItem {
   id: string;
@@ -58,6 +59,97 @@ export interface TasteEngineOutput {
     type: "movie" | "tv";
     tmdbId?: number;
   }>;
+}
+
+export type EvidenceStrength = "insufficient" | "emerging" | "moderate" | "strong";
+
+export interface TasteEvidenceTitle {
+  mediaId: string;
+  tmdbId?: number;
+  mediaType: "movie" | "tv";
+  title: string;
+  releaseYear?: number;
+  posterUrl?: string;
+  userRating?: number;
+  whySupports: string;
+}
+
+export interface TasteStructuredSection {
+  id: string;
+  number: number;
+  title: string;
+  pattern: string;
+  observedBehaviour: string;
+  calculatedStatistics: string;
+  interpretation: string;
+  evidenceStrength: "Limited" | "Moderate" | "Strong";
+  evidenceTitles: TasteEvidenceTitle[];
+}
+
+export interface TasteDNA2Dimension {
+  key: string;
+  title: string;
+  summary: string;
+  evidenceStrength: EvidenceStrength;
+  sources: string[];
+}
+
+export interface TasteDNA2Output extends TasteEngineOutput {
+  evidence: {
+    level: EvidenceStrength;
+    totalSignals: number;
+    ratedCount: number;
+    movieRatedCount: number;
+    tvRatedCount: number;
+    watchedCount: number;
+    reviewCount: number;
+    letterboxdCount: number;
+    thisOrThatCount: number;
+    summary: string;
+  };
+  genreDistribution: Array<{
+    genre: string;
+    count: number;
+    averageRating: number;
+    sharePercent: number;
+  }>;
+  dimensions: TasteDNA2Dimension[];
+  formatPreference: {
+    movieCount: number;
+    tvCount: number;
+    movieSharePercent: number;
+    tvSharePercent: number;
+    label: string;
+  };
+  countryPreferences: Array<{ country: string; count: number; averageRating: number }>;
+  languagePreferences: Array<{ language: string; count: number; averageRating: number }>;
+  favoriteDirectors: Array<{ name: string; count: number; averageRating: number }>;
+  favoriteActors: Array<{ name: string; count: number; averageRating: number }>;
+  evolvingHistory: {
+    available: boolean;
+    summary: string;
+    recentTopGenres: string[];
+    earlierTopGenres: string[];
+    recentAvgRating: number | null;
+    earlierAvgRating: number | null;
+  };
+  explanations: Array<{
+    conclusion: string;
+    evidenceStrength: EvidenceStrength;
+    sources: string[];
+  }>;
+  movieGenreDistribution: Array<{ genre: string; count: number; averageRating: number }>;
+  tvGenreDistribution: Array<{ genre: string; count: number; averageRating: number }>;
+  dislikedGenres: string[];
+  highestRatedTitles: TasteEvidenceTitle[];
+  structuredSections: TasteStructuredSection[];
+}
+
+export interface EnrichedTasteLibraryItem extends UserLibraryItem {
+  country?: string;
+  language?: string;
+  directors?: string[];
+  actors?: string[];
 }
 
 const TRAIT_TAXONOMY: Record<string, { description: string; associatedGenres: string[]; keywords: string[] }> = {
@@ -431,5 +523,18 @@ export class CentralTasteEngine {
       description: "Your taste refuses easy categorization, embracing distinct narrative voices, world cinema treasures, and genre-defying experiments.",
       badge: "Cinematic Scholar",
     };
+  }
+
+  public static computeTasteDNA2(
+    libraryItems: EnrichedTasteLibraryItem[],
+    pairwiseChoices: PairwiseChoice[] = [],
+    options?: {
+      preferredCountry?: string;
+      preferredLanguage?: string;
+      pacingPreference?: string;
+    }
+  ): TasteDNA2Output {
+    const base = this.compute(libraryItems, pairwiseChoices, options);
+    return buildTasteDNA2Output(base, libraryItems, pairwiseChoices, options);
   }
 }
