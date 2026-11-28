@@ -77,6 +77,9 @@ export default function MediaImage({
     );
   }
 
+const BLUR_DATA_URL =
+  "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNjAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjYwIiBmaWxsPSIjMTcxNzFCIi8+PC9zdmc+";
+
   if (fill) {
     return (
       <Image
@@ -84,6 +87,8 @@ export default function MediaImage({
         alt={alt}
         fill
         unoptimized={bypassNextProxy}
+        placeholder="blur"
+        blurDataURL={BLUR_DATA_URL}
         sizes={sizes || "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"}
         priority={priority}
         onError={() => setHasError(true)}
@@ -99,6 +104,8 @@ export default function MediaImage({
       width={width || 500}
       height={height || 750}
       unoptimized={bypassNextProxy}
+      placeholder="blur"
+      blurDataURL={BLUR_DATA_URL}
       priority={priority}
       onError={() => setHasError(true)}
       className={className}

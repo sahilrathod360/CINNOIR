@@ -117,7 +117,7 @@ export default function ReleaseCalendarPage() {
   );
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-6xl space-y-8 px-4 py-10 sm:px-6 lg:px-8">
+    <div className="mx-auto min-h-screen w-full max-w-6xl space-y-8 px-4 py-8 sm:py-10 sm:px-6 lg:px-8">
       {/* Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-white/8">
         <div>
@@ -177,29 +177,29 @@ export default function ReleaseCalendarPage() {
 
       {/* Two-Category Switcher + Search */}
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-[#17171B]/80 border border-white/8">
-        <div className="flex items-center p-1 rounded-xl bg-[#09090B] border border-white/10 self-start sm:self-auto">
+        <div className="flex items-center p-1 rounded-xl bg-[#09090B] border border-white/10 self-start sm:self-auto max-w-full overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveCategory("theatrical")}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`px-3 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
               activeCategory === "theatrical"
                 ? "bg-[#C5A46D] text-[#09090B]"
                 : "text-[#77777F] hover:text-[#EDEAE3]"
             }`}
           >
-            <Film className="w-3.5 h-3.5" />
-            <span>Theatrical Releases ({theatricalCount})</span>
+            <Film className="w-3.5 h-3.5 shrink-0" />
+            <span>Theatrical ({theatricalCount})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveCategory("ott")}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`px-3 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
               activeCategory === "ott"
                 ? "bg-[#C5A46D] text-[#09090B]"
                 : "text-[#77777F] hover:text-[#EDEAE3]"
             }`}
           >
-            <Tv className="w-3.5 h-3.5" />
+            <Tv className="w-3.5 h-3.5 shrink-0" />
             <span>OTT Releases ({ottCount})</span>
           </button>
         </div>
@@ -298,6 +298,6 @@ export default function ReleaseCalendarPage() {
           })}
         </div>
       )}
-    </main>
+    </div>
   );
 }

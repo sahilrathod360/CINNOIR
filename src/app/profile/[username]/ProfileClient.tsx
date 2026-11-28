@@ -34,6 +34,7 @@ import {
   Loader2,
   Upload,
   Users,
+  Download,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MOCK_GENRES } from "@/data/mockData";
@@ -124,7 +125,7 @@ function OwnProfileView({
   const fetchProfileLibrary = useCallback(async () => {
     setIsLibraryLoading(true);
     try {
-      const res = await fetch("/api/user/library?pageSize=100");
+      const res = await fetch("/api/user/library?pageSize=1000");
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.stats) {
@@ -590,11 +591,65 @@ function OwnProfileView({
     setIsCreateListOpen(false);
   };
 
+  const handleExportArchive = (format: "json" | "csv") => {
+    const exportRows = (libraryData?.items || []).map((item: any) => ({
+      mediaId: item.mediaId || "",
+      title: item.title || mediaCatalog[item.mediaId]?.title || "",
+      mediaType: item.mediaType || "movie",
+      releaseYear: item.releaseYear || "",
+      rating: item.rating || "",
+      isWatched: Boolean(item.isWatched || item.rating || item.watchedDate),
+      inWatchlist: Boolean(item.inWatchlist),
+      watchedDate: item.watchedDate || "",
+      reviewText: item.reviewText || "",
+    }));
+
+    const blob =
+      format === "json"
+        ? new Blob(
+            [
+              JSON.stringify(
+                {
+                  exportedAt: new Date().toISOString(),
+                  username: userProfile.username || username,
+                  stats: libraryData?.stats || {},
+                  items: exportRows,
+                },
+                null,
+                2
+              ),
+            ],
+            { type: "application/json" }
+          )
+        : new Blob(
+            [
+              [
+                ["mediaId", "title", "mediaType", "releaseYear", "rating", "isWatched", "inWatchlist", "watchedDate", "reviewText"].join(","),
+                ...exportRows.map((row: Record<string, unknown>) =>
+                  ["mediaId", "title", "mediaType", "releaseYear", "rating", "isWatched", "inWatchlist", "watchedDate", "reviewText"]
+                    .map((key) => `"${String(row[key] ?? "").replace(/"/g, '""')}"`)
+                    .join(",")
+                ),
+              ].join("\n"),
+            ],
+            { type: "text/csv;charset=utf-8;" }
+          );
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `cinnoir-archive-${userProfile.username || "curator"}.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast("Archive Exported", `Downloaded ${exportRows.length} titles as ${format.toUpperCase()}.`, "gold");
+  };
+
   return (
-    <div className="w-full min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10 relative z-1">
+    <div className="w-full min-h-screen py-8 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10 relative z-1">
       {/* 1. HERO PROFILE CARD */}
       <div className="p-6 sm:p-10 rounded-3xl bg-gradient-to-br from-[#17171B] via-[#141418] to-[#09090B] border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.8)] relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-[#C5A46D]/10 rounded-full blur-[100px] pointer-events-none" />
 
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
           {/* Avatar & Identifiers */}
@@ -1257,6 +1312,41 @@ function OwnProfileView({
                       4.2 ★
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* Card 5: Estimated Viewing Hours & Archive Data Export */}
+              <div className="lg:col-span-2 p-6 rounded-2xl bg-[#17171B] border border-white/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-mono text-[#C5A46D] uppercase tracking-wider">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Estimated Screening Time: ~{Math.round(watchedMoviesCount * 1.9 + totalEpisodesWatched * 0.75)} hrs</span>
+                  </div>
+                  <h4 className="font-cinzel text-sm font-bold text-[#EDEAE3]">
+                    EXPORT YOUR CINNOIR ARCHIVE
+                  </h4>
+                  <p className="text-[11px] text-[#77777F]">
+                    Download your full ratings, watched history, watchlist, and reviews anytime.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleExportArchive("csv")}
+                    className="px-4 py-2 rounded-xl bg-[#09090B] hover:bg-[#222228] border border-white/12 text-xs font-semibold text-[#EDEAE3] flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#C5A46D]" />
+                    <span>Export CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportArchive("json")}
+                    className="px-4 py-2 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export JSON</span>
+                  </button>
                 </div>
               </div>
             </div>

@@ -52,6 +52,21 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
     return () => clearInterval(timer);
   }, [slides.length, isPaused, reduceMotion, goNext]);
 
+  // Keyboard navigation (Left/Right arrows)
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === "ArrowLeft") goPrev();
+      else if (e.key === "ArrowRight") goNext();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [slides.length, goPrev, goNext]);
+
   const activeMedia = slides[activeIndex];
 
   // Fallback minimalist hero only if TMDB feed is temporarily unavailable

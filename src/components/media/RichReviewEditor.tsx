@@ -147,10 +147,13 @@ export default function RichReviewEditor({
     }
   }, [draftKey]);
 
-  // Autosave draft
+  // Autosave or clear draft
   useEffect(() => {
-    if (!reviewTitle && !reviewText) return;
     try {
+      if (!reviewTitle.trim() && !reviewText.trim()) {
+        localStorage.removeItem(draftKey);
+        return;
+      }
       localStorage.setItem(
         draftKey,
         JSON.stringify({ title: reviewTitle, text: reviewText, spoilers: containsSpoilers })

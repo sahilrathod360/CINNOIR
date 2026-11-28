@@ -25,6 +25,14 @@ const clientSearchCache = new Map<
   { results: MediaItem[]; people: PersonSearchResult[]; episodes: EpisodeSearchResult[] }
 >();
 
+const RECENT_SEARCHES_KEY = "cinnoir_recent_searches_v1";
+const DEFAULT_RECENT_SEARCHES = [
+  "Oppenheimer",
+  "Dune",
+  "Christopher Nolan",
+  "Psychological Thriller",
+];
+
 export default function SearchCommandPalette() {
   const router = useRouter();
   const { isSearchOpen, closeSearch, cacheMedia, mediaCatalog } = useCinnoirStore();
@@ -35,13 +43,28 @@ export default function SearchCommandPalette() {
   const [episodeResults, setEpisodeResults] = useState<EpisodeSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [recentSearches, setRecentSearches] = useState<string[]>([
-    "Oppenheimer",
-    "Dune",
-    "Christopher Nolan",
-    "Psychological Thriller",
-  ]);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    if (typeof window === "undefined") return DEFAULT_RECENT_SEARCHES;
+    try {
+      const saved = localStorage.getItem(RECENT_SEARCHES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.slice(0, 6);
+      }
+    } catch {}
+    return DEFAULT_RECENT_SEARCHES;
+  });
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const saveRecentSearch = (term: string) => {
+    setRecentSearches((prev) => {
+      const next = [term, ...prev.filter((t) => t !== term)].slice(0, 6);
+      try {
+        localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Keyboard shortcut listener (Cmd/Ctrl + K and Escape)
   useEffect(() => {
@@ -181,26 +204,20 @@ export default function SearchCommandPalette() {
 
   const handleSelectItem = (item: MediaItem) => {
     cacheMedia(item);
-    if (!recentSearches.includes(item.title)) {
-      setRecentSearches((prev) => [item.title, ...prev.slice(0, 4)]);
-    }
+    saveRecentSearch(item.title);
     closeSearch();
     router.push(`/${item.type}/${item.slug}`);
   };
 
   const handleSelectPerson = (person: PersonSearchResult) => {
-    if (!recentSearches.includes(person.name)) {
-      setRecentSearches((prev) => [person.name, ...prev.slice(0, 4)]);
-    }
+    saveRecentSearch(person.name);
     closeSearch();
     router.push(`/person/${person.id}`);
   };
 
   const handleSelectEpisode = (ep: EpisodeSearchResult) => {
     const label = `${ep.showTitle} S${ep.seasonNumber}E${ep.episodeNumber}`;
-    if (!recentSearches.includes(label)) {
-      setRecentSearches((prev) => [label, ...prev.slice(0, 4)]);
-    }
+    saveRecentSearch(label);
     closeSearch();
     router.push(`/tv/${ep.showSlug}`);
   };
@@ -211,7 +228,7 @@ export default function SearchCommandPalette() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-[#09090B]/85 backdrop-blur-xl animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-14 sm:pt-24 px-4 bg-[#09090B]/92">
       {/* Backdrop click to dismiss */}
       <div className="absolute inset-0" onClick={closeSearch} aria-hidden="true" />
 
@@ -291,8 +308,13 @@ export default function SearchCommandPalette() {
                   <History className="w-3 h-3 text-[#C5A46D]" /> Recent Searches
                 </span>
                 <button
-                  onClick={() => setRecentSearches([])}
-                  className="hover:text-[#EDEAE3] transition-colors text-[10px]"
+                  onClick={() => {
+                    setRecentSearches([]);
+                    try {
+                      localStorage.setItem(RECENT_SEARCHES_KEY, "[]");
+                    } catch {}
+                  }}
+                  className="hover:text-[#EDEAE3] transition-colors text-[10px] cursor-pointer"
                 >
                   Clear
                 </button>

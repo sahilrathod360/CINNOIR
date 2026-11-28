@@ -259,6 +259,23 @@ export default function TVDetailClient({
     userRatings[show.id]?.rating || trackedShows[show.id]?.status === "completed"
   );
 
+  // Keyboard shortcut: 'W' toggles watchlist when not typing
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      if (e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        handleStatusChange("want_to_watch");
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  });
+
   const handleStatusChange = async (status: WatchlistStatus) => {
     if (status === "watched") {
       trackShow(show.id, "completed");
