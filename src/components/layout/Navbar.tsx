@@ -97,18 +97,18 @@ export default function Navbar() {
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
-    { href: "/taste-analysis", label: "Taste DNA" },
-    { href: "/collections", label: "Collections" },
-    { href: "/double-feature", label: "Double Feature" },
-    { href: "/profile?tab=friends", label: "Friends" },
+    { href: "/find-my-type", label: "Find My Type" },
+    { href: "/news", label: "News" },
+    { href: "/calendar", label: "Calendar" },
   ];
 
   // Compact secondary group inside "More" dropdown
   const ecosystemLinks = [
-    { href: "/find-my-type", label: "Find My Type" },
+    { href: "/taste-analysis", label: "Taste DNA" },
+    { href: "/double-feature", label: "Double Feature" },
+    { href: "/collections", label: "Collections" },
+    { href: "/friends", label: "Friends" },
     { href: "/moods", label: "Moods" },
-    { href: "/calendar", label: "Calendar" },
-    { href: "/news", label: "News" },
     ...(isDoomsdayActive ? [{ href: "/road-to-doomsday", label: "Road to Doomsday" }] : []),
   ];
 
@@ -121,17 +121,17 @@ export default function Navbar() {
   }> = [
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
-    { href: "/watchlist", label: "Watchlist", count: watchlistCount },
-    { href: "/taste-analysis", label: "Taste DNA" },
-    { href: "/collections", label: "Collections" },
-    { href: "/profile?tab=friends", label: "Friends" },
-    { href: "/double-feature", label: "Double Feature" },
-    { href: "/this-or-that", label: "This or That", isVs: true },
     { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
     { href: "/find-my-type", label: "Find My Type" },
-    { href: "/moods", label: "Moods" },
-    { href: "/calendar", label: "Calendar" },
     { href: "/news", label: "News" },
+    { href: "/calendar", label: "Calendar" },
+    { href: "/watchlist", label: "Watchlist", count: watchlistCount },
+    { href: "/this-or-that", label: "This or That", isVs: true },
+    { href: "/taste-analysis", label: "Taste DNA" },
+    { href: "/double-feature", label: "Double Feature" },
+    { href: "/collections", label: "Collections" },
+    { href: "/friends", label: "Friends" },
+    { href: "/moods", label: "Moods" },
     ...(isDoomsdayActive ? [{ href: "/road-to-doomsday", label: "Road to Doomsday" }] : []),
   ];
 
