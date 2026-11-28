@@ -274,15 +274,46 @@ export default function EditProfileModal({
 
         <div className="space-y-1.5">
           <label className="text-[11px] font-mono uppercase tracking-wider text-[#77777F]">
-            Avatar Image URL
+            Profile Picture (Gallery / File Explorer or URL)
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="px-3.5 py-2.5 rounded-xl bg-[#C5A46D]/15 hover:bg-[#C5A46D]/25 border border-[#C5A46D]/35 text-xs font-semibold text-[#C5A46D] cursor-pointer transition-colors shrink-0">
+              <span>Upload Photo</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const img = new window.Image();
+                    img.onload = () => {
+                      const size = 256;
+                      const canvas = document.createElement("canvas");
+                      canvas.width = size;
+                      canvas.height = size;
+                      const ctx = canvas.getContext("2d");
+                      if (!ctx) return;
+                      const minSide = Math.min(img.width, img.height);
+                      const sx = (img.width - minSide) / 2;
+                      const sy = (img.height - minSide) / 2;
+                      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+                      setEditAvatarUrl(canvas.toDataURL("image/jpeg", 0.85));
+                    };
+                    if (typeof reader.result === "string") img.src = reader.result;
+                  };
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
             <input
               type="url"
               value={editAvatarUrl}
               onChange={(e) => setEditAvatarUrl(e.target.value)}
-              placeholder="https://..."
-              className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
+              placeholder="Or paste image URL (https://...)"
+              className="flex-1 min-w-[160px] px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
             />
             {editAvatarUrl && (
               <div className="w-10 h-10 rounded-xl overflow-hidden bg-black shrink-0 border border-white/10">

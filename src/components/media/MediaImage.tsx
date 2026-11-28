@@ -36,13 +36,22 @@ export default function MediaImage({
   const [hasError, setHasError] = useState(false);
   const activeType = mediaType || type;
 
-  // Filter out any broken or empty image sources
+  // Normalize relative TMDB image paths and filter out invalid sources
+  const rawSrc = typeof src === "string" ? src.trim() : "";
+  const resolvedSrc =
+    rawSrc.startsWith("/") &&
+    !rawSrc.startsWith("/icons") &&
+    !rawSrc.startsWith("/images")
+      ? `https://image.tmdb.org/t/p/${aspectRatio === "backdrop" ? "w1280" : "w500"}${rawSrc}`
+      : rawSrc;
+
   const isValidSrc =
-    src &&
-    typeof src === "string" &&
-    src.trim() !== "" &&
-    !src.includes("undefined") &&
-    !src.includes("null");
+    resolvedSrc !== "" &&
+    !resolvedSrc.includes("undefined") &&
+    !resolvedSrc.includes("null");
+
+  const bypassNextProxy =
+    resolvedSrc.includes("image.tmdb.org") || resolvedSrc.startsWith("data:");
 
   if (!isValidSrc || hasError) {
     return (
@@ -71,9 +80,10 @@ export default function MediaImage({
   if (fill) {
     return (
       <Image
-        src={src}
+        src={resolvedSrc}
         alt={alt}
         fill
+        unoptimized={bypassNextProxy}
         sizes={sizes || "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"}
         priority={priority}
         onError={() => setHasError(true)}
@@ -84,10 +94,11 @@ export default function MediaImage({
 
   return (
     <Image
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       width={width || 500}
       height={height || 750}
+      unoptimized={bypassNextProxy}
       priority={priority}
       onError={() => setHasError(true)}
       className={className}

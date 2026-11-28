@@ -24,6 +24,20 @@ export interface UserTasteContext {
   };
 }
 
+const tasteContextCache = new Map<
+  string,
+  { timestamp: number; ctx: UserTasteContext }
+>();
+const TASTE_CONTEXT_TTL_MS = 60_000;
+
+function normalizePosterUrl(path?: string | null): string | undefined {
+  if (!path || typeof path !== "string") return undefined;
+  const trimmed = path.trim();
+  if (!trimmed || trimmed.includes("undefined") || trimmed.includes("null")) return undefined;
+  if (trimmed.startsWith("/")) return `https://image.tmdb.org/t/p/w500${trimmed}`;
+  return trimmed;
+}
+
 /**
  * Loads the authenticated user's real viewing history, ratings, reviews,
  * cinema journal, tracked movies/shows, This-or-That choices, and preferences,
@@ -32,8 +46,12 @@ export interface UserTasteContext {
 export async function loadUserTasteContext(
   supabase: SupabaseClient,
   userId: string,
-  options?: { enrichMetadataLimit?: number }
+  options?: { enrichMetadataLimit?: number; bypassCache?: boolean }
 ): Promise<UserTasteContext> {
+  const cached = !options?.bypassCache ? tasteContextCache.get(userId) : undefined;
+  if (cached && Date.now() - cached.timestamp < TASTE_CONTEXT_TTL_MS) {
+    return cached.ctx;
+  }
   const [
     libraryRes,
     ratingsRes,
@@ -68,8 +86,8 @@ export async function loadUserTasteContext(
         mediaType: row.media_type === "tv" ? "tv" : "movie",
         title: row.title || row.media_id,
         releaseYear: row.release_year || undefined,
-        posterPath: row.poster_path || undefined,
-        backdropPath: row.backdrop_path || undefined,
+        posterPath: normalizePosterUrl(row.poster_path),
+        backdropPath: normalizePosterUrl(row.backdrop_path),
         genres: Array.isArray(row.genres) ? row.genres : [],
         overview: row.overview || undefined,
         isWatched: Boolean(row.is_watched || (typeof row.rating === "number" && row.rating > 0) || row.watched_date),
@@ -159,10 +177,14 @@ export async function loadUserTasteContext(
 
   const libraryItems = Array.from(byKey.values());
 
-  // Bounded enrichment of top watched items so countries, languages, directors, and actors are grounded in real TMDB data
-  const enrichLimit = options?.enrichMetadataLimit ?? 12;
+  // Bounded enrichment of top watched items so posters, countries, languages, directors, and actors are grounded in real TMDB data
+  const enrichLimit = options?.enrichMetadataLimit ?? 16;
   const toEnrich = libraryItems
-    .filter((i) => i.isWatched && i.tmdbId && (!i.country || !i.directors?.length))
+    .filter(
+      (i) =>
+        i.isWatched &&
+        (!i.posterPath || !i.country || !i.directors?.length)
+    )
     .sort((a, b) => (b.rating || 0) - (a.rating || 0))
     .slice(0, enrichLimit);
 
@@ -170,6 +192,19 @@ export async function loadUserTasteContext(
     await Promise.all(
       toEnrich.map(async (item) => {
         try {
+          if (!item.tmdbId && item.title && item.title !== item.mediaId) {
+            const resolved = await MediaDataService.resolveMediaByTitleAndYear(
+              item.title,
+              item.releaseYear,
+              item.mediaType
+            );
+            if (resolved) {
+              item.tmdbId = resolved.tmdbId;
+              item.posterPath = item.posterPath || normalizePosterUrl(resolved.posterPath);
+              item.genres = item.genres.length > 0 ? item.genres : resolved.genres || [];
+            }
+          }
+          if (!item.tmdbId) return;
           if (item.mediaType === "tv") {
             const det = await MediaDataService.getTVDetails(String(item.tmdbId));
             if (det?.show) {
@@ -257,7 +292,7 @@ export async function loadUserTasteContext(
     if (w.tmdbId) watchedTmdbIds.add(w.tmdbId);
   }
 
-  return {
+  const ctx: UserTasteContext = {
     userId,
     libraryItems,
     pairwiseChoices,
@@ -271,4 +306,6 @@ export async function loadUserTasteContext(
       pacingPreference,
     },
   };
+  tasteContextCache.set(userId, { timestamp: Date.now(), ctx });
+  return ctx;
 }

@@ -50,11 +50,11 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
 
   return (
     <div
-      className="group relative flex flex-col rounded-xl overflow-hidden bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/50 transition-all duration-300 hover:shadow-[0_16px_40px_rgba(0,0,0,0.85)] w-full"
+      className="group relative flex flex-col rounded-2xl overflow-hidden bg-[#17171B] border border-white/10 hover:border-[#C5A46D]/60 transition-all duration-300 hover:shadow-[0_20px_45px_rgba(0,0,0,0.85),0_0_20px_rgba(197,164,109,0.12)] w-full ring-1 ring-white/[0.03]"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       style={{
-        transform: isHovered ? "translateY(-4px)" : "none",
+        transform: isHovered ? "translateY(-5px)" : "none",
         transition: "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease",
       }}
     >

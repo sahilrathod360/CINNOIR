@@ -116,14 +116,15 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
         {slides.map((item, idx) => (
           <div
             key={item.id}
-            className={`absolute inset-0 transition-opacity duration-700 ${
-              idx === activeIndex ? "opacity-100" : "opacity-0 pointer-events-none"
+            className={`absolute inset-0 transition-all duration-1000 ease-out ${
+              idx === activeIndex ? "opacity-100 scale-100" : "opacity-0 scale-105 pointer-events-none"
             }`}
           >
             <Image
               src={item.backdropUrl}
               alt={item.title}
               fill
+              unoptimized={item.backdropUrl.includes("image.tmdb.org")}
               priority={idx === 0}
               sizes="100vw"
               className="object-cover object-center"
@@ -131,8 +132,9 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
           </div>
         ))}
         {/* Controlled Chiaroscuro Gradients */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/65 to-[#09090B]/30" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09090B]/95 via-[#09090B]/55 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/60 to-[#09090B]/25" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09090B]/95 via-[#09090B]/50 to-transparent" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(197,164,109,0.12),transparent_60%)]" />
       </div>
 
       {/* Main Content Composition */}
@@ -143,12 +145,13 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
             {/* Poster Composition */}
             <Link
               href={`/${activeMedia.type}/${activeMedia.slug}`}
-              className="hidden sm:block relative w-40 lg:w-48 aspect-[2/3] rounded-2xl overflow-hidden border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.8)] shrink-0 group"
+              className="hidden sm:block relative w-40 lg:w-48 aspect-[2/3] rounded-2xl overflow-hidden border border-[#C5A46D]/40 shadow-[0_24px_60px_rgba(0,0,0,0.9),0_0_25px_rgba(197,164,109,0.18)] shrink-0 group ring-1 ring-white/10"
             >
               <Image
                 src={activeMedia.posterUrl}
                 alt={activeMedia.title}
                 fill
+                unoptimized={activeMedia.posterUrl.includes("image.tmdb.org")}
                 sizes="192px"
                 className="object-cover group-hover:scale-105 transition-transform duration-500"
               />

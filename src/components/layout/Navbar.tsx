@@ -33,6 +33,9 @@ export default function Navbar() {
     checkAuth,
     logout,
     watchlist,
+    userRatings,
+    trackedMovies,
+    trackedShows,
     notifications,
     userProfile,
     userSettings,
@@ -50,7 +53,15 @@ export default function Navbar() {
     checkAuth();
   }, [checkAuth]);
 
-  const watchlistCount = isHydrated ? Object.keys(watchlist).length : 0;
+  const watchlistCount = isHydrated
+    ? Object.entries(watchlist).filter(([id, item]) => {
+        if (item?.status !== "want_to_watch") return false;
+        if (userRatings[id]?.rating) return false;
+        if (trackedMovies[id]?.isWatched) return false;
+        if (trackedShows[id]?.status === "completed") return false;
+        return true;
+      }).length
+    : 0;
   const unreadNotificationsCount = isHydrated
     ? notifications.filter((n) => !n.read).length
     : 0;
@@ -105,7 +116,6 @@ export default function Navbar() {
   // Compact secondary group inside "More" dropdown
   const ecosystemLinks = [
     { href: "/taste-analysis", label: "Taste DNA" },
-    { href: "/double-feature", label: "Double Feature" },
     { href: "/collections", label: "Collections" },
     { href: "/friends", label: "Friends" },
     { href: "/moods", label: "Moods" },
@@ -128,7 +138,6 @@ export default function Navbar() {
     { href: "/watchlist", label: "Watchlist", count: watchlistCount },
     { href: "/this-or-that", label: "This or That", isVs: true },
     { href: "/taste-analysis", label: "Taste DNA" },
-    { href: "/double-feature", label: "Double Feature" },
     { href: "/collections", label: "Collections" },
     { href: "/friends", label: "Friends" },
     { href: "/moods", label: "Moods" },
@@ -182,16 +191,21 @@ export default function Navbar() {
                   key={link.href}
                   href={link.href}
                   prefetch={true}
-                  className={`relative px-2 py-1.5 xl:px-2.5 xl:py-1.5 2xl:px-3.5 2xl:py-2 rounded-lg text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-normal 2xl:tracking-wide whitespace-nowrap transition-all duration-200 flex items-center gap-1.5 ${
+                  className={`group relative px-2.5 py-1.5 xl:px-3 xl:py-1.5 2xl:px-3.5 2xl:py-2 rounded-lg text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-normal 2xl:tracking-wide whitespace-nowrap transition-all duration-200 flex items-center gap-1.5 hover:-translate-y-0.5 ${
                     isActive
-                      ? "text-[#C5A46D] font-semibold bg-[#17171B]/90 border border-[#C5A46D]/30 shadow-[0_0_12px_rgba(197,164,109,0.1)]"
-                      : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.04]"
+                      ? "text-[#C5A46D] font-semibold bg-[#17171B]/95 border border-[#C5A46D]/40 shadow-[0_0_16px_rgba(197,164,109,0.18)]"
+                      : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.06] border border-transparent hover:border-white/10"
                   }`}
                 >
                   <span>{link.label}</span>
                   {link.isLive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] animate-pulse" />
                   )}
+                  <span
+                    className={`pointer-events-none absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-gradient-to-r from-transparent via-[#C5A46D] to-transparent transition-opacity duration-200 ${
+                      isActive ? "opacity-100" : "opacity-0 group-hover:opacity-60"
+                    }`}
+                  />
                 </Link>
               );
             })}

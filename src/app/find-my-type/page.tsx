@@ -116,23 +116,34 @@ export default function FindMyTypePage() {
   const [newAnchorWeight, setNewAnchorWeight] = useState(1.0);
   const [newAnchorNotes, setNewAnchorNotes] = useState("");
 
-  // Aggregate total excluded count for user display
+  // Aggregate deduplicated watched count (only genuinely watched/rated/completed titles)
   const totalExcludedCount = useMemo(() => {
-    let count = 0;
-    count += Object.keys(userRatings).length;
-    count += Object.keys(watchlist).length;
-    count += Object.keys(trackedMovies).length;
-    count += Object.keys(trackedShows).length;
+    const uniqueWatched = new Set<string>();
+    const normalizeKey = (id: string) => {
+      const m = id.match(/\d+/);
+      return m ? m[0] : id.toLowerCase();
+    };
+    Object.keys(userRatings).forEach((id) => uniqueWatched.add(normalizeKey(id)));
+    Object.entries(trackedMovies).forEach(([id, rec]) => {
+      if (rec?.isWatched) uniqueWatched.add(normalizeKey(id));
+    });
+    Object.entries(trackedShows).forEach(([id, rec]) => {
+      if (rec?.status === "completed") uniqueWatched.add(normalizeKey(id));
+    });
     if (letterboxdImport?.items) {
-      count += letterboxdImport.items.length;
+      letterboxdImport.items.forEach((it) => {
+        if ((typeof it.rating === "number" && it.rating > 0) || Boolean(it.watchedDate)) {
+          uniqueWatched.add(
+            it.tmdbId ? String(it.tmdbId) : `${it.title.toLowerCase()}:${it.year || ""}`
+          );
+        }
+      });
     }
-    // Already watched feedback
-    const alreadyWatchedFeedback = Object.values(recommendationFeedback).filter(
-      (f) => f === "watched"
-    ).length;
-    count += alreadyWatchedFeedback;
-    return count;
-  }, [userRatings, watchlist, trackedMovies, trackedShows, letterboxdImport, recommendationFeedback]);
+    Object.entries(recommendationFeedback).forEach(([id, f]) => {
+      if (f === "watched") uniqueWatched.add(normalizeKey(id));
+    });
+    return uniqueWatched.size;
+  }, [userRatings, trackedMovies, trackedShows, letterboxdImport, recommendationFeedback]);
 
   // Available genres depending on mediaType
   const currentGenres = useMemo(() => {

@@ -148,7 +148,7 @@ async function main() {
   });
 
   // 5. Removed features cleanly absent from Navbar & routes
-  await test("5. Removed features (Digest, Missions, Passport, Blind Spot) are absent from Navbar and disk", async () => {
+  await test("5. Removed features (Digest, Missions, Passport, Blind Spot, Double Feature) are absent from Navbar and disk", async () => {
     const navSrc = fs.readFileSync(
       path.join(process.cwd(), "src/components/layout/Navbar.tsx"),
       "utf8"
@@ -157,11 +157,13 @@ async function main() {
     assert.ok(!navSrc.includes("/passport"));
     assert.ok(!navSrc.includes("/missions"));
     assert.ok(!navSrc.includes("/digest"));
+    assert.ok(!navSrc.includes("/double-feature"));
 
     assert.equal(fs.existsSync(path.join(process.cwd(), "src/app/blind-spot")), false);
     assert.equal(fs.existsSync(path.join(process.cwd(), "src/app/passport")), false);
     assert.equal(fs.existsSync(path.join(process.cwd(), "src/app/missions")), false);
     assert.equal(fs.existsSync(path.join(process.cwd(), "src/app/digest")), false);
+    assert.equal(fs.existsSync(path.join(process.cwd(), "src/app/double-feature")), false);
   });
 
   console.log(`\nSUMMARY: ${passed} passed, ${failed} failed`);

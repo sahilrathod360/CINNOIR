@@ -495,7 +495,14 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       isAuthLoading: true,
       setCurrentUser: (user) => set({ currentUser: user, isAuthLoading: false }),
       checkAuth: async () => {
+        const now = Date.now();
+        const win = typeof window !== "undefined" ? (window as unknown as { __cinnoirLastAuthSync?: number }) : null;
+        if (win?.__cinnoirLastAuthSync && now - win.__cinnoirLastAuthSync < 30000 && get().currentUser) {
+          set({ isAuthLoading: false });
+          return;
+        }
         try {
+          if (win) win.__cinnoirLastAuthSync = now;
           const res = await fetch("/api/auth/user");
           const data = res.ok ? await res.json() : null;
 
@@ -596,7 +603,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                     });
                     updates.userRatings = ratingsMap;
                   }
-                  if (watchlistData?.items && Array.isArray(watchlistData.items) && watchlistData.items.length > 0) {
+                  if (watchlistData?.items && Array.isArray(watchlistData.items)) {
                     const watchMap: Record<string, StoredWatchlistItem> = {};
                     watchlistData.items.forEach((item: { media_id: string; status: string; priority: number; note: string | null; added_at: string }) => {
                       const rawStatus = item.status;
@@ -1982,7 +1989,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
     }),
     {
       name: "cinnoir-user-store-v4",
-      version: 7,
+      version: 8,
       migrate: (persistedState, version) => {
         const state = persistedState as PersistedCinnoirState;
         const isLegacyMockKey = (key: string) => /^(m|tv)-\d+$/.test(key);
@@ -2039,7 +2046,19 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           }
           if (state.watchlist) {
             for (const k of Object.keys(state.watchlist)) {
-              if (isLegacyMockKey(k)) delete state.watchlist[k];
+              const item = state.watchlist[k];
+              const isWatched =
+                Boolean(state.userRatings?.[k]?.rating) ||
+                Boolean(state.trackedMovies?.[k]?.isWatched) ||
+                state.trackedShows?.[k]?.status === "completed";
+              if (
+                isLegacyMockKey(k) ||
+                !item ||
+                item.status !== "want_to_watch" ||
+                isWatched
+              ) {
+                delete state.watchlist[k];
+              }
             }
           }
         }

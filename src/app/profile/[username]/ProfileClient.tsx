@@ -1060,7 +1060,9 @@ function OwnProfileView({
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                HIGHLY RATED FAVOURITES (5★)
+                {ratedItems.some((r) => r.rating >= 4.5)
+                  ? "HIGHLY RATED FAVOURITES (4.5★–5★)"
+                  : "TOP RATED IN YOUR ARCHIVE"}
               </h3>
               <button
                 onClick={() => setActiveTab("rated")}
@@ -1072,15 +1074,24 @@ function OwnProfileView({
 
             {ratedItems.length > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
-                {ratedItems.slice(0, 4).map(({ media, rating }) => (
-                  <div key={media.id} className="relative group">
-                    <MediaPosterCard media={media} />
-                    <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/85 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-mono flex items-center gap-1 z-20">
-                      <Star className="w-2.5 h-2.5 fill-[#C5A46D]" />
-                      <span>{rating}.0</span>
+                {(() => {
+                  const fiveStarPlus = ratedItems
+                    .filter((r) => r.rating >= 4.5)
+                    .sort((a, b) => b.rating - a.rating);
+                  const displayList =
+                    fiveStarPlus.length > 0
+                      ? fiveStarPlus
+                      : [...ratedItems].sort((a, b) => b.rating - a.rating);
+                  return displayList.slice(0, 4).map(({ media, rating }) => (
+                    <div key={media.id} className="relative group">
+                      <MediaPosterCard media={media} />
+                      <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/85 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-mono flex items-center gap-1 z-20">
+                        <Star className="w-2.5 h-2.5 fill-[#C5A46D]" />
+                        <span>{Number(rating).toFixed(1)}</span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ));
+                })()}
               </div>
             ) : (
               <div className="p-8 rounded-2xl bg-[#17171B]/50 border border-white/5 text-center text-xs text-[#77777F]">
