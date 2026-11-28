@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
     const sortBy = searchParams.get("sortBy") || "watched_date";
     const sortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") || "30", 10)));
+    const pageSize = Math.min(1000, Math.max(1, parseInt(searchParams.get("pageSize") || "30", 10)));
 
     // Ensure profile row exists for authenticated user to guarantee valid relationships
     await ensureUserProfile(supabase, user);

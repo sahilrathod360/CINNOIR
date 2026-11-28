@@ -9,6 +9,8 @@ import {
   Tv,
   Globe,
   Search,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import MediaImage from "@/components/media/MediaImage";
@@ -29,20 +31,41 @@ export default function ReleaseCalendarPage() {
   const [region, setRegion] = useState<string>(
     userSettings?.playback?.preferredCountry || "IN"
   );
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
   const [activeCategory, setActiveCategory] = useState<"theatrical" | "ott">("theatrical");
   const [searchQuery, setSearchQuery] = useState("");
   const [events, setEvents] = useState<CalendarEventItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const shiftMonth = (delta: number) => {
+    const [y, m] = selectedMonth.split("-").map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    setSelectedMonth(
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+    );
+  };
+
+  const monthLabel = useMemo(() => {
+    const [y, m] = selectedMonth.split("-").map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+    });
+  }, [selectedMonth]);
+
   useEffect(() => {
     const controller = new AbortController();
     setIsLoading(true);
     setErrorMsg(null);
 
-    fetch(`/api/media/calendar?region=${encodeURIComponent(region)}`, {
-      signal: controller.signal,
-    })
+    fetch(
+      `/api/media/calendar?region=${encodeURIComponent(region)}&month=${encodeURIComponent(selectedMonth)}`,
+      { signal: controller.signal }
+    )
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to load calendar");
@@ -58,7 +81,7 @@ export default function ReleaseCalendarPage() {
       });
 
     return () => controller.abort();
-  }, [region]);
+  }, [region, selectedMonth]);
 
   const isTheatrical = (ev: CalendarEventItem) => ev.kind === "theatrical";
   const isOtt = (ev: CalendarEventItem) =>
@@ -110,21 +133,45 @@ export default function ReleaseCalendarPage() {
           </p>
         </div>
 
-        {/* Region Selector */}
-        <div className="flex items-center gap-2 self-start md:self-auto">
-          <Globe className="w-4 h-4 text-[#C5A46D]" />
-          <select
-            value={region}
-            onChange={(e) => setRegion(e.target.value)}
-            aria-label="Select release region"
-            className="px-3.5 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer"
-          >
-            {REGIONS.map((r) => (
-              <option key={r.code} value={r.code}>
-                {r.label}
-              </option>
-            ))}
-          </select>
+        {/* Month & Region Controls */}
+        <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#17171B] border border-white/10">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous Month"
+              className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-[#EDEAE3] hover:bg-white/5 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-2.5 text-xs font-cinzel font-bold text-[#EDEAE3] min-w-[130px] text-center">
+              {monthLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Next Month"
+              className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-[#EDEAE3] hover:bg-white/5 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-[#C5A46D]" />
+            <select
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              aria-label="Select release region"
+              className="px-3.5 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer"
+            >
+              {REGIONS.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </header>
 

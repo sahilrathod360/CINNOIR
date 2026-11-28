@@ -116,7 +116,20 @@ export default function FindMyTypePage() {
   const [newAnchorWeight, setNewAnchorWeight] = useState(1.0);
   const [newAnchorNotes, setNewAnchorNotes] = useState("");
 
-  // Aggregate deduplicated watched count (only genuinely watched/rated/completed titles)
+  const [serverWatchedCount, setServerWatchedCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetch("/api/user/taste-dna")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (typeof d?.tasteDna?.evidence?.watchedCount === "number") {
+          setServerWatchedCount(d.tasteDna.evidence.watchedCount);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Aggregate deduplicated watched count (preferring exact server-side Supabase library count when signed in)
   const totalExcludedCount = useMemo(() => {
     const uniqueWatched = new Set<string>();
     const normalizeKey = (id: string) => {
@@ -142,8 +155,10 @@ export default function FindMyTypePage() {
     Object.entries(recommendationFeedback).forEach(([id, f]) => {
       if (f === "watched") uniqueWatched.add(normalizeKey(id));
     });
-    return uniqueWatched.size;
-  }, [userRatings, trackedMovies, trackedShows, letterboxdImport, recommendationFeedback]);
+    return serverWatchedCount !== null
+      ? Math.max(serverWatchedCount, uniqueWatched.size)
+      : uniqueWatched.size;
+  }, [serverWatchedCount, userRatings, trackedMovies, trackedShows, letterboxdImport, recommendationFeedback]);
 
   // Available genres depending on mediaType
   const currentGenres = useMemo(() => {

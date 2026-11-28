@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { FindMyTypeEngine, UserTasteIntelligence } from "@/services/findMyTypeEngine";
 import { FindMyTypeFilters } from "@/services/mediaFilters";
 import { UserViewingHistory } from "@/services/watchedExclusion";
+import { loadUserTasteContext } from "@/lib/supabase/userTasteContext";
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest) {
     const viewingHistory: UserViewingHistory = body.viewingHistory || {};
     let tasteIntelligence: UserTasteIntelligence | undefined = body.tasteIntelligence || undefined;
 
-    // Enrich with authenticated user's persisted This-or-That & Taste Profile signals
+    // Load authoritative server-side watched history & taste signals for authenticated users
+    // so ALL watched/rated/Letterboxd/journal/tracker records are strictly excluded.
     try {
       const supabase = await createClient();
       const {
@@ -36,7 +38,8 @@ export async function POST(req: NextRequest) {
       } = await supabase.auth.getUser();
 
       if (user) {
-        const [tasteRes, choicesRes] = await Promise.all([
+        const [ctx, tasteRes, choicesRes] = await Promise.all([
+          loadUserTasteContext(supabase, user.id, { enrichMetadataLimit: 4 }),
           supabase
             .from("user_taste_profiles")
             .select("top_genres, favorite_themes, disliked_themes")
@@ -50,6 +53,25 @@ export async function POST(req: NextRequest) {
             .limit(30),
         ]);
 
+        const watchedItems = ctx.libraryItems.filter((i) => i.isWatched);
+        viewingHistory.watchedMediaIds = Array.from(
+          new Set([
+            ...(viewingHistory.watchedMediaIds || []),
+            ...watchedItems.map((i) => i.mediaId),
+            ...Array.from(ctx.watchedTmdbIds).map(String),
+          ])
+        );
+        viewingHistory.letterboxdWatched = [
+          ...(viewingHistory.letterboxdWatched || []),
+          ...watchedItems
+            .filter((i) => i.title && i.title !== i.mediaId)
+            .map((i) => ({
+              title: i.title,
+              year: i.releaseYear,
+              tmdbId: i.tmdbId,
+            })),
+        ];
+
         const choiceCategories = Array.from(
           new Set((choicesRes.data || []).map((c) => c.category).filter(Boolean))
         );
@@ -58,25 +80,37 @@ export async function POST(req: NextRequest) {
               .map((g) => (typeof g === "string" ? g : g?.name))
               .filter(Boolean) as string[]
           : [];
+        const dnaGenres = ctx.tasteDna.genreDistribution
+          .slice(0, 4)
+          .map((g) => g.genre);
 
-        if (dbGenres.length > 0 || choiceCategories.length > 0) {
-          tasteIntelligence = {
-            primaryGenres: Array.from(
-              new Set([...(tasteIntelligence?.primaryGenres || []), ...dbGenres, ...choiceCategories])
-            ).slice(0, 6),
-            secondaryGenres: tasteIntelligence?.secondaryGenres || [],
-            avoidedGenres: tasteIntelligence?.avoidedGenres || [],
-            favoriteThemes: Array.from(
-              new Set([
-                ...(tasteIntelligence?.favoriteThemes || []),
-                ...((tasteRes.data?.favorite_themes as string[]) || []),
-              ])
-            ).slice(0, 6),
-            preferredStorytellingTraits: tasteIntelligence?.preferredStorytellingTraits || [],
-            avoidedTropes: tasteIntelligence?.avoidedTropes || [],
-            ...(tasteIntelligence || {}),
-          };
-        }
+        tasteIntelligence = {
+          primaryGenres: Array.from(
+            new Set([
+              ...(tasteIntelligence?.primaryGenres || []),
+              ...dnaGenres,
+              ...dbGenres,
+              ...choiceCategories,
+            ])
+          ).slice(0, 6),
+          secondaryGenres: tasteIntelligence?.secondaryGenres || [],
+          avoidedGenres: Array.from(
+            new Set([
+              ...(tasteIntelligence?.avoidedGenres || []),
+              ...(ctx.tasteDna.dislikedGenres || []),
+            ])
+          ),
+          favoriteThemes: Array.from(
+            new Set([
+              ...(tasteIntelligence?.favoriteThemes || []),
+              ...((tasteRes.data?.favorite_themes as string[]) || []),
+            ])
+          ).slice(0, 6),
+          preferredStorytellingTraits:
+            tasteIntelligence?.preferredStorytellingTraits || [],
+          avoidedTropes: tasteIntelligence?.avoidedTropes || [],
+          ...(tasteIntelligence || {}),
+        };
       }
     } catch {
       // Non-blocking enrichment

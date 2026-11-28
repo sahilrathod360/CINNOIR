@@ -555,7 +555,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 fetch("/api/user/ratings").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/watchlist").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/tracker").then((r) => (r.ok ? r.json() : null)),
-                fetch("/api/user/library?pageSize=100").then((r) => (r.ok ? r.json() : null)),
+                fetch("/api/user/library?pageSize=1000").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/settings").then((r) => (r.ok ? r.json() : null)),
               ])
                 .then(([ratingsData, watchlistData, trackerData, libraryData, settingsData]) => {
