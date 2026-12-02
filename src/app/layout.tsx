@@ -83,13 +83,13 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${cinzel.variable} ${plusJakarta.variable} dark antialiased overflow-x-clip max-w-full`}
-      data-theme="cinnoir-dark"
+      data-theme="midnight-teal"
       suppressHydrationWarning
     >
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem('cinnoir_theme')||'cinnoir-dark';var t=s.replace(/"/g,'');if(t==='system'){t=window.matchMedia('(prefers-color-scheme:light)').matches?'cinnoir-light':'cinnoir-dark';}if(t==='midnight'){t='cinema';}document.documentElement.setAttribute('data-theme',t);if(t==='cinnoir-light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light');}else{document.documentElement.classList.add('dark');document.documentElement.classList.remove('light');}}catch(e){}})();`,
+            __html: `(function(){try{var s=localStorage.getItem('cinnoir_theme')||'midnight-teal';var t=s.replace(/"/g,'');if(t==='system'){t=window.matchMedia('(prefers-color-scheme:light)').matches?'cinnoir-light':'midnight-teal';}if(t==='cinnoir-dark'||t==='midnight'||t==='cinema'){t='midnight-teal';}document.documentElement.setAttribute('data-theme',t);if(t==='cinnoir-light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light');}else{document.documentElement.classList.add('dark');document.documentElement.classList.remove('light');}}catch(e){}})();`,
           }}
         />
       </head>

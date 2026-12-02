@@ -9,10 +9,15 @@ export interface UserLibraryItem {
   tmdbId?: number;
   mediaType: "movie" | "tv";
   title: string;
+  originalTitle?: string;
   releaseYear?: number;
   posterPath?: string;
   backdropPath?: string;
   genres: string[];
+  country?: string;
+  language?: string;
+  directors?: string[];
+  actors?: string[];
   overview?: string;
   isWatched: boolean;
   isLiked: boolean;

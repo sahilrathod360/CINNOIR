@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { MediaDataService, fetchFromTMDB } from "@/services/tmdb";
 import { WatchmodeService } from "@/services/watchmode";
 import { TVmazeService } from "@/services/tvmaze";
+import { ExternalProviders } from "@/services/externalProviders";
 
 export async function GET(
   req: NextRequest,
@@ -309,7 +310,9 @@ export async function GET(
     const title = searchParams.get("title") || undefined;
     const year = searchParams.get("year") ? parseInt(searchParams.get("year")!, 10) : undefined;
 
-    const showInfo = await TVmazeService.findShow({
+    const tmdbId = /^\d+$/.test(id) ? parseInt(id, 10) : undefined;
+    const { showInfo } = await ExternalProviders.getTVSupplementary({
+      tmdbId,
       imdbId,
       tvdbId,
       title,

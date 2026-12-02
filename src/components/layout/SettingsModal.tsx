@@ -339,41 +339,62 @@ export default function SettingsModal() {
             {activeTab === "appearance" && (
               <div className="space-y-5">
                 <div>
-                  <h3 className="font-cinzel text-sm font-bold text-[#EDEAE3] mb-3">
-                    Application Theme
+                  <h3 className="text-sm font-semibold text-[#EDEAE3] mb-1">
+                    Colour Palette &amp; Theme
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <p className="text-[11px] text-[#8E8E98] mb-3">
+                    Hover any palette for a live preview, or click to apply across CINNOIR.
+                  </p>
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                    onMouseLeave={() => {
+                      if (typeof document !== "undefined") {
+                        document.documentElement.setAttribute("data-theme", selectedTheme);
+                      }
+                    }}
+                  >
                     {[
-                      { id: "cinnoir-dark", name: "CINNOIR Dark", desc: "Obsidian & champagne gold", bg: "#09090B", accent: "#C5A46D" },
-                      { id: "oled-black", name: "AMOLED Black", desc: "Pure black for OLED displays", bg: "#000000", accent: "#D4AF37" },
-                      { id: "cinnoir-light", name: "CINNOIR Light", desc: "Warm alabaster & bronze ink", bg: "#F7F4EC", accent: "#8B6B32" },
-                      { id: "cinema", name: "Cinema", desc: "Velvet auditorium & amber gold", bg: "#0B0709", accent: "#D6A85C" },
+                      { id: "midnight-teal", name: "Midnight Teal", desc: "Deep charcoal with restrained teal", bg: "#0B0C0E", accent: "#2DD4BF" },
+                      { id: "cinema-burgundy", name: "Cinema Burgundy", desc: "Dark charcoal with muted burgundy", bg: "#0B090A", accent: "#C84B5B" },
+                      { id: "arctic-blue", name: "Arctic Blue", desc: "Neutral black with subtle icy blue", bg: "#090A0D", accent: "#60A5FA" },
+                      { id: "graphite-mono", name: "Graphite Monochrome", desc: "Black, grey and crisp white", bg: "#09090B", accent: "#E4E4E7" },
+                      { id: "deep-violet", name: "Deep Violet", desc: "Charcoal with muted violet", bg: "#0B0A0F", accent: "#A78BFA" },
+                      { id: "cinnoir-light", name: "Daylight Paper", desc: "Warm paper with slate ink", bg: "#F7F4EC", accent: "#334155" },
                     ].map((theme) => {
-                      const active = selectedTheme === theme.id || (selectedTheme === "midnight" && theme.id === "cinema");
+                      const active =
+                        selectedTheme === theme.id ||
+                        (selectedTheme === "cinnoir-dark" && theme.id === "midnight-teal") ||
+                        ((selectedTheme === "cinema" || selectedTheme === "midnight") && theme.id === "cinema-burgundy") ||
+                        (selectedTheme === "oled-black" && theme.id === "graphite-mono");
                       return (
                         <button
                           key={theme.id}
                           type="button"
+                          onMouseEnter={() => {
+                            if (typeof document !== "undefined") {
+                              document.documentElement.setAttribute("data-theme", theme.id);
+                            }
+                          }}
                           onClick={() => handleThemeChange(theme.id as CinnoirTheme)}
-                          className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                          className={`p-3 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                             active
                               ? "border-[#C5A46D] bg-[#C5A46D]/10"
                               : "border-white/10 bg-[#09090B]/60 hover:border-white/25"
                           }`}
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
                             <span
-                              className="w-7 h-7 rounded-full border border-white/20 shrink-0 flex items-center justify-center"
+                              className="w-7 h-7 rounded-md border border-white/20 shrink-0 flex items-center justify-center"
                               style={{ backgroundColor: theme.bg }}
                             >
-                              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: theme.accent }} />
+                              <span className="w-3 h-3 rounded-full" style={{ backgroundColor: theme.accent }} />
                             </span>
-                            <div>
-                              <div className="font-semibold text-[#EDEAE3]">{theme.name}</div>
-                              <div className="text-[11px] text-[#77777F]">{theme.desc}</div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[#EDEAE3] truncate">{theme.name}</div>
+                              <div className="text-[11px] text-[#77777F] truncate">{theme.desc}</div>
                             </div>
                           </div>
-                          {active && <Check className="w-4 h-4 text-[#C5A46D]" />}
+                          {active && <Check className="w-4 h-4 text-[#C5A46D] shrink-0" />}
                         </button>
                       );
                     })}

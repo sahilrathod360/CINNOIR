@@ -32,6 +32,7 @@ import MediaHorizontalRow from "@/components/media/MediaHorizontalRow";
 import AwardsSection from "@/components/media/AwardsSection";
 import AfterCreditsModal from "@/components/media/AfterCreditsModal";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
+import ExternalRatingsPanel from "@/components/media/ExternalRatingsPanel";
 import ReactionPicker from "@/components/community/ReactionPicker";
 import ReportModal from "@/components/community/ReportModal";
 import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
@@ -306,7 +307,7 @@ export default function MovieDetailClient({
         {movie.trailerUrl && (
           <button
             onClick={() => setIsTrailerOpen(true)}
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-3 px-6 py-3.5 rounded-full bg-[#17171B]/80 hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] backdrop-blur-xl border border-white/20 hover:border-[#C5A46D] font-semibold text-xs tracking-widest uppercase transition-all duration-300 hover:scale-105 shadow-[0_0_40px_rgba(0,0,0,0.8)] cursor-pointer"
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-2.5 px-5 py-3 rounded-full bg-[#09090B]/90 hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] border border-white/20 hover:border-[#C5A46D] font-semibold text-xs tracking-wider uppercase transition-colors cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>Watch Trailer</span>
@@ -506,40 +507,20 @@ export default function MovieDetailClient({
                   label="Your Personal Rating (5-Star Scale)"
                 />
 
-                {/* Clearly Separated External & Community Ratings */}
+                {/* External & Community Scores (TMDB + OMDb) */}
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="px-3.5 py-2 rounded-xl bg-[#09090B]/70 border border-white/8 text-xs">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#77777F] block">
-                      TMDB Score
-                    </span>
-                    <span className="font-mono font-bold text-[#EDEAE3]">
-                      {movie.communityRating ? `${Number(movie.communityRating * 2).toFixed(1)} / 10` : "N/A"}
-                    </span>
-                  </div>
-
-                  <div className="px-3.5 py-2 rounded-xl bg-[#09090B]/70 border border-white/8 text-xs">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#77777F] block">
-                      IMDb Rating
-                    </span>
-                    {movie.imdbId ? (
-                      <a
-                        href={`https://www.imdb.com/title/${movie.imdbId}/`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-mono font-semibold text-[#F5C518] hover:underline inline-flex items-center gap-1"
-                        title="Official IMDb API requires commercial licensing; click to view verified IMDb score directly"
-                      >
-                        <span>View on IMDb</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ) : (
-                      <span className="font-mono text-[#77777F]">Unavailable</span>
-                    )}
-                  </div>
+                  <ExternalRatingsPanel
+                    type="movie"
+                    tmdbId={movie.tmdbId}
+                    imdbId={movie.imdbId}
+                    tmdbScore={movie.communityRating}
+                    title={movie.title}
+                    year={movie.releaseYear}
+                  />
 
                   <button
                     onClick={() => setShowReviewForm(!showReviewForm)}
-                    className="px-4 py-2.5 rounded-xl bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                     <span>{showReviewForm ? "Close Editor" : "Write Critique"}</span>

@@ -386,7 +386,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         if (theme === "system" && typeof window !== "undefined") {
           activeTheme = window.matchMedia("(prefers-color-scheme: light)").matches
             ? "cinnoir-light"
-            : "cinnoir-dark";
+            : "midnight-teal";
         }
         if (typeof document !== "undefined") {
           document.documentElement.setAttribute("data-theme", activeTheme);

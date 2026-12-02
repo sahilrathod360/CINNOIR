@@ -42,17 +42,17 @@ export default function MediaHorizontalRow({
       <div className="flex items-end justify-between gap-3 mb-4 sm:mb-5 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-cinzel text-lg sm:text-2xl font-bold tracking-tight text-[#EDEAE3] break-words">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-[#EDEAE3]">
               {title}
             </h2>
             {badge && (
-              <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-[#722D35]/60 text-[#EDEAE3] border border-[#722D35]">
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-white/6 text-[#A1A1AA] border border-white/8">
                 {badge}
               </span>
             )}
           </div>
           {subtitle && (
-            <p className="text-xs sm:text-sm text-[#77777F] mt-1">{subtitle}</p>
+            <p className="text-xs text-[#8E8E98] mt-0.5">{subtitle}</p>
           )}
         </div>
 

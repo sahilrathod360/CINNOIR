@@ -4,12 +4,14 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight, Sparkles, Loader2 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 import { MediaItem } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 
 export default function HomePersonalizedDiscovery() {
+  const isHydrated = useHydrated();
   const { calculateLiveTasteProfile, currentUser } = useCinnoirStore();
-  const profile = calculateLiveTasteProfile();
+  const profile = isHydrated ? calculateLiveTasteProfile() : null;
 
   const [recommendedItems, setRecommendedItems] = useState<
     Array<{ media: MediaItem; reason: string }>

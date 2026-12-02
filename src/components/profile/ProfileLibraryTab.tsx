@@ -1,31 +1,82 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import Image from "next/image";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import MediaImage from "@/components/media/MediaImage";
 import {
   Film,
+  Tv,
   Star,
   Heart,
   MessageSquare,
-  Bookmark,
-  Sparkles,
   Upload,
   Search,
-  Filter,
-  Check,
   ChevronDown,
   ChevronUp,
   Loader2,
-  Calendar,
   X,
   ExternalLink,
-  RefreshCw,
   SlidersHorizontal,
+  Check,
 } from "lucide-react";
 import { UserLibraryItem } from "@/services/centralTasteEngine";
 import { LetterboxdImportPreview, LetterboxdParsedData } from "@/services/letterboxdImport";
+
+const BASE_COUNTRIES = ["India", "South Korea", "Japan", "United States", "United Kingdom", "Spain"];
+const LANGUAGE_DISPLAY_MAP: Record<string, string> = {
+  hi: "Hindi",
+  en: "English",
+  ko: "Korean",
+  ja: "Japanese",
+  es: "Spanish",
+  fr: "French",
+  de: "German",
+  ta: "Tamil",
+  te: "Telugu",
+  ml: "Malayalam",
+  kn: "Kannada",
+  mr: "Marathi",
+  bn: "Bengali",
+  zh: "Chinese",
+  cn: "Chinese",
+  it: "Italian",
+  pt: "Portuguese",
+  ru: "Russian",
+  as: "Assamese",
+  bs: "Bosnian",
+  da: "Danish",
+  fa: "Persian",
+  id: "Indonesian",
+  nl: "Dutch",
+  no: "Norwegian",
+  pa: "Punjabi",
+  sr: "Serbian",
+  sv: "Swedish",
+  th: "Thai",
+  tr: "Turkish",
+  ar: "Arabic",
+  pl: "Polish",
+};
+const normalizeLanguageName = (raw?: string): string => {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  const mapped = LANGUAGE_DISPLAY_MAP[trimmed.toLowerCase()];
+  return mapped || trimmed;
+};
+const BASE_LANGUAGES = ["Hindi", "English", "Korean", "Japanese", "Spanish"];
+const BASE_GENRES = [
+  "Crime",
+  "Thriller",
+  "Mystery",
+  "Drama",
+  "Action",
+  "Romance",
+  "Horror",
+  "Comedy",
+  "Sci-Fi",
+  "Documentary",
+];
+const PAGE_SIZE = 24;
 
 interface ProfileLibraryTabProps {
   isOwnProfile?: boolean;
@@ -40,11 +91,12 @@ export default function ProfileLibraryTab({
   initialOpenImport = false,
   onLibraryUpdated,
 }: ProfileLibraryTabProps) {
-  // Library items state
-  const [items, setItems] = useState<UserLibraryItem[]>([]);
+  // Library items state (full slice cached client-side for instant 0ms filtering/pagination)
+  const [allItems, setAllItems] = useState<UserLibraryItem[]>([]);
   const [stats, setStats] = useState({
     totalItems: 0,
     totalWatched: 0,
+    totalWatchedTV: 0,
     totalRatings: 0,
     totalReviews: 0,
     totalWatchlist: 0,
@@ -54,14 +106,23 @@ export default function ProfileLibraryTab({
   });
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
 
   // Filters state
-  const [statusFilter, setStatusFilter] = useState<"all" | "watched" | "watchlist" | "favorites" | "liked" | "reviews">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "watched" | "watchlist" | "favorites" | "liked" | "reviews">("watched");
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<"all" | "movie" | "tv">("all");
+  const [countryFilter, setCountryFilter] = useState<string>("all");
+  const [languageFilter, setLanguageFilter] = useState<string>("all");
+  const [genreFilter, setGenreFilter] = useState<string>("all");
+  const [ratingBucket, setRatingBucket] = useState<string>("all");
+  const [minRating, setMinRating] = useState<number | undefined>(undefined);
+  const [yearFrom, setYearFrom] = useState<string>("");
+  const [yearTo, setYearTo] = useState<string>("");
+  const [decadeFilter, setDecadeFilter] = useState<string>("all");
+  const [watchedYearFilter, setWatchedYearFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"watched_date" | "rating" | "release_year" | "title">("watched_date");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const [minRating, setMinRating] = useState<number | undefined>(undefined);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   // Expanded review state
   const [expandedReviewId, setExpandedReviewId] = useState<string | null>(null);
@@ -92,37 +153,314 @@ export default function ProfileLibraryTab({
   const [importError, setImportError] = useState<string | null>(null);
   const [replacementPrompt, setReplacementPrompt] = useState<{ existingCount: number; message: string } | null>(null);
 
-  // Fetch Library
+  // Fetch Library (load full user slice once per status tab for instant filtering across 100s/1000s of titles)
   const fetchLibrary = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         status: statusFilter,
-        sortBy,
-        sortOrder,
-        page: String(page),
-        pageSize: "24",
+        sortBy: "watched_date",
+        sortOrder: "desc",
+        page: "1",
+        pageSize: "1000",
+        enrichMeta: "true",
       });
-      if (searchQuery.trim()) params.set("search", searchQuery.trim());
-      if (minRating) params.set("minRating", String(minRating));
 
       const res = await fetch(`/api/user/library?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setItems(data.items || []);
-        setTotalPages(data.totalPages || 1);
-        if (data.stats) setStats(data.stats);
+        setAllItems(data.items || []);
+        if (data.stats) setStats((prev) => ({ ...prev, ...data.stats }));
+        setLoading(false);
+
+        // Progressive background metadata enrichment if user has >45 uncached titles
+        let remaining = Number(data.unenrichedRemaining || 0);
+        let pass = 0;
+        while (remaining > 0 && pass < 8) {
+          pass += 1;
+          const nextRes = await fetch(`/api/user/library?${params.toString()}`);
+          if (!nextRes.ok) break;
+          const nextData = await nextRes.json();
+          if (Array.isArray(nextData.items)) {
+            setAllItems(nextData.items);
+          }
+          const nextRemaining = Number(nextData.unenrichedRemaining || 0);
+          if (nextRemaining >= remaining) break;
+          remaining = nextRemaining;
+        }
       }
     } catch (err) {
       console.error("Failed to fetch library:", err);
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, searchQuery, sortBy, sortOrder, minRating, page]);
+  }, [statusFilter]);
 
   useEffect(() => {
     fetchLibrary();
   }, [fetchLibrary]);
+
+  // Dynamic filter options derived from actual library metadata + core presets
+  const countryOptions = useMemo(() => {
+    const present = new Set<string>();
+    allItems.forEach((it) => {
+      if (it.country) present.add(it.country);
+    });
+    const extras = Array.from(present)
+      .filter((c) => !BASE_COUNTRIES.some((b) => b.toLowerCase() === c.toLowerCase()))
+      .sort();
+    return [...BASE_COUNTRIES, ...extras];
+  }, [allItems]);
+
+  const languageOptions = useMemo(() => {
+    const present = new Set<string>();
+    allItems.forEach((it) => {
+      if (it.language) present.add(normalizeLanguageName(it.language));
+    });
+    const extras = Array.from(present)
+      .filter((l) => !BASE_LANGUAGES.some((b) => b.toLowerCase() === l.toLowerCase()))
+      .sort();
+    return [...BASE_LANGUAGES, ...extras];
+  }, [allItems]);
+
+  const genreOptions = useMemo(() => {
+    const present = new Set<string>();
+    allItems.forEach((it) => {
+      (it.genres || []).forEach((g) => present.add(g));
+    });
+    const extras = Array.from(present)
+      .filter((g) => !BASE_GENRES.some((b) => b.toLowerCase() === g.toLowerCase()))
+      .sort();
+    return [...BASE_GENRES, ...extras];
+  }, [allItems]);
+
+  const watchedYearOptions = useMemo(() => {
+    const years = new Set<number>();
+    allItems.forEach((it) => {
+      if (it.watchedDate) {
+        const y = new Date(it.watchedDate).getFullYear();
+        if (Number.isFinite(y) && y > 1900) years.add(y);
+      }
+    });
+    return Array.from(years).sort((a, b) => b - a);
+  }, [allItems]);
+
+  // Filtered & sorted items
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const yFrom = yearFrom ? parseInt(yearFrom, 10) : undefined;
+    const yTo = yearTo ? parseInt(yearTo, 10) : undefined;
+    const wYear = watchedYearFilter !== "all" ? parseInt(watchedYearFilter, 10) : undefined;
+
+    const list = allItems.filter((item) => {
+      // Strict watched correctness when browsing watched tab
+      if (statusFilter === "watched") {
+        const genuinelyWatched =
+          Boolean(item.isWatched) ||
+          (typeof item.rating === "number" && item.rating > 0) ||
+          Boolean(item.watchedDate);
+        if (!genuinelyWatched) return false;
+      }
+
+      if (mediaTypeFilter !== "all" && item.mediaType !== mediaTypeFilter) return false;
+
+      if (countryFilter !== "all") {
+        if (!item.country || item.country.toLowerCase() !== countryFilter.toLowerCase()) return false;
+      }
+
+      if (languageFilter !== "all") {
+        if (!item.language || normalizeLanguageName(item.language).toLowerCase() !== languageFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      if (genreFilter !== "all") {
+        const gLower = genreFilter.toLowerCase();
+        const normalizedGenreMatch = (g: string) => {
+          const gl = g.toLowerCase();
+          if (gLower === "sci-fi") return gl === "sci-fi" || gl === "science fiction" || gl === "sci-fi & fantasy";
+          return gl === gLower;
+        };
+        if (!(item.genres || []).some(normalizedGenreMatch)) return false;
+      }
+
+      if (ratingBucket !== "all") {
+        const r = item.rating;
+        if (ratingBucket === "unrated") {
+          if (typeof r === "number" && r > 0) return false;
+        } else if (typeof r !== "number" || r <= 0) {
+          return false;
+        } else if (ratingBucket === "0-1" && (r < 0 || r > 1)) return false;
+        else if (ratingBucket === "1-2" && (r <= 1 || r > 2)) return false;
+        else if (ratingBucket === "2-3" && (r <= 2 || r > 3)) return false;
+        else if (ratingBucket === "3-4" && (r <= 3 || r > 4)) return false;
+        else if (ratingBucket === "4-5" && (r <= 4 || r > 5)) return false;
+      }
+
+      if (minRating && (!item.rating || item.rating < minRating)) return false;
+
+      if (yFrom && Number.isFinite(yFrom) && (!item.releaseYear || item.releaseYear < yFrom)) return false;
+      if (yTo && Number.isFinite(yTo) && (!item.releaseYear || item.releaseYear > yTo)) return false;
+
+      if (decadeFilter !== "all") {
+        if (!item.releaseYear) return false;
+        if (decadeFilter === "classic") {
+          if (item.releaseYear >= 1980) return false;
+        } else {
+          const dec = parseInt(decadeFilter, 10);
+          if (Number.isFinite(dec) && (item.releaseYear < dec || item.releaseYear >= dec + 10)) return false;
+        }
+      }
+
+      if (wYear && Number.isFinite(wYear)) {
+        if (!item.watchedDate) return false;
+        if (new Date(item.watchedDate).getFullYear() !== wYear) return false;
+      }
+
+      if (q) {
+        const inTitle = item.title?.toLowerCase().includes(q);
+        const inOrig = item.originalTitle?.toLowerCase().includes(q);
+        const inDir = item.directors?.some((d) => d.toLowerCase().includes(q));
+        const inAct = item.actors?.some((a) => a.toLowerCase().includes(q));
+        if (!inTitle && !inOrig && !inDir && !inAct) return false;
+      }
+
+      return true;
+    });
+
+    const sorted = [...list].sort((a, b) => {
+      const dir = sortOrder === "asc" ? 1 : -1;
+      if (sortBy === "rating") {
+        const ra = a.rating ?? -1;
+        const rb = b.rating ?? -1;
+        if (ra !== rb) return (ra - rb) * dir;
+      } else if (sortBy === "release_year") {
+        const ya = a.releaseYear ?? 0;
+        const yb = b.releaseYear ?? 0;
+        if (ya !== yb) return (ya - yb) * dir;
+      } else if (sortBy === "title") {
+        return a.title.localeCompare(b.title) * dir;
+      } else {
+        const da = a.watchedDate ? new Date(a.watchedDate).getTime() : 0;
+        const db = b.watchedDate ? new Date(b.watchedDate).getTime() : 0;
+        if (da !== db) return (da - db) * dir;
+      }
+      return a.title.localeCompare(b.title);
+    });
+
+    return sorted;
+  }, [
+    allItems,
+    statusFilter,
+    mediaTypeFilter,
+    countryFilter,
+    languageFilter,
+    genreFilter,
+    ratingBucket,
+    minRating,
+    yearFrom,
+    yearTo,
+    decadeFilter,
+    watchedYearFilter,
+    searchQuery,
+    sortBy,
+    sortOrder,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const items = useMemo(
+    () => filteredItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredItems, page]
+  );
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; clear: () => void }> = [];
+    if (mediaTypeFilter !== "all") {
+      chips.push({
+        key: "mediaType",
+        label: mediaTypeFilter === "movie" ? "Movies" : "TV Shows",
+        clear: () => setMediaTypeFilter("all"),
+      });
+    }
+    if (countryFilter !== "all") {
+      chips.push({ key: "country", label: `Country: ${countryFilter}`, clear: () => setCountryFilter("all") });
+    }
+    if (languageFilter !== "all") {
+      chips.push({ key: "language", label: `Lang: ${languageFilter}`, clear: () => setLanguageFilter("all") });
+    }
+    if (genreFilter !== "all") {
+      chips.push({ key: "genre", label: `Genre: ${genreFilter}`, clear: () => setGenreFilter("all") });
+    }
+    if (ratingBucket !== "all") {
+      chips.push({
+        key: "ratingBucket",
+        label: ratingBucket === "unrated" ? "Unrated" : `Rating: ${ratingBucket}★`,
+        clear: () => setRatingBucket("all"),
+      });
+    }
+    if (minRating) {
+      chips.push({ key: "minRating", label: `Min: ${minRating}★`, clear: () => setMinRating(undefined) });
+    }
+    if (yearFrom || yearTo) {
+      chips.push({
+        key: "yearRange",
+        label: `Year: ${yearFrom || "…"}–${yearTo || "…"}`,
+        clear: () => {
+          setYearFrom("");
+          setYearTo("");
+        },
+      });
+    }
+    if (decadeFilter !== "all") {
+      chips.push({
+        key: "decade",
+        label: decadeFilter === "classic" ? "Pre-1980" : `${decadeFilter}s`,
+        clear: () => setDecadeFilter("all"),
+      });
+    }
+    if (watchedYearFilter !== "all") {
+      chips.push({
+        key: "watchedYear",
+        label: `Watched: ${watchedYearFilter}`,
+        clear: () => setWatchedYearFilter("all"),
+      });
+    }
+    if (searchQuery.trim()) {
+      chips.push({
+        key: "search",
+        label: `"${searchQuery.trim()}"`,
+        clear: () => setSearchQuery(""),
+      });
+    }
+    return chips;
+  }, [
+    mediaTypeFilter,
+    countryFilter,
+    languageFilter,
+    genreFilter,
+    ratingBucket,
+    minRating,
+    yearFrom,
+    yearTo,
+    decadeFilter,
+    watchedYearFilter,
+    searchQuery,
+  ]);
+
+  const clearAllFilters = () => {
+    setMediaTypeFilter("all");
+    setCountryFilter("all");
+    setLanguageFilter("all");
+    setGenreFilter("all");
+    setRatingBucket("all");
+    setMinRating(undefined);
+    setYearFrom("");
+    setYearTo("");
+    setDecadeFilter("all");
+    setWatchedYearFilter("all");
+    setSearchQuery("");
+    setPage(1);
+  };
 
   // Handle Archive File Selection
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -212,134 +550,261 @@ export default function ProfileLibraryTab({
   };
 
   return (
-    <div className="space-y-8 animate-fade-in">
-      {/* 1. Header Metrics Banner */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-[#17171B] border border-white/8 space-y-6 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-[#C5A46D]/5 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[#C5A46D] text-xs font-mono uppercase tracking-widest">
-              <Film className="w-4 h-4" />
-              <span>Personal Cinematic Vault</span>
-            </div>
-            <h2 className="font-cinzel text-2xl sm:text-3xl font-bold text-[#EDEAE3]">
-              My Film Library
-            </h2>
-            <p className="text-xs text-[#77777F] max-w-xl">
-              Your genuine cinematic journey—every rated masterpiece, reviewed revelation, diary entry, and watchlist ambition.
-            </p>
-          </div>
-
-          {isOwnProfile && (
-            <button
-              onClick={() => setIsImportModalOpen(true)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs tracking-wider uppercase transition-all shadow-md cursor-pointer self-start sm:self-auto"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Import Letterboxd Archive</span>
-            </button>
-          )}
+    <div className="space-y-6 min-w-0 max-w-full overflow-x-clip">
+      {/* 1. Compact Library Header & Import Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-white/8">
+        <div>
+          <h2 className="font-cinzel text-lg sm:text-xl font-bold text-[#EDEAE3]">
+            My Film Library
+          </h2>
+          <p className="text-xs text-[#77777F]">
+            Browse, search, and filter your watched films, series, ratings, and reviews.
+          </p>
         </div>
 
-        {/* Metric Badges */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 pt-2">
-          <div className="p-3.5 rounded-2xl bg-[#09090B] border border-white/5 space-y-0.5">
-            <span className="text-[10px] font-mono uppercase text-[#77777F]">Watched</span>
-            <div className="text-xl font-cinzel font-bold text-[#EDEAE3]">{stats.totalWatched}</div>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-[#09090B] border border-white/5 space-y-0.5">
-            <span className="text-[10px] font-mono uppercase text-[#77777F]">Rated</span>
-            <div className="text-xl font-cinzel font-bold text-[#C5A46D] flex items-center gap-1">
-              <Star className="w-4 h-4 fill-[#C5A46D]" />
-              <span>{stats.totalRatings}</span>
-            </div>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-[#09090B] border border-white/5 space-y-0.5">
-            <span className="text-[10px] font-mono uppercase text-[#77777F]">Reviews</span>
-            <div className="text-xl font-cinzel font-bold text-[#EDEAE3]">{stats.totalReviews}</div>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-[#09090B] border border-white/5 space-y-0.5">
-            <span className="text-[10px] font-mono uppercase text-[#77777F]">Watchlist</span>
-            <div className="text-xl font-cinzel font-bold text-[#EDEAE3]">{stats.totalWatchlist}</div>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-[#09090B] border border-white/5 space-y-0.5">
-            <span className="text-[10px] font-mono uppercase text-[#77777F]">Favorites</span>
-            <div className="text-xl font-cinzel font-bold text-[#C5A46D]">{stats.totalFavorites}</div>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-[#09090B] border border-white/5 space-y-0.5">
-            <span className="text-[10px] font-mono uppercase text-[#77777F]">Mean Rating</span>
-            <div className="text-xl font-cinzel font-bold text-[#EDEAE3]">
-              {stats.averageRating > 0 ? `${stats.averageRating}★` : "—"}
-            </div>
-          </div>
-        </div>
+        {isOwnProfile && (
+          <button
+            onClick={() => setIsImportModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Import Letterboxd (.zip)</span>
+          </button>
+        )}
       </div>
 
       {/* 2. Search & Filter Bar */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-        {/* Status Category Pills */}
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-[#17171B] border border-white/8 overflow-x-auto no-scrollbar">
-          {[
-            { id: "all", label: `All (${stats.totalItems})` },
-            { id: "watched", label: `Watched (${stats.totalWatched})` },
-            { id: "reviews", label: `Reviews (${stats.totalReviews})` },
-            { id: "watchlist", label: `Watchlist (${stats.totalWatchlist})` },
-            { id: "favorites", label: `Favorites (${stats.totalFavorites})` },
-            { id: "liked", label: `Liked (${stats.totalLiked})` },
-          ].map((cat) => (
+      <div className="space-y-3 min-w-0 max-w-full">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 min-w-0 max-w-full">
+          {/* Status Category Pills */}
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#17171B] border border-white/8 overflow-x-auto no-scrollbar max-w-full min-w-0">
+            {[
+              { id: "watched", label: `Watched (${stats.totalWatched + (stats.totalWatchedTV || 0)})` },
+              { id: "all", label: `All (${stats.totalItems})` },
+              { id: "reviews", label: `Reviews (${stats.totalReviews})` },
+              { id: "watchlist", label: `Watchlist (${stats.totalWatchlist})` },
+              { id: "favorites", label: `Favorites (${stats.totalFavorites})` },
+              { id: "liked", label: `Liked (${stats.totalLiked})` },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                onClick={() => {
+                  setStatusFilter(cat.id as any);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                  statusFilter === cat.id
+                    ? "bg-[#C5A46D] text-[#09090B] font-bold shadow-sm"
+                    : "text-[#77777F] hover:text-[#EDEAE3]"
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Media Type Switcher (All / Movies / TV Shows) + Search + Mobile Filter Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center p-1 rounded-xl bg-[#17171B] border border-white/8">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "movie", label: "Movies" },
+                  { id: "tv", label: "TV Shows" },
+                ] as const
+              ).map((mt) => (
+                <button
+                  key={mt.id}
+                  type="button"
+                  onClick={() => {
+                    setMediaTypeFilter(mt.id);
+                    setPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                    mediaTypeFilter === mt.id
+                      ? "bg-[#C5A46D] text-[#09090B]"
+                      : "text-[#77777F] hover:text-[#EDEAE3]"
+                  }`}
+                >
+                  {mt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative min-w-[180px] flex-1 sm:flex-initial">
+              <Search className="w-3.5 h-3.5 text-[#77777F] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Title, original, director, actor..."
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]/60"
+              />
+            </div>
+
             <button
-              key={cat.id}
-              onClick={() => {
-                setStatusFilter(cat.id as any);
-                setPage(1);
-              }}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-medium uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                statusFilter === cat.id
-                  ? "bg-[#C5A46D] text-[#09090B] font-bold shadow-sm"
-                  : "text-[#77777F] hover:text-[#EDEAE3]"
-              }`}
+              type="button"
+              onClick={() => setShowMobileFilters((p) => !p)}
+              className="lg:hidden px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] flex items-center gap-1.5 cursor-pointer"
             >
-              {cat.label}
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#C5A46D]" />
+              <span>Filters{activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}</span>
             </button>
-          ))}
+          </div>
         </div>
 
-        {/* Search & Sort Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Search Box */}
-          <div className="relative min-w-[200px] flex-1 sm:flex-initial">
-            <Search className="w-3.5 h-3.5 text-[#77777F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+        {/* Compact Multi-Facet Filter Bar (Always visible on desktop, collapsible on mobile) */}
+        <div
+          className={`${
+            showMobileFilters ? "grid" : "hidden lg:grid"
+          } grid-cols-2 sm:grid-cols-3 lg:grid-cols-8 gap-2 p-3 rounded-2xl bg-[#17171B]/90 border border-white/8`}
+        >
+          {/* Country */}
+          <select
+            aria-label="Filter by country"
+            value={countryFilter}
+            onChange={(e) => {
+              setCountryFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
+          >
+            <option value="all">All Countries</option>
+            {countryOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          {/* Language */}
+          <select
+            aria-label="Filter by language"
+            value={languageFilter}
+            onChange={(e) => {
+              setLanguageFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
+          >
+            <option value="all">All Languages</option>
+            {languageOptions.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+
+          {/* Genre */}
+          <select
+            aria-label="Filter by genre"
+            value={genreFilter}
+            onChange={(e) => {
+              setGenreFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
+          >
+            <option value="all">All Genres</option>
+            {genreOptions.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+
+          {/* User Rating Bucket */}
+          <select
+            aria-label="Filter by user rating range"
+            value={ratingBucket}
+            onChange={(e) => {
+              setRatingBucket(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
+          >
+            <option value="all">Any Rating</option>
+            <option value="4-5">4–5 ★</option>
+            <option value="3-4">3–4 ★</option>
+            <option value="2-3">2–3 ★</option>
+            <option value="1-2">1–2 ★</option>
+            <option value="0-1">0–1 ★</option>
+            <option value="unrated">Unrated</option>
+          </select>
+
+          {/* Decade */}
+          <select
+            aria-label="Filter by decade"
+            value={decadeFilter}
+            onChange={(e) => {
+              setDecadeFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
+          >
+            <option value="all">All Decades</option>
+            <option value="2020">2020s</option>
+            <option value="2010">2010s</option>
+            <option value="2000">2000s</option>
+            <option value="1990">1990s</option>
+            <option value="1980">1980s</option>
+            <option value="classic">Pre-1980</option>
+          </select>
+
+          {/* Release Year Range */}
+          <div className="flex items-center gap-1">
             <input
-              type="text"
-              value={searchQuery}
+              type="number"
+              min={1900}
+              max={2030}
+              value={yearFrom}
               onChange={(e) => {
-                setSearchQuery(e.target.value);
+                setYearFrom(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search library title..."
-              className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]/60"
+              placeholder="From"
+              aria-label="Release year from"
+              className="w-1/2 px-2 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]/60"
+            />
+            <input
+              type="number"
+              min={1900}
+              max={2030}
+              value={yearTo}
+              onChange={(e) => {
+                setYearTo(e.target.value);
+                setPage(1);
+              }}
+              placeholder="To"
+              aria-label="Release year to"
+              className="w-1/2 px-2 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]/60"
             />
           </div>
 
-          {/* Min Rating Filter */}
+          {/* Watched Year */}
           <select
-            value={minRating ?? ""}
+            aria-label="Filter by watched year"
+            value={watchedYearFilter}
             onChange={(e) => {
-              setMinRating(e.target.value ? Number(e.target.value) : undefined);
+              setWatchedYearFilter(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
+            className="px-2.5 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
           >
-            <option value="">Any Rating</option>
-            <option value="4.5">4.5★ Masterpieces</option>
-            <option value="4.0">4.0★ and above</option>
-            <option value="3.5">3.5★ and above</option>
-            <option value="3.0">3.0★ and above</option>
+            <option value="all">Watched Year</option>
+            {watchedYearOptions.map((y) => (
+              <option key={y} value={String(y)}>
+                {y}
+              </option>
+            ))}
           </select>
 
           {/* Sort Selector */}
           <select
+            aria-label="Sort library"
             value={`${sortBy}-${sortOrder}`}
             onChange={(e) => {
               const [sb, so] = e.target.value.split("-") as [any, any];
@@ -347,15 +812,48 @@ export default function ProfileLibraryTab({
               setSortOrder(so);
               setPage(1);
             }}
-            className="px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
+            className="px-2.5 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/60 cursor-pointer"
           >
             <option value="watched_date-desc">Recently Watched</option>
+            <option value="release_year-desc">Newest Release</option>
+            <option value="release_year-asc">Oldest Release</option>
             <option value="rating-desc">Highest Rated</option>
             <option value="rating-asc">Lowest Rated</option>
-            <option value="release_year-desc">Release Year (Newest)</option>
-            <option value="release_year-asc">Release Year (Oldest)</option>
-            <option value="title-asc">Title (A-Z)</option>
+            <option value="title-asc">Title (A–Z)</option>
           </select>
+        </div>
+
+        {/* Active Filter Chips + Matching Count */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-mono text-[#A1A1AA] mr-1">
+              {filteredItems.length} {filteredItems.length === 1 ? "title" : "titles"}
+            </span>
+            {activeFilterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => {
+                  chip.clear();
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/35 text-[#C5A46D] text-[11px] hover:bg-[#C5A46D]/25 cursor-pointer"
+              >
+                <span>{chip.label}</span>
+                <X className="w-3 h-3" />
+              </button>
+            ))}
+          </div>
+
+          {activeFilterChips.length > 0 && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-[11px] font-mono text-[#C5A46D] hover:underline cursor-pointer"
+            >
+              Clear All Filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -368,23 +866,33 @@ export default function ProfileLibraryTab({
           </p>
         </div>
       ) : items.length === 0 ? (
-        <div className="p-16 rounded-3xl bg-[#17171B]/50 border border-white/8 text-center space-y-4">
+        <div className="p-14 rounded-3xl bg-[#17171B]/50 border border-white/8 text-center space-y-4">
           <Film className="w-12 h-12 text-[#77777F] mx-auto opacity-50" />
-          <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">No Titles Found</h3>
+          <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">No Matching Titles</h3>
           <p className="text-xs text-[#77777F] max-w-md mx-auto">
-            {searchQuery || minRating
-              ? "No films match your search and rating criteria. Try adjusting your filters."
+            {activeFilterChips.length > 0
+              ? "No titles match your selected filters and search query."
               : isOwnProfile
               ? "Your personal library is empty. Import your Letterboxd archive or rate films across CINNOIR to start building your vault."
-              : "This curator's library does not contain any films matching this category."}
+              : "This curator's library does not contain any titles matching this category."}
           </p>
-          {isOwnProfile && !searchQuery && (
+          {activeFilterChips.length > 0 ? (
             <button
-              onClick={() => setIsImportModalOpen(true)}
+              type="button"
+              onClick={clearAllFilters}
               className="px-5 py-2.5 rounded-xl bg-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wider uppercase cursor-pointer"
             >
-              Import Letterboxd Archive
+              Clear All Filters
             </button>
+          ) : (
+            isOwnProfile && (
+              <button
+                onClick={() => setIsImportModalOpen(true)}
+                className="px-5 py-2.5 rounded-xl bg-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wider uppercase cursor-pointer"
+              >
+                Import Letterboxd Archive
+              </button>
+            )
           )}
         </div>
       ) : (
@@ -397,7 +905,7 @@ export default function ProfileLibraryTab({
             return (
               <div
                 key={item.id}
-                className="group relative flex flex-col rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-all overflow-hidden shadow-sm"
+                className="group relative flex flex-col rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-colors overflow-hidden shadow-sm"
               >
                 {/* Poster / Backdrop */}
                 <Link
@@ -420,6 +928,19 @@ export default function ProfileLibraryTab({
                     className="object-cover group-hover:scale-105 transition-transform duration-300"
                   />
 
+                  {/* Media Type Pill (top-right) */}
+                  <span className="absolute top-2 right-2 z-10 px-1.5 py-0.5 rounded bg-[#09090B]/90 border border-white/10 text-[9px] font-mono uppercase text-[#EDEAE3] flex items-center gap-1">
+                    {item.mediaType === "tv" ? (
+                      <>
+                        <Tv className="w-2.5 h-2.5 text-[#DFCA9F]" /> TV
+                      </>
+                    ) : (
+                      <>
+                        <Film className="w-2.5 h-2.5 text-[#C5A46D]" /> Film
+                      </>
+                    )}
+                  </span>
+
                   {/* Badges Over Poster */}
                   <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
                     {item.isFavorite && (
@@ -436,7 +957,7 @@ export default function ProfileLibraryTab({
 
                   {/* Rating Tag */}
                   {item.rating && (
-                    <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-lg bg-black/80 backdrop-blur-md border border-[#C5A46D]/40 text-[#C5A46D] font-mono text-[10px] font-bold flex items-center gap-1 z-10">
+                    <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-lg bg-[#09090B]/90 border border-[#C5A46D]/40 text-[#C5A46D] font-mono text-[10px] font-bold flex items-center gap-1 z-10">
                       <Star className="w-2.5 h-2.5 fill-[#C5A46D]" />
                       <span>{item.rating.toFixed(1)}</span>
                     </div>
@@ -457,6 +978,20 @@ export default function ProfileLibraryTab({
                         <span>{new Date(item.watchedDate).toLocaleDateString(undefined, { month: "short", year: "numeric" })}</span>
                       )}
                     </div>
+                    {(item.country || (item.genres && item.genres.length > 0)) && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        {item.country && (
+                          <span className="px-1.5 py-0.5 rounded bg-white/5 text-[9px] text-[#A1A1AA] truncate max-w-[90px]">
+                            {item.country}
+                          </span>
+                        )}
+                        {item.genres?.[0] && (
+                          <span className="px-1.5 py-0.5 rounded bg-white/5 text-[9px] text-[#A1A1AA] truncate max-w-[80px]">
+                            {item.genres[0]}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Review Snippet Toggle */}

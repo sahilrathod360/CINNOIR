@@ -151,37 +151,37 @@ export default function Cinematic3DHero({ featuredItems = [] }: Cinematic3DHeroP
             {/* Poster Composition */}
             <Link
               href={`/${activeMedia.type}/${activeMedia.slug}`}
-              className="hidden sm:block relative w-40 lg:w-48 aspect-[2/3] rounded-2xl overflow-hidden border border-[#C5A46D]/40 shadow-[0_24px_60px_rgba(0,0,0,0.9),0_0_25px_rgba(197,164,109,0.18)] shrink-0 group ring-1 ring-white/10"
+              className="hidden sm:block relative w-36 lg:w-44 aspect-[2/3] rounded-lg overflow-hidden border border-white/15 shrink-0 group"
             >
               <Image
                 src={activeMedia.posterUrl}
                 alt={activeMedia.title}
                 fill
                 unoptimized={activeMedia.posterUrl.includes("image.tmdb.org")}
-                sizes="192px"
-                className="object-cover group-hover:scale-105 transition-transform duration-500"
+                sizes="176px"
+                className="object-cover"
               />
             </Link>
 
             {/* Title, Metadata & Synopsis */}
-            <div className="space-y-4 cinnoir-on-backdrop">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-mono uppercase tracking-widest">
+            <div className="space-y-3 cinnoir-on-backdrop">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#A1A1AA]">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/10 text-[#EDEAE3] text-[11px] font-medium">
                   {activeMedia.type === "tv" ? <Tv className="w-3 h-3" /> : <Film className="w-3 h-3" />}
-                  <span>{activeMedia.type === "tv" ? "Featured Series" : "Featured Film"}</span>
+                  <span>{activeMedia.type === "tv" ? "Series" : "Film"}</span>
                 </span>
 
-                <span className="text-xs font-mono text-[#EDEAE3]/80">{activeMedia.releaseYear}</span>
+                <span>{activeMedia.releaseYear}</span>
 
                 {activeMedia.communityRating > 0 && (
-                  <span className="inline-flex items-center gap-1 text-xs font-mono text-[#C5A46D]">
+                  <span className="inline-flex items-center gap-1 text-[#C5A46D] tabular-nums">
                     <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
                     <span>{(activeMedia.communityRating * 2).toFixed(1)} TMDB</span>
                   </span>
                 )}
               </div>
 
-              <h1 className="font-cinzel text-3xl sm:text-5xl lg:text-6xl font-bold text-[#EDEAE3] leading-[1.08] tracking-tight">
+              <h1 className="font-cinzel text-3xl sm:text-4xl lg:text-5xl font-bold text-[#EDEAE3] leading-[1.1] tracking-tight">
                 {activeMedia.title}
               </h1>
 

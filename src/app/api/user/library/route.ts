@@ -37,6 +37,172 @@ type LibraryDbRow = LibraryAggregateRow & {
   updated_at: string;
 };
 
+type CachedItemMeta = {
+  timestamp: number;
+  originalTitle?: string;
+  country?: string;
+  language?: string;
+  directors?: string[];
+  actors?: string[];
+};
+
+const LIBRARY_META_CACHE = new Map<string, CachedItemMeta>();
+const LIBRARY_META_TTL_MS = 24 * 60 * 60 * 1000;
+
+function applyCachedMeta(item: UserLibraryItem): void {
+  if (!item.tmdbId) return;
+  const cached = LIBRARY_META_CACHE.get(`${item.mediaType}:${item.tmdbId}`);
+  if (!cached || Date.now() - cached.timestamp > LIBRARY_META_TTL_MS) return;
+  if (!item.originalTitle && cached.originalTitle) item.originalTitle = cached.originalTitle;
+  if (!item.country && cached.country) item.country = cached.country;
+  if (!item.language && cached.language) item.language = cached.language;
+  if ((!item.directors || item.directors.length === 0) && cached.directors) item.directors = cached.directors;
+  if ((!item.actors || item.actors.length === 0) && cached.actors) item.actors = cached.actors;
+}
+
+async function enrichItemsMetadata(items: UserLibraryItem[], maxToFetch = 45): Promise<number> {
+  items.forEach(applyCachedMeta);
+  const allMissing = items.filter((it) => it.tmdbId && (!it.country || !it.language));
+  const needsMeta = allMissing.slice(0, maxToFetch);
+
+  if (needsMeta.length === 0) return 0;
+
+  await Promise.allSettled(
+    needsMeta.map(async (item) => {
+      if (!item.tmdbId) return;
+      if (item.mediaType === "tv") {
+        const det = await MediaDataService.getTVDetails(String(item.tmdbId));
+        if (det?.show) {
+          const meta: CachedItemMeta = {
+            timestamp: Date.now(),
+            originalTitle: det.show.originalTitle,
+            country: det.show.country,
+            language: det.show.language,
+            directors: det.show.director ? [det.show.director] : [],
+            actors: (det.show.cast || []).slice(0, 5).map((c) => c.name),
+          };
+          LIBRARY_META_CACHE.set(`tv:${item.tmdbId}`, meta);
+          applyCachedMeta(item);
+        }
+      } else {
+        const det = await MediaDataService.getMovieDetails(String(item.tmdbId));
+        if (det?.movie) {
+          const meta: CachedItemMeta = {
+            timestamp: Date.now(),
+            originalTitle: det.movie.originalTitle,
+            country: det.movie.country,
+            language: det.movie.language,
+            directors: det.movie.director ? [det.movie.director] : [],
+            actors: (det.movie.cast || []).slice(0, 5).map((c) => c.name),
+          };
+          LIBRARY_META_CACHE.set(`movie:${item.tmdbId}`, meta);
+          applyCachedMeta(item);
+        }
+      }
+    })
+  );
+
+  return Math.max(0, allMissing.length - needsMeta.length);
+}
+
+function matchesLibraryFilters(
+  item: UserLibraryItem,
+  filters: {
+    mediaType?: string;
+    country?: string;
+    language?: string;
+    genre?: string;
+    ratingBucket?: string;
+    minRating?: number;
+    yearFrom?: number;
+    yearTo?: number;
+    decade?: string;
+    watchedYear?: number;
+    search?: string;
+  }
+): boolean {
+  if (filters.mediaType === "movie" && item.mediaType !== "movie") return false;
+  if (filters.mediaType === "tv" && item.mediaType !== "tv") return false;
+
+  if (filters.country && filters.country !== "all") {
+    if (!item.country || item.country.toLowerCase() !== filters.country.toLowerCase()) {
+      return false;
+    }
+  }
+
+  if (filters.language && filters.language !== "all") {
+    if (!item.language || item.language.toLowerCase() !== filters.language.toLowerCase()) {
+      return false;
+    }
+  }
+
+  if (filters.genre && filters.genre !== "all") {
+    const gLower = filters.genre.toLowerCase();
+    if (!item.genres.some((g) => g.toLowerCase() === gLower)) {
+      return false;
+    }
+  }
+
+  if (filters.ratingBucket && filters.ratingBucket !== "all") {
+    const r = item.rating;
+    if (filters.ratingBucket === "unrated") {
+      if (typeof r === "number" && r > 0) return false;
+    } else if (typeof r !== "number" || r <= 0) {
+      return false;
+    } else if (filters.ratingBucket === "0-1") {
+      if (r < 0 || r > 1) return false;
+    } else if (filters.ratingBucket === "1-2") {
+      if (r <= 1 || r > 2) return false;
+    } else if (filters.ratingBucket === "2-3") {
+      if (r <= 2 || r > 3) return false;
+    } else if (filters.ratingBucket === "3-4") {
+      if (r <= 3 || r > 4) return false;
+    } else if (filters.ratingBucket === "4-5") {
+      if (r <= 4 || r > 5) return false;
+    }
+  }
+
+  if (filters.minRating && (!item.rating || item.rating < filters.minRating)) {
+    return false;
+  }
+
+  if (filters.yearFrom && (!item.releaseYear || item.releaseYear < filters.yearFrom)) {
+    return false;
+  }
+  if (filters.yearTo && (!item.releaseYear || item.releaseYear > filters.yearTo)) {
+    return false;
+  }
+
+  if (filters.decade && filters.decade !== "all") {
+    if (!item.releaseYear) return false;
+    if (filters.decade === "classic") {
+      if (item.releaseYear >= 1980) return false;
+    } else {
+      const dec = parseInt(filters.decade, 10);
+      if (Number.isFinite(dec) && (item.releaseYear < dec || item.releaseYear >= dec + 10)) {
+        return false;
+      }
+    }
+  }
+
+  if (filters.watchedYear) {
+    if (!item.watchedDate) return false;
+    const wy = new Date(item.watchedDate).getFullYear();
+    if (wy !== filters.watchedYear) return false;
+  }
+
+  if (filters.search) {
+    const q = filters.search.toLowerCase();
+    const inTitle = item.title?.toLowerCase().includes(q);
+    const inOrig = item.originalTitle?.toLowerCase().includes(q);
+    const inDirector = item.directors?.some((d) => d.toLowerCase().includes(q));
+    const inActor = item.actors?.some((a) => a.toLowerCase().includes(q));
+    if (!inTitle && !inOrig && !inDirector && !inActor) return false;
+  }
+
+  return true;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
@@ -51,9 +217,18 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || "all";
+    const mediaType = searchParams.get("mediaType") || "all";
+    const country = searchParams.get("country")?.trim() || "";
+    const language = searchParams.get("language")?.trim() || "";
     const search = searchParams.get("search")?.toLowerCase().trim() || "";
     const genre = searchParams.get("genre")?.trim() || "";
+    const ratingBucket = searchParams.get("ratingBucket")?.trim() || "";
     const minRating = searchParams.get("minRating") ? parseFloat(searchParams.get("minRating")!) : undefined;
+    const yearFrom = searchParams.get("yearFrom") ? parseInt(searchParams.get("yearFrom")!, 10) : undefined;
+    const yearTo = searchParams.get("yearTo") ? parseInt(searchParams.get("yearTo")!, 10) : undefined;
+    const decade = searchParams.get("decade")?.trim() || "";
+    const watchedYear = searchParams.get("watchedYear") ? parseInt(searchParams.get("watchedYear")!, 10) : undefined;
+    const enrichMeta = searchParams.get("enrichMeta") === "true";
     const sortBy = searchParams.get("sortBy") || "watched_date";
     const sortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
@@ -74,13 +249,14 @@ export async function GET(req: NextRequest) {
     else if (status === "liked") libraryQuery = libraryQuery.eq("is_liked", true);
     else if (status === "reviews") libraryQuery = libraryQuery.not("review_text", "is", null);
 
+    if (mediaType === "movie" || mediaType === "tv") {
+      libraryQuery = libraryQuery.eq("media_type", mediaType);
+    }
+
     if (minRating) {
       libraryQuery = libraryQuery.gte("rating", minRating);
     }
 
-    if (search) {
-      libraryQuery = libraryQuery.ilike("title", `%${search}%`);
-    }
     if (genre) {
       libraryQuery = libraryQuery.contains("genres", [genre]);
     }
@@ -97,14 +273,29 @@ export async function GET(req: NextRequest) {
 
     libraryQuery = libraryQuery.order(sortColumn, { ascending: sortOrder === "asc", nullsFirst: false });
 
+    const hasInMemoryFilters = Boolean(
+      country ||
+        language ||
+        ratingBucket ||
+        yearFrom ||
+        yearTo ||
+        decade ||
+        watchedYear ||
+        search
+    );
+
     const fromIndex = (page - 1) * pageSize;
     const toIndex = fromIndex + pageSize - 1;
-    libraryQuery = libraryQuery.range(fromIndex, toIndex);
+    if (!hasInMemoryFilters) {
+      libraryQuery = libraryQuery.range(fromIndex, toIndex);
+    } else {
+      libraryQuery = libraryQuery.range(0, 999);
+    }
 
     const { data: dbItems, error: dbError, count: dbCount } = await libraryQuery;
 
     if (!dbError && dbItems) {
-      const items: UserLibraryItem[] = (dbItems as LibraryDbRow[]).map((row) => ({
+      let items: UserLibraryItem[] = (dbItems as LibraryDbRow[]).map((row) => ({
         id: row.id,
         userId: row.user_id,
         mediaId: row.media_id,
@@ -129,6 +320,30 @@ export async function GET(req: NextRequest) {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       }));
+
+      // Attach cached country/language/originalTitle/directors/actors; optionally enrich up to 45 uncached items per pass
+      const unenrichedRemaining = await enrichItemsMetadata(items, enrichMeta ? 45 : 0);
+
+      let filteredTotal = dbCount || items.length;
+      if (hasInMemoryFilters) {
+        items = items.filter((item) =>
+          matchesLibraryFilters(item, {
+            mediaType,
+            country,
+            language,
+            genre,
+            ratingBucket,
+            minRating,
+            yearFrom,
+            yearTo,
+            decade,
+            watchedYear,
+            search,
+          })
+        );
+        filteredTotal = items.length;
+        items = items.slice(fromIndex, toIndex + 1);
+      }
 
       // On-the-fly TMDB enrichment for items missing posterPath or tmdbId
       const unenriched = items.filter((it) => !it.posterPath || !it.tmdbId);
@@ -168,11 +383,29 @@ export async function GET(req: NextRequest) {
         );
       }
 
-      // Compute summary metrics for the header
-      const { data: allUserItems } = await supabase
-        .from("user_library_items")
-        .select("media_type, is_watched, in_watchlist, is_favorite, is_liked, rating, review_text")
-        .eq("user_id", user.id);
+      // Compute summary metrics for the header (merging tracked_shows completed TV shows)
+      const [{ data: allUserItems }, { data: trackedTvRows }] = await Promise.all([
+        supabase
+          .from("user_library_items")
+          .select("media_id, tmdb_id, media_type, is_watched, in_watchlist, is_favorite, is_liked, rating, review_text")
+          .eq("user_id", user.id),
+        supabase
+          .from("tracked_shows")
+          .select("media_id, status")
+          .eq("user_id", user.id)
+          .eq("status", "completed"),
+      ]);
+
+      const completedTvIds = new Set<string>();
+      for (const i of (allUserItems || []) as Array<LibraryAggregateRow & { media_id?: string; tmdb_id?: number | null }>) {
+        if (i.is_watched && i.media_type === "tv") {
+          completedTvIds.add(i.tmdb_id ? `tv:${i.tmdb_id}` : `tv:${i.media_id || ""}`);
+        }
+      }
+      for (const ts of trackedTvRows || []) {
+        const num = String(ts.media_id).replace(/\D+/g, "");
+        completedTvIds.add(num ? `tv:${num}` : `tv:${ts.media_id}`);
+      }
 
       const aggregateItems = (allUserItems || []) as LibraryAggregateRow[];
       const validRatedItems = aggregateItems.filter((item) => {
@@ -182,7 +415,7 @@ export async function GET(req: NextRequest) {
       const stats = {
         totalItems: aggregateItems.length,
         totalWatched: aggregateItems.filter((i) => i.is_watched && i.media_type === "movie").length,
-        totalWatchedTV: aggregateItems.filter((i) => i.is_watched && i.media_type === "tv").length,
+        totalWatchedTV: completedTvIds.size,
         totalWatchlist: aggregateItems.filter((i) => i.in_watchlist).length,
         totalFavorites: aggregateItems.filter((i) => i.is_favorite).length,
         totalLiked: aggregateItems.filter((i) => i.is_liked).length,
@@ -201,8 +434,9 @@ export async function GET(req: NextRequest) {
         items,
         page,
         pageSize,
-        totalCount: dbCount || items.length,
-        totalPages: Math.ceil((dbCount || items.length) / pageSize),
+        totalCount: filteredTotal,
+        totalPages: Math.max(1, Math.ceil(filteredTotal / pageSize)),
+        unenrichedRemaining,
         stats,
       });
     }

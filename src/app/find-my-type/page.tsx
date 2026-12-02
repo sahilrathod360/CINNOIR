@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Sparkles,
@@ -69,6 +69,10 @@ export default function FindMyTypePage() {
     recordRecommendationFeedback,
     setWatchlistStatus,
     setMovieWatched,
+    setRating,
+    addReview,
+    trackShow,
+    cacheMedia,
     showToast,
   } = useCinnoirStore();
 
@@ -81,6 +85,8 @@ export default function FindMyTypePage() {
   const [selectedCountry, setSelectedCountry] = useState("all");
   const [selectedGenreId, setSelectedGenreId] = useState<number | undefined>(undefined);
   const [minRating, setMinRating] = useState<number | undefined>(undefined);
+  const [maxRating, setMaxRating] = useState<number | undefined>(undefined);
+  const [runtimeCategory, setRuntimeCategory] = useState<"any" | "short" | "standard" | "epic">("any");
   const [yearMin, setYearMin] = useState<number | undefined>(undefined);
   const [yearMax, setYearMax] = useState<number | undefined>(undefined);
   const [hiddenGemsOnly, setHiddenGemsOnly] = useState(false);
@@ -115,6 +121,12 @@ export default function FindMyTypePage() {
   const [newAnchorType, setNewAnchorType] = useState<"movie" | "tv">("movie");
   const [newAnchorWeight, setNewAnchorWeight] = useState(1.0);
   const [newAnchorNotes, setNewAnchorNotes] = useState("");
+
+  // Already-Watched Recovery Modal State
+  const [watchedRecoveryItem, setWatchedRecoveryItem] = useState<MediaItem | null>(null);
+  const [recoveryRating, setRecoveryRating] = useState<number>(4);
+  const [recoveryReview, setRecoveryReview] = useState<string>("");
+  const [isSavingRecovery, setIsSavingRecovery] = useState(false);
 
   const [serverWatchedCount, setServerWatchedCount] = useState<number | null>(null);
 
@@ -213,25 +225,22 @@ export default function FindMyTypePage() {
     };
   }, [userRatings, trackedMovies, trackedShows, watchlist, reviews, letterboxdImport, recommendationFeedback]);
 
-  // Fetch Recommendations Function
+  // Fetch Recommendations Function (AbortController prevents stale responses on rapid filter changes)
+  const abortRef = useRef<AbortController | null>(null);
   const fetchRecommendations = useCallback(
     async (targetPage = 1) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       setIsLoading(true);
       setErrorMessage(null);
 
       try {
         const viewingHistory = buildViewingHistory();
 
-        // Construct taste intelligence
+        // Only pass explicit user anchors and feedback; server loads real Supabase taste signals
         const tasteIntelligence = {
-          preferredStorytellingTraits: [
-            "Psychological Depth",
-            "Atmospheric Dread",
-            "Complex Moral Ambiguity",
-            "Non-linear Architecture",
-          ],
-          avoidedTropes: ["Tired Jump Scares", "Forced Exposition", "Superficial Romance Subplots"],
-          pacingPreference: "atmospheric",
           tasteAnchors: tasteAnchors.map((a) => ({
             tmdbId: a.tmdbId,
             title: a.title,
@@ -264,6 +273,8 @@ export default function FindMyTypePage() {
             yearMin: yearMin ? Number(yearMin) : undefined,
             yearMax: yearMax ? Number(yearMax) : undefined,
             minRating: minRating ? Number(minRating) : undefined,
+            maxRating: maxRating ? Number(maxRating) : undefined,
+            runtimeCategory,
             hiddenGemsOnly,
             rewatchMode,
             naturalQuery: naturalQuery.trim() || undefined,
@@ -276,6 +287,7 @@ export default function FindMyTypePage() {
         const res = await fetch("/api/media/find-my-type", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             ...payload.filters,
             viewingHistory: payload.viewingHistory,
@@ -289,15 +301,17 @@ export default function FindMyTypePage() {
         }
 
         const data: FindMyTypeResponse = await res.json();
+        if (controller.signal.aborted) return;
         setResults(data.results || []);
         setResponseStats(data.stats || null);
         setDetectedIntent(data.detectedIntent || null);
         setPage(data.page || targetPage);
       } catch (err: unknown) {
+        if (controller.signal.aborted) return;
         const msg = err instanceof Error ? err.message : "Error querying Find My Type engine";
         setErrorMessage(msg);
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     },
     [
@@ -308,6 +322,8 @@ export default function FindMyTypePage() {
       yearMin,
       yearMax,
       minRating,
+      maxRating,
+      runtimeCategory,
       hiddenGemsOnly,
       rewatchMode,
       naturalQuery,
@@ -326,6 +342,8 @@ export default function FindMyTypePage() {
     selectedCountry,
     selectedGenreId,
     minRating,
+    maxRating,
+    runtimeCategory,
     yearMin,
     yearMax,
     hiddenGemsOnly,
@@ -455,11 +473,19 @@ export default function FindMyTypePage() {
     if (type === "interested") {
       setWatchlistStatus(item.id, "want_to_watch");
     } else if (type === "watched") {
+      cacheMedia(item);
       if (item.type === "movie") {
         setMovieWatched(item.id, true);
+      } else {
+        trackShow(item.id, "completed");
       }
       // Remove from current displayed results immediately
       setResults((prev) => prev.filter((r) => r.media.id !== item.id));
+      // Open compact rating/review recovery modal
+      const existingRating = userRatings[item.id]?.rating;
+      setRecoveryRating(existingRating || 4);
+      setRecoveryReview("");
+      setWatchedRecoveryItem(item);
     } else if (type === "not_for_me") {
       // Remove from current results
       setResults((prev) => prev.filter((r) => r.media.id !== item.id));
@@ -855,6 +881,8 @@ export default function FindMyTypePage() {
                   setSelectedCountry("all");
                   setSelectedGenreId(undefined);
                   setMinRating(undefined);
+                  setMaxRating(undefined);
+                  setRuntimeCategory("any");
                   setYearMin(undefined);
                   setYearMax(undefined);
                   setHiddenGemsOnly(false);
@@ -868,11 +896,11 @@ export default function FindMyTypePage() {
             </div>
           </div>
 
-          {/* Advanced Year Range Accordion */}
+          {/* Advanced Filters Accordion */}
           {showAdvancedFilters && (
-            <div className="p-4 rounded-2xl bg-[#09090B] border border-white/5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl bg-[#09090B] border border-white/8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-mono text-[#77777F]">Release Year (From)</label>
+                <label className="text-[11px] text-[#8E8E98]">Release Year (From)</label>
                 <input
                   type="number"
                   placeholder="e.g. 1980"
@@ -880,12 +908,12 @@ export default function FindMyTypePage() {
                   max="2030"
                   value={yearMin ?? ""}
                   onChange={(e) => setYearMin(e.target.value ? Number(e.target.value) : undefined)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/50"
+                  className="w-full px-3 py-2 rounded-lg bg-[#141418] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/50"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-mono text-[#77777F]">Release Year (To)</label>
+                <label className="text-[11px] text-[#8E8E98]">Release Year (To)</label>
                 <input
                   type="number"
                   placeholder="e.g. 2026"
@@ -893,9 +921,39 @@ export default function FindMyTypePage() {
                   max="2030"
                   value={yearMax ?? ""}
                   onChange={(e) => setYearMax(e.target.value ? Number(e.target.value) : undefined)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/50"
+                  className="w-full px-3 py-2 rounded-lg bg-[#141418] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/50"
                 />
               </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] text-[#8E8E98]">Max TMDB Rating</label>
+                <select
+                  value={maxRating ?? ""}
+                  onChange={(e) => setMaxRating(e.target.value ? Number(e.target.value) : undefined)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#141418] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/50"
+                >
+                  <option value="">No Upper Limit</option>
+                  <option value="8.5">Up to 8.5</option>
+                  <option value="8.0">Up to 8.0</option>
+                  <option value="7.5">Up to 7.5</option>
+                </select>
+              </div>
+
+              {mediaType === "movie" && (
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8E8E98]">Runtime</label>
+                  <select
+                    value={runtimeCategory}
+                    onChange={(e) => setRuntimeCategory(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#141418] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/50"
+                  >
+                    <option value="any">Any Length</option>
+                    <option value="short">Short (&le; 95 min)</option>
+                    <option value="standard">Standard (95–135 min)</option>
+                    <option value="epic">Epic (135+ min)</option>
+                  </select>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -988,22 +1046,21 @@ export default function FindMyTypePage() {
                         <div className="absolute inset-0 bg-gradient-to-t from-[#17171B] via-transparent to-black/40" />
 
                         {/* Top Left Badges */}
-                        <div className="absolute top-3 left-3 flex items-center gap-2">
-                          <span className="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/10 text-[10px] font-mono uppercase tracking-wider text-[#EDEAE3]">
-                            {item.type === "movie" ? "Cinema" : "Series"}
+                        <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded bg-[#0B0B0E]/90 border border-white/10 text-[10px] font-medium text-[#EDEAE3]">
+                            {item.type === "movie" ? "Film" : "Series"}
                           </span>
                           {item.language && (
-                            <span className="px-2 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/10 text-[10px] font-mono uppercase text-[#C5A46D]">
+                            <span className="px-2 py-0.5 rounded bg-[#0B0B0E]/90 border border-white/10 text-[10px] text-[#C5A46D]">
                               {item.language}
                             </span>
                           )}
                         </div>
 
-                        {/* Top Right Match Relevance Pill */}
+                        {/* Top Right Qualitative Alignment Label */}
                         <div className="absolute top-3 right-3">
-                          <div className="px-3 py-1 rounded-full bg-[#C5A46D] text-[#09090B] text-xs font-mono font-bold shadow-[0_0_15px_rgba(197,164,109,0.4)] flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" />
-                            <span>{rec.matchScore}% Match</span>
+                          <div className="px-2.5 py-0.5 rounded bg-[#C5A46D] text-[#09090B] text-[10px] font-semibold">
+                            <span>{(rec as any).alignmentLabel || "Taste Match"}</span>
                           </div>
                         </div>
 
@@ -1471,6 +1528,113 @@ export default function FindMyTypePage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* ========================================================= */}
+        {/* MODAL: ALREADY WATCHED — RATE & REVIEW RECOVERY           */}
+        {/* ========================================================= */}
+        {watchedRecoveryItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+            <div className="w-full max-w-md rounded-xl bg-[#141418] border border-white/12 p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-[#EDEAE3]">
+                    {userRatings[watchedRecoveryItem.id]?.rating ? "Update Rating & Review" : "Rate This Watched Title"}
+                  </h3>
+                  <p className="text-xs text-[#8E8E98] mt-0.5">
+                    {watchedRecoveryItem.title} ({watchedRecoveryItem.releaseYear}) · Excluded from future recommendations
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWatchedRecoveryItem(null)}
+                  className="p-1 rounded text-[#8E8E98] hover:text-[#EDEAE3] cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs text-[#A1A1AA] block">Your Rating</span>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRecoveryRating(star)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                        recoveryRating >= star
+                          ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
+                          : "bg-[#09090B] text-[#8E8E98] border-white/10"
+                      }`}
+                    >
+                      {star} ★
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-[#A1A1AA] block">
+                  Optional Review
+                </label>
+                <textarea
+                  rows={3}
+                  value={recoveryReview}
+                  onChange={(e) => setRecoveryReview(e.target.value)}
+                  placeholder="Add a brief note or critique (optional)..."
+                  className="w-full px-3 py-2 rounded-lg bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]/60"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setWatchedRecoveryItem(null)}
+                  className="px-3.5 py-2 rounded-lg text-xs text-[#A1A1AA] hover:text-[#EDEAE3] cursor-pointer"
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingRecovery}
+                  onClick={async () => {
+                    setIsSavingRecovery(true);
+                    try {
+                      setRating(watchedRecoveryItem.id, recoveryRating as 1 | 2 | 3 | 4 | 5);
+                      if (recoveryReview.trim().length >= 3) {
+                        await addReview({
+                          mediaId: watchedRecoveryItem.id,
+                          mediaTitle: watchedRecoveryItem.title,
+                          mediaType: watchedRecoveryItem.type,
+                          mediaPoster: watchedRecoveryItem.posterUrl,
+                          mediaYear: watchedRecoveryItem.releaseYear,
+                          authorName: "Curator",
+                          authorUsername: "curator",
+                          authorAvatar: "",
+                          rating: recoveryRating as 1 | 2 | 3 | 4 | 5,
+                          reviewText: recoveryReview.trim(),
+                          containsSpoilers: false,
+                        });
+                      }
+                      showToast(
+                        "Saved to Library",
+                        `${watchedRecoveryItem.title} rated ${recoveryRating}★ and excluded from recommendations.`,
+                        "gold"
+                      );
+                      setWatchedRecoveryItem(null);
+                      setServerWatchedCount((c) => (typeof c === "number" ? c + 1 : c));
+                    } finally {
+                      setIsSavingRecovery(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-lg bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingRecovery ? "Saving..." : "Save Rating"}
+                </button>
               </div>
             </div>
           </div>

@@ -113,6 +113,7 @@ export interface FindMyTypeFilters {
   yearMin?: number;
   yearMax?: number;
   minRating?: number; // 0 to 10
+  maxRating?: number; // 0 to 10
   hiddenGemsOnly?: boolean; // prioritizes high rating + low vote count
   runtimeCategory?: "any" | "short" | "standard" | "epic"; // <90m, 90-130m, >130m
   minSeasons?: number;
@@ -156,9 +157,12 @@ export function buildTMDBDiscoverParams(filters: FindMyTypeFilters): Record<stri
     if (filters.yearMax) params["first_air_date.lte"] = `${filters.yearMax}-12-31`;
   }
 
-  // 5. Minimum Rating
+  // 5. Minimum & Maximum Rating
   if (filters.minRating && filters.minRating > 0) {
     params["vote_average.gte"] = filters.minRating;
+  }
+  if (filters.maxRating && filters.maxRating > 0 && filters.maxRating <= 10) {
+    params["vote_average.lte"] = filters.maxRating;
   }
 
   // 6. Hidden Gem vs Popularity Logic

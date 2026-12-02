@@ -159,27 +159,16 @@ export default function Navbar() {
         />
       )}
 
-      <header
-        className={`sticky top-0 z-40 w-full transition-colors duration-200 ${
-          isScrolled
-            ? "bg-[#09090B]/96 border-b border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.6)]"
-            : "bg-[#09090B]/85 border-b border-white/5"
-        }`}
-      >
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-14 sm:h-16 lg:h-18 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
+      <header className="sticky top-0 z-40 w-full bg-[#09090B]/95 border-b border-white/8">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
           {/* LEFT: Logo & Brand Wordmark */}
           <Link href="/" className="group flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <div className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg bg-gradient-to-br from-[#17171B] to-[#09090B] border border-[#C5A46D]/40 flex items-center justify-center shadow-[0_0_15px_rgba(197,164,109,0.15)] group-hover:border-[#C5A46D] transition-colors">
-              <span className="font-cinzel text-base sm:text-lg font-bold text-[#C5A46D]">C</span>
+            <div className="w-8 h-8 rounded-md bg-[#131317] border border-[#C5A46D]/35 flex items-center justify-center group-hover:border-[#C5A46D] transition-colors">
+              <span className="font-cinzel text-base font-bold text-[#C5A46D]">C</span>
             </div>
-            <div className="flex flex-col">
-              <span className="font-cinzel text-lg sm:text-xl 2xl:text-2xl font-bold tracking-[0.16em] text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors leading-none">
-                CINNOIR
-              </span>
-              <span className="text-[7.5px] xl:text-[8px] uppercase tracking-[0.25em] text-[#77777F] font-medium hidden sm:block mt-0.5">
-                Cinema Noir
-              </span>
-            </div>
+            <span className="font-cinzel text-lg sm:text-xl font-bold tracking-[0.16em] text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors leading-none">
+              CINNOIR
+            </span>
           </Link>
 
           {/* CENTER: Desktop Navigation (Single-row, fits cleanly at >= 1024px & 1280px) */}
@@ -195,21 +184,16 @@ export default function Navbar() {
                   key={link.href}
                   href={link.href}
                   prefetch={true}
-                  className={`group relative px-2.5 py-1.5 xl:px-3 xl:py-1.5 2xl:px-3.5 2xl:py-2 rounded-lg text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-normal 2xl:tracking-wide whitespace-nowrap transition-all duration-200 flex items-center gap-1.5 hover:-translate-y-0.5 ${
+                  className={`relative px-2.5 py-1.5 xl:px-3 xl:py-1.5 2xl:px-3.5 2xl:py-2 rounded-lg text-[12px] 2xl:text-[13px] whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                     isActive
-                      ? "text-[#C5A46D] font-semibold bg-[#17171B]/95 border border-[#C5A46D]/40 shadow-[0_0_16px_rgba(197,164,109,0.18)]"
-                      : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.06] border border-transparent hover:border-white/10"
+                      ? "text-[#C5A46D] font-semibold bg-[#17171B] border border-[#C5A46D]/35"
+                      : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.05] border border-transparent"
                   }`}
                 >
                   <span>{link.label}</span>
                   {link.isLive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] animate-pulse" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D]" />
                   )}
-                  <span
-                    className={`pointer-events-none absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-gradient-to-r from-transparent via-[#C5A46D] to-transparent transition-opacity duration-200 ${
-                      isActive ? "opacity-100" : "opacity-0 group-hover:opacity-60"
-                    }`}
-                  />
                 </Link>
               );
             })}
@@ -394,10 +378,12 @@ export default function Navbar() {
                       Theme Switcher
                     </div>
                     {[
-                      { id: "cinnoir-dark", label: "CINNOIR Dark", dot: "#09090B" },
-                      { id: "oled-black", label: "AMOLED Black", dot: "#000000" },
-                      { id: "cinnoir-light", label: "CINNOIR Light", dot: "#F7F4EC" },
-                      { id: "cinema", label: "Cinema", dot: "#8E2936" },
+                      { id: "midnight-teal", label: "Midnight Teal", dot: "#2DD4BF" },
+                      { id: "cinema-burgundy", label: "Cinema Burgundy", dot: "#C84B5B" },
+                      { id: "arctic-blue", label: "Arctic Blue", dot: "#60A5FA" },
+                      { id: "graphite-mono", label: "Graphite Mono", dot: "#E4E4E7" },
+                      { id: "deep-violet", label: "Deep Violet", dot: "#A78BFA" },
+                      { id: "cinnoir-light", label: "Daylight Paper", dot: "#334155" },
                     ].map((t) => (
                       <button
                         key={t.id}
@@ -616,12 +602,14 @@ export default function Navbar() {
               <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] mb-1.5 block">
                 Theme
               </span>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: "cinnoir-dark", label: "Dark" },
+                  { id: "midnight-teal", label: "Teal" },
+                  { id: "cinema-burgundy", label: "Burgundy" },
+                  { id: "arctic-blue", label: "Arctic" },
+                  { id: "graphite-mono", label: "Graphite" },
+                  { id: "deep-violet", label: "Violet" },
                   { id: "cinnoir-light", label: "Light" },
-                  { id: "cinema", label: "Cinema" },
-                  { id: "oled-black", label: "OLED" },
                 ].map((t) => (
                   <button
                     key={t.id}

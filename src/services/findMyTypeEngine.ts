@@ -20,6 +20,12 @@ export interface UserTasteIntelligence {
   preferredStorytellingTraits: string[];
   avoidedTropes: string[];
   pacingPreference?: string;
+  preferredCountries?: string[];
+  preferredLanguages?: string[];
+  favoriteDirectors?: string[];
+  favoriteActors?: string[];
+  evidenceTitles?: string[];
+  evidenceStrength?: "insufficient" | "emerging" | "moderate" | "strong";
   tasteAnchors?: TasteAnchor[];
   dislikedTitles?: string[];
   feedbackLovedIds?: string[];
@@ -29,7 +35,9 @@ export interface UserTasteIntelligence {
 
 export interface RecommendationResult {
   media: MediaItem;
-  matchScore: number; // 0 to 100
+  matchScore: number; // Internal ranking score (not shown as a fabricated percentage)
+  alignmentLabel: "Strong Taste Match" | "Good Taste Match" | "Exploratory Match";
+  evidenceBasis: string[];
   whyItMatches: string;
   potentialMismatch?: string;
   matchedThemes: string[];
@@ -114,13 +122,65 @@ export class FindMyTypeEngine {
       return 0;
     };
 
-    const meetsMinRating = (item: MediaItem) => {
-      if (mergedFilters.minRating && mergedFilters.minRating > 0) {
-        const rating = getTenPointRating(item);
-        if (rating < mergedFilters.minRating) return false;
+    const meetsRatingBounds = (item: MediaItem) => {
+      const rating = getTenPointRating(item);
+      if (mergedFilters.minRating && mergedFilters.minRating > 0 && rating < mergedFilters.minRating) {
+        return false;
+      }
+      if (mergedFilters.maxRating && mergedFilters.maxRating > 0 && rating > mergedFilters.maxRating) {
+        return false;
       }
       return true;
     };
+
+    // Map common genre names to TMDB genre IDs for taste-guided discovery when no explicit genre is selected
+    const GENRE_NAME_TO_ID: Record<string, number> = isTV
+      ? {
+          "action & adventure": 10759,
+          animation: 16,
+          comedy: 35,
+          crime: 80,
+          documentary: 99,
+          drama: 18,
+          family: 10751,
+          mystery: 9648,
+          "sci-fi & fantasy": 10765,
+          "war & politics": 10768,
+        }
+      : {
+          action: 28,
+          adventure: 12,
+          animation: 16,
+          comedy: 35,
+          crime: 80,
+          documentary: 99,
+          drama: 18,
+          family: 10751,
+          fantasy: 14,
+          history: 36,
+          horror: 27,
+          mystery: 9648,
+          romance: 10749,
+          "science fiction": 878,
+          "sci-fi": 878,
+          thriller: 53,
+          war: 10752,
+        };
+
+    // If user didn't manually specify a genre, inject their top real taste genre for TMDB candidate retrieval
+    if (!tmdbParams["with_genres"] && tasteIntelligence?.primaryGenres?.length) {
+      const tasteGenreIds = tasteIntelligence.primaryGenres
+        .map((g) => GENRE_NAME_TO_ID[g.toLowerCase()])
+        .filter((id): id is number => Boolean(id))
+        .slice(0, 2);
+      if (tasteGenreIds.length > 0) {
+        tmdbParams["with_genres"] = tasteGenreIds.join("|");
+        if (!filters.sortBy && !filters.hiddenGemsOnly) {
+          tmdbParams["sort_by"] = "vote_average.desc";
+          tmdbParams["vote_count.gte"] = Math.max(Number(tmdbParams["vote_count.gte"] || 0), 250);
+        }
+      }
+    }
 
     const discoverRes = await fetchFromTMDB<{
       results: (TMDBMovieDTO & TMDBTVShowDTO)[];
@@ -131,12 +191,12 @@ export class FindMyTypeEngine {
     const rawResults = discoverRes?.results || [];
     for (const raw of rawResults) {
       const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-      if (item.type === mediaType && item.posterUrl && meetsMinRating(item)) {
+      if (item.type === mediaType && item.posterUrl && meetsRatingBounds(item)) {
         candidatesMap.set(item.id, item);
       }
     }
 
-    // 2b. Secondary Discover Query (Next page if candidate pool is under 20)
+    // 2b. Secondary Discover Query (Next page if candidate pool is under 25)
     if (candidatesMap.size < 25) {
       const nextParams = { ...tmdbParams, page: (Number(tmdbParams.page) || 1) + 1 };
       const nextRes = await fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
@@ -146,14 +206,38 @@ export class FindMyTypeEngine {
       );
       for (const raw of nextRes?.results || []) {
         const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-        if (item.type === mediaType && item.posterUrl && meetsMinRating(item)) {
+        if (item.type === mediaType && item.posterUrl && meetsRatingBounds(item)) {
           candidatesMap.set(item.id, item);
         }
       }
     }
 
-    // 2c. Anchor-Based Candidate Retrieval (if user has taste anchors matching this mediaType)
-    if (tasteIntelligence?.tasteAnchors && tasteIntelligence.tasteAnchors.length > 0) {
+    // 2c. Anchor-Based Candidate Retrieval (page 1 only, respecting active language/genre/year/country filters)
+    const activeGenreIds = new Set<number>([
+      ...(mergedFilters.genreIds || []),
+      ...(mergedFilters.genreId ? [mergedFilters.genreId] : []),
+    ]);
+    const meetsAnchorFilters = (item: MediaItem, raw: TMDBMovieDTO & TMDBTVShowDTO): boolean => {
+      if (item.type !== mediaType || !item.posterUrl || !meetsRatingBounds(item)) return false;
+      if (mergedFilters.language && mergedFilters.language !== "all") {
+        if (item.language.toLowerCase() !== mergedFilters.language.toLowerCase()) return false;
+      }
+      if (activeGenreIds.size > 0) {
+        const rawGenreIds = raw.genre_ids || [];
+        if (!Array.from(activeGenreIds).some((gid) => rawGenreIds.includes(gid))) return false;
+      }
+      if (mergedFilters.yearMin && item.releaseYear && item.releaseYear < mergedFilters.yearMin) return false;
+      if (mergedFilters.yearMax && item.releaseYear && item.releaseYear > mergedFilters.yearMax) return false;
+      return true;
+    };
+
+    const hasCountryFilter = Boolean(mergedFilters.country && mergedFilters.country !== "all");
+    if (
+      (filters.page || 1) === 1 &&
+      !hasCountryFilter &&
+      tasteIntelligence?.tasteAnchors &&
+      tasteIntelligence.tasteAnchors.length > 0
+    ) {
       const matchingAnchors = tasteIntelligence.tasteAnchors
         .filter((a) => a.type === mediaType && a.tmdbId)
         .slice(0, 2);
@@ -167,7 +251,7 @@ export class FindMyTypeEngine {
         );
         for (const raw of (similarRes?.results || []).slice(0, 8)) {
           const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-          if (item.type === mediaType && item.posterUrl && meetsMinRating(item)) {
+          if (meetsAnchorFilters(item, raw)) {
             candidatesMap.set(item.id, item);
           }
         }
@@ -240,26 +324,37 @@ export class FindMyTypeEngine {
       else if (voteAvg >= 7.0) score += 5;
       else if (voteAvg < 6.0) score -= 15;
 
-      // E. Language & Country Precision (up to +10 points)
+      // E. Language & Country Precision (explicit filter + demonstrated user affinity)
+      const prefLangs = (tasteIntelligence?.preferredLanguages || []).map((l) => l.toLowerCase());
+      const prefCountries = (tasteIntelligence?.preferredCountries || []).map((c) => c.toLowerCase());
       if (filters.language && filters.language !== "all") {
         if (item.language.toLowerCase() === filters.language.toLowerCase()) score += 8;
+      } else if (item.language && prefLangs.includes(item.language.toLowerCase())) {
+        score += 6;
       }
       if (filters.country && filters.country !== "all") {
         if (item.country.toUpperCase() === filters.country.toUpperCase()) score += 8;
+      } else if (item.country && prefCountries.includes(item.country.toLowerCase())) {
+        score += 6;
+      }
+
+      // E2. Director / Actor Affinity
+      const favDirs = (tasteIntelligence?.favoriteDirectors || []).map((d) => d.toLowerCase());
+      if (item.director && favDirs.includes(item.director.toLowerCase())) {
+        score += 12;
       }
 
       // F. Avoided Tropes & Negative Preferences (penalties)
       const hasAvoidedGenre = item.genres.some((g) =>
         userAvoided.some((a) => a.toLowerCase() === g.toLowerCase())
       );
-      if (hasAvoidedGenre) score -= 30;
+      if (hasAvoidedGenre) score -= 35;
 
       // G. Feedback History
-      if (notMyTypeSet.has(item.id)) score -= 35;
+      if (notMyTypeSet.has(item.id)) score -= 40;
       if (lovedSet.has(item.id)) score += 15;
 
-      // Clamp score between 40 and 99
-      const finalScore = Math.max(42, Math.min(99, Math.round(score)));
+      const finalScore = Math.max(35, Math.min(98, Math.round(score)));
 
       scoredCandidates.push({
         item,
@@ -272,8 +367,15 @@ export class FindMyTypeEngine {
     // Sort by descending match score
     scoredCandidates.sort((a, b) => b.score - a.score);
 
-    // Limit to top 16 recommendations for the batch
-    const topBatch = scoredCandidates.slice(0, 16);
+    const hasStrongEvidence =
+      tasteIntelligence?.evidenceStrength === "strong" ||
+      tasteIntelligence?.evidenceStrength === "moderate";
+
+    // Quality threshold: keep genuinely relevant candidates (or top 12 if user applied strict filters)
+    const qualityFiltered = hasStrongEvidence
+      ? scoredCandidates.filter((c) => c.score >= 58)
+      : scoredCandidates;
+    const topBatch = (qualityFiltered.length > 0 ? qualityFiltered : scoredCandidates).slice(0, 12);
 
     // 5. Generate Grounded Explanations (Dual AI with fallback)
     const results: RecommendationResult[] = await Promise.all(
@@ -285,9 +387,45 @@ export class FindMyTypeEngine {
           detectedIntent?.explanation
         );
 
+        const evidenceBasis: string[] = [];
+        const matchedGenres = item.genres.filter((g) =>
+          (tasteIntelligence?.primaryGenres || []).includes(g)
+        );
+        if (matchedGenres.length > 0) {
+          evidenceBasis.push(`Genres: ${matchedGenres.slice(0, 2).join(", ")}`);
+        }
+        if (
+          item.country &&
+          (tasteIntelligence?.preferredCountries || []).some(
+            (c) => c.toLowerCase() === item.country.toLowerCase()
+          )
+        ) {
+          evidenceBasis.push(`Origin: ${item.country}`);
+        }
+        if (
+          item.director &&
+          (tasteIntelligence?.favoriteDirectors || []).some(
+            (d) => d.toLowerCase() === item.director!.toLowerCase()
+          )
+        ) {
+          evidenceBasis.push(`Director: ${item.director}`);
+        }
+        if (tasteIntelligence?.evidenceTitles && tasteIntelligence.evidenceTitles.length > 0) {
+          evidenceBasis.push(`Ref: ${tasteIntelligence.evidenceTitles.slice(0, 2).join(", ")}`);
+        }
+
+        const alignmentLabel: RecommendationResult["alignmentLabel"] =
+          hasStrongEvidence && score >= 78
+            ? "Strong Taste Match"
+            : score >= 64
+            ? "Good Taste Match"
+            : "Exploratory Match";
+
         return {
           media: item,
           matchScore: score,
+          alignmentLabel,
+          evidenceBasis,
           whyItMatches: explanation.whyItMatches,
           potentialMismatch: explanation.potentialMismatch,
           matchedThemes,

@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
       yearMin: body.yearMin ? Number(body.yearMin) : undefined,
       yearMax: body.yearMax ? Number(body.yearMax) : undefined,
       minRating: body.minRating ? Number(body.minRating) : undefined,
+      maxRating: body.maxRating ? Number(body.maxRating) : undefined,
       hiddenGemsOnly: Boolean(body.hiddenGemsOnly),
       runtimeCategory: body.runtimeCategory || "any",
       naturalQuery: body.naturalQuery || undefined,
@@ -84,11 +85,69 @@ export async function POST(req: NextRequest) {
           .slice(0, 4)
           .map((g) => g.genre);
 
+        const evidenceTitles = watchedItems
+          .filter((i) => i.mediaType === filters.mediaType && (i.rating || 0) >= 4.5 && i.title !== i.mediaId)
+          .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+          .slice(0, 5)
+          .map((i) => i.title);
+
+        const autoAnchors = watchedItems
+          .filter((i) => i.mediaType === filters.mediaType && i.tmdbId && (i.rating || 0) >= 4.5)
+          .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+          .slice(0, 3)
+          .map((i) => ({
+            id: i.mediaId,
+            tmdbId: i.tmdbId,
+            title: i.title,
+            type: i.mediaType,
+          }));
+
+        const highRatedSameType = watchedItems.filter(
+          (i) => i.mediaType === filters.mediaType && (i.rating || 0) >= 4.0
+        );
+        const countTop = (values: Array<string | undefined>, limit = 3): string[] => {
+          const freq = new Map<string, number>();
+          for (const v of values) {
+            if (!v) continue;
+            freq.set(v, (freq.get(v) || 0) + 1);
+          }
+          return Array.from(freq.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, limit)
+            .map(([k]) => k);
+        };
+
+        const prefCountries = countTop(highRatedSameType.map((i) => i.country), 3);
+        const prefLanguages = countTop(highRatedSameType.map((i) => i.language), 3);
+        const favDirectors = countTop(highRatedSameType.flatMap((i) => i.directors || []), 5);
+
+        const sameTypeHighRated = watchedItems.filter(
+          (i) => i.mediaType === filters.mediaType && (i.rating || 0) >= 4.0
+        );
+        const sameTypeGenres = countTop(
+          sameTypeHighRated.flatMap((i) => i.genres || []),
+          5
+        );
+        const sameTypeDislikedGenres = countTop(
+          watchedItems
+            .filter(
+              (i) =>
+                i.mediaType === filters.mediaType &&
+                typeof i.rating === "number" &&
+                i.rating > 0 &&
+                i.rating <= 2.0
+            )
+            .flatMap((i) => i.genres || []),
+          4
+        );
+
         tasteIntelligence = {
+          ...(tasteIntelligence || {}),
           primaryGenres: Array.from(
             new Set([
+              ...sameTypeGenres,
+              ...(sameTypeGenres.length < 3 ? dnaGenres : []),
               ...(tasteIntelligence?.primaryGenres || []),
-              ...dnaGenres,
               ...dbGenres,
               ...choiceCategories,
             ])
@@ -96,6 +155,7 @@ export async function POST(req: NextRequest) {
           secondaryGenres: tasteIntelligence?.secondaryGenres || [],
           avoidedGenres: Array.from(
             new Set([
+              ...sameTypeDislikedGenres,
               ...(tasteIntelligence?.avoidedGenres || []),
               ...(ctx.tasteDna.dislikedGenres || []),
             ])
@@ -109,7 +169,15 @@ export async function POST(req: NextRequest) {
           preferredStorytellingTraits:
             tasteIntelligence?.preferredStorytellingTraits || [],
           avoidedTropes: tasteIntelligence?.avoidedTropes || [],
-          ...(tasteIntelligence || {}),
+          preferredCountries: prefCountries,
+          preferredLanguages: prefLanguages,
+          favoriteDirectors: favDirectors,
+          evidenceTitles,
+          evidenceStrength: ctx.tasteDna.evidence.level,
+          tasteAnchors:
+            tasteIntelligence?.tasteAnchors && tasteIntelligence.tasteAnchors.length > 0
+              ? tasteIntelligence.tasteAnchors
+              : autoAnchors,
         };
       }
     } catch {

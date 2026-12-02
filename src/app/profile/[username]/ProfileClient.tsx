@@ -41,7 +41,6 @@ import { MOCK_GENRES } from "@/data/mockData";
 import { MediaItem, StarRatingValue } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 import MediaImage from "@/components/media/MediaImage";
-import ShareableTasteCard from "@/components/profile/ShareableTasteCard";
 import ProfileLibraryTab from "@/components/profile/ProfileLibraryTab";
 import ProfileFriendsTab from "@/components/profile/ProfileFriendsTab";
 import ExternalProfileView from "@/components/profile/ExternalProfileView";
@@ -102,8 +101,8 @@ function OwnProfileView({
 
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<
-    "overview" | "library" | "friends" | "analytics" | "rated" | "reviews" | "lists"
-  >("overview");
+    "library" | "analytics" | "reviews" | "friends"
+  >("library");
   const [initialOpenImport, setInitialOpenImport] = useState(false);
 
   // Live Database-Backed Library State
@@ -112,6 +111,7 @@ function OwnProfileView({
     stats: {
       totalItems: number;
       totalWatched: number;
+      totalWatchedTV?: number;
       totalRatings: number;
       totalReviews: number;
       totalWatchlist: number;
@@ -120,12 +120,51 @@ function OwnProfileView({
       averageRating: number;
     };
   } | null>(null);
+  const [profileStats, setProfileStats] = useState<{
+    counts: {
+      moviesWatched: number;
+      tvShowsCompleted: number;
+      tvShowsInProgress: number;
+      totalTitlesWatched: number;
+      episodesWatched: number;
+      ratingsCount: number;
+      reviewsCount: number;
+    };
+    watchTime: {
+      totalMinutes: number;
+      movieMinutes: number;
+      tvMinutes: number;
+      totalHours: number;
+      totalDays: number;
+      isIncomplete: boolean;
+    };
+    doomsday: {
+      totalItems: number;
+      completedItems: number;
+      progressPercent: number;
+      remainingMovies: number;
+      remainingEpisodes: number;
+      remainingMinutes: number;
+      remainingHours: number;
+      remainingRemainderMinutes: number;
+      incompleteRuntimeCount: number;
+      daysUntilRelease: number;
+      targetDate: string;
+    };
+  } | null>(null);
   const [isLibraryLoading, setIsLibraryLoading] = useState(false);
 
   const fetchProfileLibrary = useCallback(async () => {
     setIsLibraryLoading(true);
     try {
-      const res = await fetch("/api/user/library?pageSize=1000");
+      const [res, statsRes] = await Promise.all([
+        fetch("/api/user/library?pageSize=1000"),
+        fetch("/api/user/profile-stats"),
+      ]);
+      if (statsRes.ok) {
+        const sData = await statsRes.json();
+        if (sData?.success) setProfileStats(sData);
+      }
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.stats) {
@@ -188,13 +227,10 @@ function OwnProfileView({
     if (
       tabParam === "library" ||
       tabParam === "friends" ||
-      tabParam === "overview" ||
       tabParam === "analytics" ||
-      tabParam === "rated" ||
-      tabParam === "reviews" ||
-      tabParam === "lists"
+      tabParam === "reviews"
     ) {
-      setActiveTab(tabParam as any);
+      setActiveTab(tabParam);
     }
 
     if (importParam === "true") {
@@ -647,25 +683,24 @@ function OwnProfileView({
   };
 
   return (
-    <div className="w-full min-h-screen py-8 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10 relative z-1">
-      {/* 1. HERO PROFILE CARD */}
-      <div className="p-6 sm:p-10 rounded-3xl bg-gradient-to-br from-[#17171B] via-[#141418] to-[#09090B] border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.8)] relative overflow-hidden">
-
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
-          {/* Avatar & Identifiers */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
-            <div className="relative group">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-[#09090B] border-2 border-[#C5A46D]/40 flex items-center justify-center shadow-xl">
+    <div className="w-full min-w-0 max-w-7xl mx-auto min-h-screen py-6 sm:py-8 px-4 sm:px-6 space-y-6 relative z-1 overflow-x-clip">
+      {/* 1. COMPACT PROFILE HEADER */}
+      <div className="p-4 sm:p-6 rounded-xl bg-[#141418] border border-white/8 min-w-0 max-w-full">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+          {/* Avatar & Identity */}
+          <div className="flex items-start sm:items-center gap-4">
+            <div className="relative shrink-0">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-[#09090B] border border-white/12 flex items-center justify-center">
                 {userProfile.avatarUrl ? (
                   <Image
                     src={userProfile.avatarUrl}
                     alt={userProfile.displayName}
-                    width={96}
-                    height={96}
+                    width={80}
+                    height={80}
                     className="object-cover w-full h-full"
                   />
                 ) : (
-                  <span className="font-cinzel text-3xl font-bold text-[#C5A46D]">
+                  <span className="font-cinzel text-2xl font-bold text-[#C5A46D]">
                     {(userProfile.displayName || userProfile.username || "C").charAt(0)}
                   </span>
                 )}
@@ -673,342 +708,167 @@ function OwnProfileView({
               {isOwnProfile && (
                 <button
                   onClick={() => setIsEditingProfile(true)}
-                  className="absolute -bottom-1 -right-1 p-1.5 rounded-lg bg-[#C5A46D] text-[#09090B] shadow-md hover:bg-[#DFCA9F] transition-all cursor-pointer"
+                  className="absolute -bottom-1 -right-1 p-1 rounded-md bg-[#C5A46D] text-[#09090B] hover:bg-[#DFCA9F] transition-colors cursor-pointer"
                   title="Edit Avatar"
                 >
-                  <Camera className="w-3.5 h-3.5" />
+                  <Camera className="w-3 h-3" />
                 </button>
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-cinzel text-2xl sm:text-3xl font-bold text-[#EDEAE3]">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3] truncate">
                   {userProfile.displayName}
                 </h1>
-                <span className="text-xs font-mono px-2 py-0.5 rounded bg-white/5 text-[#77777F]">
+                <span className="text-xs font-mono text-[#77777F]">
                   @{userProfile.username}
                 </span>
-                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] border border-[#C5A46D]/30">
-                  {userProfile.isPrivate ? "Private Vault" : "Public Profile"}
+                <span className="text-[11px] font-mono text-[#77777F]">
+                  • Member since {userProfile.joinedDate || "2026"}
                 </span>
               </div>
 
-              <p className="text-xs text-[#EDEAE3]/80 max-w-xl leading-relaxed">
-                {userProfile.bio}
-              </p>
+              {userProfile.bio && (
+                <p className="text-xs text-[#A1A1AA] max-w-2xl line-clamp-2">
+                  {userProfile.bio}
+                </p>
+              )}
 
-              <div className="flex flex-wrap items-center gap-4 text-xs text-[#77777F] pt-1 font-mono">
-                {userProfile.location && (
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-[#C5A46D]" />
-                    {userProfile.location}
-                  </span>
-                )}
-                <span className="flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-[#C5A46D]" />
-                  Member since {userProfile.joinedDate}
-                </span>
-              </div>
+              {(userProfile.favoriteGenres || []).length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {(userProfile.favoriteGenres || []).slice(0, 6).map((g) => (
+                    <span
+                      key={g}
+                      className="text-[11px] px-2 py-0.5 rounded bg-[#09090B] border border-white/8 text-[#A1A1AA]"
+                    >
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2.5 self-stretch sm:self-auto">
-            {isOwnProfile && (
-              <>
-                <button
-                  onClick={() => {
-                    setActiveTab("library");
-                    setInitialOpenImport(true);
-                  }}
-                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] hover:brightness-110 text-[#09090B] font-bold text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(197,164,109,0.35)] flex items-center gap-2 cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Import Letterboxd</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab("library")}
-                  className="px-3.5 py-2.5 rounded-xl bg-[#17171B] border border-[#C5A46D]/30 hover:border-[#C5A46D] text-[#EDEAE3] font-medium text-xs transition-all flex items-center gap-1.5 cursor-pointer hover:bg-white/5"
-                >
-                  <Film className="w-3.5 h-3.5 text-[#C5A46D]" />
-                  <span>My Film Library</span>
-                </button>
-              </>
-            )}
+          {/* Actions */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {isOwnProfile ? (
               <button
-                onClick={() => setIsEditingProfile((prev) => !prev)}
-                className="px-3.5 py-2.5 rounded-xl bg-[#17171B] border border-white/10 hover:bg-white/5 text-[#EDEAE3] font-medium text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                onClick={() => setIsEditingProfile(true)}
+                className="px-3.5 py-2 rounded-lg bg-[#1C1C22] hover:bg-[#25252D] border border-white/10 text-xs font-medium text-[#EDEAE3] flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Edit3 className="w-3.5 h-3.5 text-[#77777F]" />
+                <Edit3 className="w-3.5 h-3.5 text-[#C5A46D]" />
                 <span>Edit Profile</span>
               </button>
             ) : (
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleToggleFollow}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     isFollowing
-                      ? "bg-[#17171B] border border-[#C5A46D]/40 text-[#C5A46D] hover:bg-white/5"
-                      : "bg-[#C5A46D] text-[#09090B] hover:bg-[#DFCA9F] shadow-[0_0_15px_rgba(197,164,109,0.2)]"
+                      ? "bg-[#17171B] border border-[#C5A46D]/40 text-[#C5A46D]"
+                      : "bg-[#C5A46D] text-[#09090B] hover:bg-[#DFCA9F]"
                   }`}
                 >
-                  <span>{isFollowing ? "Following" : "Follow Curator"}</span>
+                  {isFollowing ? "Following" : "Follow"}
                 </button>
                 <button
                   onClick={handleSendFriendRequest}
                   disabled={friendStatus !== "none"}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 border ${
-                    friendStatus === "friends"
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                      : friendStatus === "pending"
-                      ? "bg-[#222228] border-white/10 text-[#77777F]"
-                      : "bg-[#17171B] border-white/15 text-[#EDEAE3] hover:border-[#C5A46D]"
-                  }`}
+                  className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#17171B] border border-white/10 text-[#EDEAE3] cursor-pointer"
                 >
-                  <span>
-                    {friendStatus === "friends"
-                      ? "Friends"
-                      : friendStatus === "pending"
-                      ? "Request Sent"
-                      : "Add Friend"}
-                  </span>
+                  {friendStatus === "friends"
+                    ? "Friends"
+                    : friendStatus === "pending"
+                    ? "Request Sent"
+                    : "Add Friend"}
                 </button>
               </div>
             )}
           </div>
         </div>
 
-        {/* Favorite Genres Tags */}
-        {(userProfile.favoriteGenres || []).length > 0 && (
-          <div className="mt-6 pt-6 border-t border-white/5 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-[#77777F] mr-2">
-              Signature Tastes:
-            </span>
-            {(userProfile.favoriteGenres || []).map((g) => (
-              <span
-                key={g}
-                className="text-xs px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/8 text-[#EDEAE3]"
-              >
-                {g}
+        {/* Compact Stats & Watch Time Bar */}
+        <div className="mt-5 pt-4 border-t border-white/8 space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="flex items-baseline justify-between px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5">
+              <span className="text-[11px] text-[#77777F]">Movies Watched</span>
+              <span className="text-sm font-semibold text-[#EDEAE3] tabular-nums">
+                {profileStats?.counts.moviesWatched ?? watchedMoviesCount}
               </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* TOP FIVE CINEMATIC FAVOURITES */}
-      <ShareableTasteCard
-        profile={userProfile}
-        taste={tasteProfile}
-        movies={favoriteMedia(userProfile.favoriteMovieIds || [])}
-        shows={favoriteMedia(userProfile.favoriteTVIds || [])}
-      />
-      <section className="space-y-8">
-        <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/30 text-[#C5A46D] text-[10px] font-semibold tracking-widest uppercase mb-2">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>DEFINITIVE SELECTIONS</span>
-          </div>
-          <h2 className="font-cinzel text-2xl sm:text-3xl font-bold text-[#EDEAE3]">
-            My Top Five Favourites
-          </h2>
-          <p className="text-xs text-[#77777F] mt-1">
-            Hand-curated, ranked personal canons representing peak cinematic and television storytelling.
-          </p>
-        </div>
-
-        {/* 1. TOP 5 MOVIES */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-white/8">
-            <h3 className="font-cinzel text-sm sm:text-base font-bold text-[#EDEAE3] flex items-center gap-2 tracking-wide uppercase">
-              <Film className="w-4 h-4 text-[#C5A46D]" />
-              <span>MY TOP 5 MOVIES</span>
-            </h3>
-            <span className="text-[11px] font-mono text-[#77777F]">
-              {(userProfile.favoriteMovieIds || []).length} / 5 Selected
-            </span>
+            </div>
+            <div className="flex items-baseline justify-between px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5">
+              <span className="text-[11px] text-[#77777F]">
+                TV Shows{profileStats && profileStats.counts.tvShowsInProgress > 0 ? ` (+${profileStats.counts.tvShowsInProgress} active)` : ""}
+              </span>
+              <span className="text-sm font-semibold text-[#EDEAE3] tabular-nums">
+                {profileStats?.counts.tvShowsCompleted ?? libraryData?.stats?.totalWatchedTV ?? watchingShowsCount}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5">
+              <span className="text-[11px] text-[#77777F]">Total Watched</span>
+              <span className="text-sm font-semibold text-[#EDEAE3] tabular-nums">
+                {profileStats?.counts.totalTitlesWatched ??
+                  watchedMoviesCount + (libraryData?.stats?.totalWatchedTV ?? 0)}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5">
+              <span className="text-[11px] text-[#77777F]">Ratings</span>
+              <span className="text-sm font-semibold text-[#C5A46D] tabular-nums">
+                {profileStats?.counts.ratingsCount ?? totalRatingsCount}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5 col-span-2 sm:col-span-1">
+              <span className="text-[11px] text-[#77777F]">Reviews</span>
+              <span className="text-sm font-semibold text-[#EDEAE3] tabular-nums">
+                {profileStats?.counts.reviewsCount ?? totalReviewsCount}
+              </span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
-            {favoriteMedia(userProfile.favoriteMovieIds || []).map((item, index) => (
-              <Link
-                href={`/movie/${item.slug}`}
-                key={item.id}
-                className="group space-y-2 p-2.5 rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-all shadow-md"
-              >
-                <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#09090B]">
-                  <MediaImage
-                    src={item.posterUrl}
-                    alt={item.title}
-                    title={item.title}
-                    type="movie"
-                    className="object-cover group-hover:scale-105 transition-transform"
-                  />
-                  <span className="absolute top-2 left-2 w-7 h-7 rounded-full bg-[#09090B]/90 border border-[#C5A46D]/50 text-[#C5A46D] text-xs font-cinzel font-bold flex items-center justify-center shadow-lg">
-                    {index + 1}
-                  </span>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-[#EDEAE3] truncate group-hover:text-[#C5A46D] transition-colors">
-                    {item.title}
-                  </p>
-                  <p className="text-[10px] font-mono text-[#77777F] mt-0.5">
-                    {item.releaseYear} • Movie
-                  </p>
-                </div>
-              </Link>
-            ))}
-
-            {(!userProfile.favoriteMovieIds || userProfile.favoriteMovieIds.length === 0) && (
-              <div className="col-span-full p-8 rounded-2xl bg-[#17171B]/40 border border-white/5 text-center space-y-2">
-                <Film className="w-8 h-8 text-[#77777F] mx-auto opacity-50" />
-                <p className="text-xs text-[#77777F]">
-                  No favourite movies selected yet. Click &quot;Edit Profile&quot; to curate your top 5 movies.
-                </p>
+          {profileStats && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div className="px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[#8E8E98]">Total Time Watched</span>
+                <span className="text-[#EDEAE3] font-medium tabular-nums">
+                  {profileStats.watchTime.totalHours.toLocaleString()} hours · {profileStats.watchTime.totalDays} days
+                  {profileStats.watchTime.tvMinutes > 0 && (
+                    <span className="text-[#8E8E98] font-normal">
+                      {" "}({Math.round(profileStats.watchTime.movieMinutes / 60)}h film · {Math.round(profileStats.watchTime.tvMinutes / 60)}h TV)
+                    </span>
+                  )}
+                  {profileStats.watchTime.isIncomplete && (
+                    <span className="text-[#8E8E98] font-normal"> · partial runtime data</span>
+                  )}
+                </span>
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* 2. TOP 5 TV SHOWS */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-white/8">
-            <h3 className="font-cinzel text-sm sm:text-base font-bold text-[#EDEAE3] flex items-center gap-2 tracking-wide uppercase">
-              <Tv className="w-4 h-4 text-[#C5A46D]" />
-              <span>MY TOP 5 TV SHOWS</span>
-            </h3>
-            <span className="text-[11px] font-mono text-[#77777F]">
-              {(userProfile.favoriteTVIds || []).length} / 5 Selected
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
-            {favoriteMedia(userProfile.favoriteTVIds || []).map((item, index) => (
               <Link
-                href={`/tv/${item.slug}`}
-                key={item.id}
-                className="group space-y-2 p-2.5 rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-all shadow-md"
+                href="/road-to-doomsday"
+                className="px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5 hover:border-white/15 flex flex-wrap items-center justify-between gap-2 transition-colors"
               >
-                <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#09090B]">
-                  <MediaImage
-                    src={item.posterUrl}
-                    alt={item.title}
-                    title={item.title}
-                    type="tv"
-                    className="object-cover group-hover:scale-105 transition-transform"
-                  />
-                  <span className="absolute top-2 left-2 w-7 h-7 rounded-full bg-[#09090B]/90 border border-[#C5A46D]/50 text-[#C5A46D] text-xs font-cinzel font-bold flex items-center justify-center shadow-lg">
-                    {index + 1}
-                  </span>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-[#EDEAE3] truncate group-hover:text-[#C5A46D] transition-colors">
-                    {item.title}
-                  </p>
-                  <p className="text-[10px] font-mono text-[#77777F] mt-0.5">
-                    {item.releaseYear} • TV Series
-                  </p>
-                </div>
+                <span className="text-[#8E8E98]">
+                  Road to Doomsday ({profileStats.doomsday.daysUntilRelease}d left)
+                </span>
+                <span className="text-[#EDEAE3] font-medium tabular-nums">
+                  {profileStats.doomsday.remainingHours}h {profileStats.doomsday.remainingRemainderMinutes}m left ·{" "}
+                  {profileStats.doomsday.remainingMovies}m, {profileStats.doomsday.remainingEpisodes}ep ·{" "}
+                  {profileStats.doomsday.progressPercent}%
+                  {profileStats.doomsday.incompleteRuntimeCount > 0 ? " (est.)" : ""}
+                </span>
               </Link>
-            ))}
-
-            {(!userProfile.favoriteTVIds || userProfile.favoriteTVIds.length === 0) && (
-              <div className="col-span-full p-8 rounded-2xl bg-[#17171B]/40 border border-white/5 text-center space-y-2">
-                <Tv className="w-8 h-8 text-[#77777F] mx-auto opacity-50" />
-                <p className="text-xs text-[#77777F]">
-                  No favourite TV shows selected yet. Click &quot;Edit Profile&quot; to curate your top 5 TV shows.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 2. PROFILE EDIT FORM DRAWER (DYNAMICALLY LOADED) */}
-      {isEditingProfile && (
-        <EditProfileModal
-          userProfile={userProfile}
-          mediaCatalog={mediaCatalog}
-          onSave={(updated) => {
-            updateProfile(updated);
-            setIsEditingProfile(false);
-          }}
-          onClose={() => setIsEditingProfile(false)}
-          onCacheMedia={cacheMedia}
-        />
-      )}
-
-
-      {/* 3. METRIC COUNTERS RIBBON */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-1">
-          <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
-            Films Watched
-          </span>
-          <div className="text-2xl font-cinzel font-bold text-[#EDEAE3]">
-            {watchedMoviesCount}
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-1">
-          <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
-            Series Active
-          </span>
-          <div className="text-2xl font-cinzel font-bold text-[#EDEAE3]">
-            {watchingShowsCount}
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-1">
-          <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
-            Episodes Tracked
-          </span>
-          <div className="text-2xl font-cinzel font-bold text-[#C5A46D]">
-            {totalEpisodesWatched}
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-1">
-          <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
-            Ratings Given
-          </span>
-          <div className="text-2xl font-cinzel font-bold text-[#EDEAE3]">
-            {totalRatingsCount}
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-1">
-          <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
-            Reviews Authored
-          </span>
-          <div className="text-2xl font-cinzel font-bold text-[#EDEAE3]">
-            {totalReviewsCount}
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-1">
-          <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F]">
-            Mean Rating
-          </span>
-          <div className="text-2xl font-cinzel font-bold text-[#C5A46D] flex items-center gap-1">
-            <Star className="w-4 h-4 fill-[#C5A46D]" />
-            <span>{averagePersonalRating > 0 ? averagePersonalRating : "—"}</span>
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 4. NAVIGATION TABS */}
-      <div className="flex items-center gap-2 border-b border-white/8 pb-4 overflow-x-auto no-scrollbar">
+      {/* 2. SIMPLIFIED PROFILE NAVIGATION TABS */}
+      <div className="flex items-center gap-1.5 border-b border-white/8 pb-3 overflow-x-auto no-scrollbar">
         {[
-          { id: "overview", label: "Vault Overview", icon: Eye },
-          { id: "library", label: "My Film Library & Imports", icon: Film, highlight: true },
-          ...(isOwnProfile ? [{ id: "friends", label: "Friends", icon: Users }] : []),
+          { id: "library", label: "My Film Library & Imports", icon: Film },
           { id: "analytics", label: "Rating Analytics", icon: BarChart2 },
-          { id: "rated", label: `Rated Titles (${totalRatingsCount})`, icon: Star },
           { id: "reviews", label: `Authored Reviews (${totalReviewsCount})`, icon: MessageSquare },
-          { id: "lists", label: `Custom Lists (${customLists.length})`, icon: ListOrdered },
+          ...(isOwnProfile ? [{ id: "friends", label: "Friends", icon: Users }] : []),
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1016,146 +876,20 @@ function OwnProfileView({
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`px-4 py-2 rounded-xl text-xs font-medium tracking-wide transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
                 isActive
-                  ? "bg-[#C5A46D] text-[#09090B] font-semibold shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                  : tab.highlight
-                  ? "bg-[#17171B] text-[#C5A46D] border border-[#C5A46D]/40 hover:bg-[#C5A46D]/10"
-                  : "bg-[#17171B] text-[#77777F] border border-white/8 hover:text-[#EDEAE3]"
+                  ? "bg-[#C5A46D] text-[#09090B] font-semibold"
+                  : "bg-[#141418] text-[#A1A1AA] border border-white/8 hover:text-[#EDEAE3]"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
               <span>{tab.label}</span>
-              {tab.highlight && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] animate-pulse" />
-              )}
             </button>
           );
         })}
       </div>
 
-      {/* 5. TAB CONTENT */}
-
-      {/* TAB 1: OVERVIEW */}
-      {activeTab === "overview" && (
-        <div className="space-y-8 animate-fade-in">
-          {/* Spotlight Card: Personal Film Library & Letterboxd Ingestion */}
-          {isOwnProfile && (
-            <div className="p-6 sm:p-7 rounded-3xl bg-gradient-to-r from-[#17171B] via-[#1A1A20] to-[#17171B] border border-[#C5A46D]/30 shadow-[0_4px_25px_rgba(0,0,0,0.5)] relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-80 h-80 bg-[#C5A46D]/5 rounded-full blur-3xl pointer-events-none" />
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 relative z-10">
-                <div className="space-y-1.5 max-w-2xl">
-                  <div className="flex items-center gap-2 text-[#C5A46D] text-xs font-mono uppercase tracking-widest">
-                    <Film className="w-4 h-4" />
-                    <span>Personal Film Archive & Letterboxd Ingestion</span>
-                  </div>
-                  <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3]">
-                    Synchronize Your Cinematic Journey
-                  </h3>
-                  <p className="text-xs text-[#77777F] leading-relaxed">
-                    Import your Letterboxd archive (<code className="text-[#EDEAE3]">.zip</code>) to immediately populate your personal vault with all your watched films, star ratings, authored reviews, and diary history. CINNOIR uses this genuine history to train your personal taste archetype and strictly exclude watched titles from recommendations.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                  <button
-                    onClick={() => {
-                      setActiveTab("library");
-                      setInitialOpenImport(true);
-                    }}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] hover:brightness-110 text-[#09090B] font-bold text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(197,164,109,0.3)] flex items-center gap-2 cursor-pointer"
-                  >
-                    <Upload className="w-4 h-4" />
-                    <span>Import Letterboxd (.zip)</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("library")}
-                    className="px-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 hover:border-[#C5A46D]/50 text-[#EDEAE3] font-medium text-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>Open Library</span>
-                    <span>→</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          {/* Taste Analysis Archetype Preview */}
-          {tasteProfile && (
-            <div className="p-6 sm:p-8 rounded-2xl bg-[#17171B] border border-white/10 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#C5A46D]" />
-                  <span className="text-[11px] uppercase tracking-widest text-[#C5A46D] font-mono">
-                    CALCULATED TASTE ARCHETYPE
-                  </span>
-                </div>
-                <Link
-                  href="/taste-analysis"
-                  className="text-xs text-[#C5A46D] hover:underline flex items-center gap-1 font-mono"
-                >
-                  <span>Full Taste Report</span>
-                  <span>→</span>
-                </Link>
-              </div>
-
-              <div>
-                <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3]">
-                  {tasteProfile.archetype.title}
-                </h3>
-                <p className="text-xs text-[#77777F] mt-1">
-                  &quot;{tasteProfile.archetype.subtitle}&quot;
-                </p>
-                <p className="text-xs text-[#EDEAE3]/80 leading-relaxed max-w-3xl mt-3">
-                  {tasteProfile.archetype.description}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Quick Rated Highlights Grid */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                {ratedItems.some((r) => r.rating >= 4.5)
-                  ? "HIGHLY RATED FAVOURITES (4.5★–5★)"
-                  : "TOP RATED IN YOUR ARCHIVE"}
-              </h3>
-              <button
-                onClick={() => setActiveTab("rated")}
-                className="text-xs text-[#C5A46D] hover:underline font-mono"
-              >
-                View all ({totalRatingsCount})
-              </button>
-            </div>
-
-            {ratedItems.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
-                {(() => {
-                  const fiveStarPlus = ratedItems
-                    .filter((r) => r.rating >= 4.5)
-                    .sort((a, b) => b.rating - a.rating);
-                  const displayList =
-                    fiveStarPlus.length > 0
-                      ? fiveStarPlus
-                      : [...ratedItems].sort((a, b) => b.rating - a.rating);
-                  return displayList.slice(0, 4).map(({ media, rating }) => (
-                    <div key={media.id} className="relative group">
-                      <MediaPosterCard media={media} />
-                      <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/85 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-mono flex items-center gap-1 z-20">
-                        <Star className="w-2.5 h-2.5 fill-[#C5A46D]" />
-                        <span>{Number(rating).toFixed(1)}</span>
-                      </div>
-                    </div>
-                  ));
-                })()}
-              </div>
-            ) : (
-              <div className="p-8 rounded-2xl bg-[#17171B]/50 border border-white/5 text-center text-xs text-[#77777F]">
-                No films or television shows rated yet. Explore the catalog and assign star ratings to populate your personal vault.
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* 3. TAB CONTENT */}
 
       {/* TAB: MY FILM LIBRARY & IMPORTS */}
       {activeTab === "library" && (
@@ -1374,226 +1108,45 @@ function OwnProfileView({
         </div>
       )}
 
-      {/* TAB 3: RATED TITLES */}
-      {activeTab === "rated" && (
-        <div className="space-y-6 animate-fade-in">
-          <div className="flex items-center justify-between">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-              YOUR RATED ENTERTAINMENT ({totalRatingsCount})
-            </h3>
-            <span className="text-xs text-[#77777F] font-mono">
-              Persisted in Vault
-            </span>
-          </div>
-
-          {ratedItems.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
-              {ratedItems.map(({ media, rating }) => (
-                <div key={media.id} className="relative group">
-                  <MediaPosterCard media={media} />
-                  <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/85 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-mono flex items-center gap-1 z-20">
-                    <Star className="w-2.5 h-2.5 fill-[#C5A46D]" />
-                    <span>{rating}.0</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="p-12 rounded-2xl bg-[#17171B]/50 border border-white/5 text-center text-xs text-[#77777F]">
-              You have not rated any titles yet.
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 4: AUTHORED REVIEWS */}
+      {/* TAB 3: AUTHORED REVIEWS */}
       {activeTab === "reviews" && (
-        <div className="space-y-6 animate-fade-in">
-          <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-            AUTHORED ESSAYS & REVIEWS ({totalReviewsCount})
+        <div className="space-y-4">
+          <h3 className="font-cinzel text-base font-bold text-[#EDEAE3]">
+            Authored Reviews ({totalReviewsCount})
           </h3>
 
           {userReviews.length > 0 ? (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {userReviews.map((rev) => (
                 <div
                   key={rev.id}
-                  className="p-5 rounded-2xl bg-[#17171B] border border-white/8 space-y-3"
+                  className="p-4 rounded-xl bg-[#141418] border border-white/8 space-y-2"
                 >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-cinzel text-sm font-bold text-[#EDEAE3]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-cinzel text-sm font-bold text-[#EDEAE3] truncate">
                         {rev.mediaTitle} ({rev.mediaYear})
                       </h4>
                       <span className="text-[11px] text-[#77777F] font-mono">
                         {new Date(rev.createdAt).toLocaleDateString()}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1 text-[#C5A46D] font-mono text-xs">
+                    <div className="flex items-center gap-1 text-[#C5A46D] font-mono text-xs shrink-0">
                       <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
                       <span>{rev.rating}.0</span>
                     </div>
                   </div>
-                  <p className="text-xs text-[#EDEAE3]/80 leading-relaxed">
+                  <p className="text-xs text-[#EDEAE3]/85 leading-relaxed">
                     {rev.reviewText}
                   </p>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="p-12 rounded-2xl bg-[#17171B]/50 border border-white/5 text-center text-xs text-[#77777F]">
+            <div className="p-8 rounded-xl bg-[#141418] border border-white/8 text-center text-xs text-[#77777F]">
               No reviews written yet. Write a review from any movie or television detail page.
             </div>
           )}
-        </div>
-      )}
-
-      {/* TAB 5: CUSTOM LISTS */}
-      {activeTab === "lists" && (
-        <div className="space-y-6 animate-fade-in">
-          <div className="flex items-center justify-between">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-              CURATED CUSTOM LISTS ({customLists.length})
-            </h3>
-            <button
-              onClick={() => setIsCreateListOpen(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-[#C5A46D] text-[#09090B] font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create New List</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {customLists.map((list) => (
-              <div
-                key={list.id}
-                className="p-5 rounded-2xl bg-[#17171B] border border-white/8 flex flex-col justify-between space-y-4"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <h4 className="font-cinzel text-base font-bold text-[#EDEAE3]">
-                      {list.title}
-                    </h4>
-                    <button
-                      onClick={() => deleteCustomList(list.id)}
-                      className="text-[#77777F] hover:text-[#9C323D] transition-colors cursor-pointer"
-                      title="Delete List"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <p className="text-xs text-[#77777F] leading-relaxed">
-                    {list.description}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-white/5 text-xs text-[#77777F] font-mono">
-                  <span>{list.itemIds.length} titles included</span>
-                  <span>{list.isPrivate ? "Private" : "Public"}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: CREATE CUSTOM LIST */}
-      {isCreateListOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-          <div className="absolute inset-0" onClick={() => setIsCreateListOpen(false)} />
-          <form
-            onSubmit={handleCreateList}
-            className="relative w-full max-w-lg rounded-2xl bg-[#17171B] border border-white/10 p-6 z-10 space-y-4 max-h-[85vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-white/8">
-              <h3 className="font-cinzel text-base font-bold text-[#EDEAE3]">
-                CREATE CURATED LIST
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsCreateListOpen(false)}
-                className="text-xs text-[#77777F] hover:text-[#EDEAE3]"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-[#77777F]">
-                List Title
-              </label>
-              <input
-                type="text"
-                value={listTitle}
-                onChange={(e) => setListTitle(e.target.value)}
-                placeholder="e.g. Essential Noir Cinema of the 21st Century"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
-                required
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-[#77777F]">
-                Description
-              </label>
-              <textarea
-                rows={2}
-                value={listDesc}
-                onChange={(e) => setListDesc(e.target.value)}
-                placeholder="Editorial context and curatorial notes..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
-              />
-            </div>
-
-            {/* Select Titles from Catalog */}
-            <div className="space-y-2">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-[#77777F] block">
-                Include Titles from Catalog
-              </label>
-              <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
-                {Object.values(mediaCatalog).map((item) => {
-                  const isSelected = selectedMediaForList.includes(item.id);
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => {
-                        if (isSelected) {
-                          setSelectedMediaForList(selectedMediaForList.filter((id) => id !== item.id));
-                        } else {
-                          setSelectedMediaForList([...selectedMediaForList, item.id]);
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-xs flex items-center justify-between cursor-pointer transition-all ${
-                        isSelected
-                          ? "bg-[#C5A46D]/15 border-[#C5A46D] text-[#EDEAE3]"
-                          : "bg-[#09090B] border-white/5 text-[#77777F] hover:text-[#EDEAE3]"
-                      }`}
-                    >
-                      <span>{item.title} ({item.releaseYear})</span>
-                      <span className="text-[10px] font-mono uppercase">{isSelected ? "Selected" : "+ Add"}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-3 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setIsCreateListOpen(false)}
-                className="text-xs text-[#77777F] hover:text-[#EDEAE3]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-[#C5A46D] hover:bg-[#DFCA9F] text-[#09090B] font-semibold text-xs cursor-pointer"
-              >
-                Create List
-              </button>
-            </div>
-          </form>
         </div>
       )}
 
