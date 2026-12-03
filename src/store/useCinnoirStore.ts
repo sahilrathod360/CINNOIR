@@ -496,11 +496,21 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       setCurrentUser: (user) => set({ currentUser: user, isAuthLoading: false }),
       checkAuth: async () => {
         const now = Date.now();
-        const win = typeof window !== "undefined" ? (window as unknown as { __cinnoirLastAuthSync?: number }) : null;
+        const win =
+          typeof window !== "undefined"
+            ? (window as unknown as {
+                __cinnoirLastAuthSync?: number;
+                __cinnoirAuthInFlight?: Promise<void> | null;
+              })
+            : null;
+        if (win?.__cinnoirAuthInFlight) {
+          return win.__cinnoirAuthInFlight;
+        }
         if (win?.__cinnoirLastAuthSync && now - win.__cinnoirLastAuthSync < 30000 && get().currentUser) {
           set({ isAuthLoading: false });
           return;
         }
+        const runAuth = (async () => {
         try {
           if (win) win.__cinnoirLastAuthSync = now;
           const res = await fetch("/api/auth/user");
@@ -550,15 +560,24 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 isAuthLoading: false,
               });
 
-              // Hydrate user cloud data from Supabase backend in parallel
+              // Hydrate user cloud data from Supabase backend in parallel (lightweight; full library loads on /profile only)
               Promise.all([
                 fetch("/api/user/ratings").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/watchlist").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/tracker").then((r) => (r.ok ? r.json() : null)),
-                fetch("/api/user/library?pageSize=1000").then((r) => (r.ok ? r.json() : null)),
                 fetch("/api/user/settings").then((r) => (r.ok ? r.json() : null)),
               ])
-                .then(([ratingsData, watchlistData, trackerData, libraryData, settingsData]) => {
+                .then(([ratingsData, watchlistData, trackerData, settingsData]) => {
+                  const libraryData = null as {
+                    items?: Array<{
+                      mediaId: string;
+                      tmdbId?: number;
+                      rating?: number;
+                      watchedDate?: string;
+                      isWatched?: boolean;
+                      inWatchlist?: boolean;
+                    }>;
+                  } | null;
                   const updates: Record<string, unknown> = {};
 
                   // Hydrate user settings from Supabase
@@ -731,7 +750,12 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             });
           } catch {
             set({ isAuthLoading: false });
+          } finally {
+            if (win) win.__cinnoirAuthInFlight = null;
           }
+        })();
+        if (win) win.__cinnoirAuthInFlight = runAuth;
+        return runAuth;
         },
       logout: async () => {
         try {

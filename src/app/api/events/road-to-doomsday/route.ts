@@ -1,9 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { DOOMSDAY_CATALOG_SEED, getEnrichedDoomsdayCatalog } from "@/lib/roadToDoomsday";
+import { MediaDataService } from "@/services/tmdb";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
+
+const EPISODE_RUNTIME_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const tvEpisodeRuntimesCache = new Map<
+  string,
+  { timestamp: number; runtimes: Record<number, number | null>; fallbackRuntime: number | null }
+>();
+
+async function getDoomsdaySeasonEpisodeRuntimes(
+  tmdbId: number,
+  seasonNumber: number
+): Promise<Record<number, number | null>> {
+  const key = `${tmdbId}:${seasonNumber}`;
+  const cached = tvEpisodeRuntimesCache.get(key);
+  if (cached && Date.now() - cached.timestamp < EPISODE_RUNTIME_CACHE_TTL_MS) {
+    return cached.runtimes;
+  }
+
+  const runtimes: Record<number, number | null> = {};
+  let fallbackRuntime: number | null = null;
+  try {
+    const [season, showDet] = await Promise.all([
+      MediaDataService.getTVSeason(tmdbId, seasonNumber),
+      MediaDataService.getTVDetails(String(tmdbId), false),
+    ]);
+    if (showDet?.show?.runtime && showDet.show.runtime > 0) {
+      fallbackRuntime = showDet.show.runtime;
+    }
+    for (const ep of season?.episodes || []) {
+      const epAny = ep as { episodeNumber: number; runtimeMinutes?: number; runtime?: number };
+      const rawRt = epAny.runtimeMinutes ?? epAny.runtime;
+      runtimes[epAny.episodeNumber] =
+        rawRt && Number.isFinite(rawRt) && rawRt > 0 ? rawRt : fallbackRuntime;
+    }
+    tvEpisodeRuntimesCache.set(key, { timestamp: Date.now(), runtimes, fallbackRuntime });
+  } catch {
+    // Graceful empty fallback
+  }
+  return runtimes;
+}
 
 const UpdateProgressSchema = z.object({
   itemKey: z.string().min(1).max(100),
@@ -38,31 +78,55 @@ export async function GET() {
       };
     }
 
+    const tvItems = items.filter((i) => i.mediaType === "tv" && !i.isSpecialEdition && i.priority !== "optional");
+    const episodeRuntimes: Record<string, Record<number, number | null>> = {};
+    await Promise.all(
+      tvItems.map(async (tv) => {
+        const sNum = tv.seasonNumber || 1;
+        episodeRuntimes[`${tv.tmdbId}:${sNum}`] = await getDoomsdaySeasonEpisodeRuntimes(
+          tv.tmdbId,
+          sNum
+        );
+      })
+    );
+
     if (!user) {
       return NextResponse.json({
         authenticated: false,
         items,
         backdrops,
         progress: progressMap,
+        episodeRuntimes,
       });
     }
 
     // Reconcile strictly from authenticated user's watched library + ratings + trackers (NEVER watchlist)
-    const [libraryRes, ratingsRes, trackedMoviesRes, trackedShowsRes, customTableRes, settingsRes] =
-      await Promise.all([
-        supabase
-          .from("user_library_items")
-          .select("media_id, tmdb_id, is_watched, rating")
-          .eq("user_id", user.id),
-        supabase.from("user_ratings").select("media_id, rating").eq("user_id", user.id),
-        supabase.from("tracked_movies").select("media_id, is_watched").eq("user_id", user.id),
-        supabase.from("tracked_shows").select("media_id").eq("user_id", user.id),
-        supabase
-          .from("road_to_doomsday_progress")
-          .select("item_key, is_watched, needs_recap")
-          .eq("user_id", user.id),
-        supabase.from("user_settings").select("preferences").eq("user_id", user.id).maybeSingle(),
-      ]);
+    const [
+      libraryRes,
+      ratingsRes,
+      trackedMoviesRes,
+      trackedShowsRes,
+      trackedEpisodesRes,
+      customTableRes,
+      settingsRes,
+    ] = await Promise.all([
+      supabase
+        .from("user_library_items")
+        .select("media_id, tmdb_id, is_watched, rating")
+        .eq("user_id", user.id),
+      supabase.from("user_ratings").select("media_id, rating").eq("user_id", user.id),
+      supabase.from("tracked_movies").select("media_id, is_watched").eq("user_id", user.id),
+      supabase.from("tracked_shows").select("media_id, status").eq("user_id", user.id),
+      supabase
+        .from("tracked_episodes")
+        .select("media_id, season_number, episode_number")
+        .eq("user_id", user.id),
+      supabase
+        .from("road_to_doomsday_progress")
+        .select("item_key, is_watched, needs_recap")
+        .eq("user_id", user.id),
+      supabase.from("user_settings").select("preferences").eq("user_id", user.id).maybeSingle(),
+    ]);
 
     const watchedTmdbIds = new Set<number>();
     const watchedMediaIds = new Set<string>();
@@ -89,8 +153,22 @@ export async function GET() {
     });
 
     (trackedShowsRes.data || []).forEach((row) => {
-      watchedMediaIds.add(row.media_id);
+      if (row.status === "completed") {
+        watchedMediaIds.add(row.media_id);
+      }
     });
+
+    const watchedEpisodes: Record<string, number[]> = {};
+    for (const ep of trackedEpisodesRes.data || []) {
+      const tmdbNum = Number(String(ep.media_id || "").replace(/\D+/g, ""));
+      if (!tmdbNum) continue;
+      const key = `${tmdbNum}:${ep.season_number}`;
+      const list = watchedEpisodes[key] || [];
+      if (!list.includes(ep.episode_number)) {
+        list.push(ep.episode_number);
+      }
+      watchedEpisodes[key] = list;
+    }
 
     // Apply library reconciliation (do NOT auto-mark special edition Encore unless manually checked)
     for (const seed of DOOMSDAY_CATALOG_SEED) {
@@ -142,6 +220,8 @@ export async function GET() {
       items,
       backdrops,
       progress: progressMap,
+      watchedEpisodes,
+      episodeRuntimes,
     });
   } catch (err) {
     console.error("[API /road-to-doomsday GET]", err);

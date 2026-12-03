@@ -196,6 +196,7 @@ export default function TVDetailClient({
                 contains_spoilers: boolean;
                 created_at: string;
                 likes_count: number;
+                is_liked_by_current_user?: boolean;
                 profiles?: { username?: string; display_name?: string; avatar_url?: string | null };
               }) => ({
                 id: r.id,
@@ -214,7 +215,7 @@ export default function TVDetailClient({
                 containsSpoilers: r.contains_spoilers,
                 createdAt: r.created_at,
                 likesCount: r.likes_count || 0,
-                isLikedByCurrentUser: false,
+                isLikedByCurrentUser: Boolean(r.is_liked_by_current_user),
               })
             )
           );

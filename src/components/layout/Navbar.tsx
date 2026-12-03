@@ -162,11 +162,23 @@ export default function Navbar() {
       <header className="sticky top-0 z-40 w-full bg-[#09090B]/95 border-b border-white/8">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
           {/* LEFT: Logo & Brand Wordmark */}
-          <Link href="/" className="group flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-md bg-[#131317] border border-[#C5A46D]/35 flex items-center justify-center group-hover:border-[#C5A46D] transition-colors">
-              <span className="font-cinzel text-base font-bold text-[#C5A46D]">C</span>
-            </div>
-            <span className="font-cinzel text-lg sm:text-xl font-bold tracking-[0.16em] text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors leading-none">
+          <Link href="/" className="group flex items-center gap-2.5 shrink-0">
+            <svg
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0 text-[var(--accent)] transition-transform duration-200 group-hover:scale-[1.03]"
+            >
+              <rect x="2.5" y="4.5" width="23" height="19" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+              <line x1="7" y1="4.5" x2="7" y2="23.5" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.45" />
+              <line x1="21" y1="4.5" x2="21" y2="23.5" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.45" />
+              <circle cx="14" cy="14" r="3.75" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="14" cy="14" r="1.25" fill="currentColor" />
+            </svg>
+            <span className="font-cinzel text-lg sm:text-xl font-bold tracking-[0.18em] text-[#EDEAE3] group-hover:text-[var(--accent)] transition-colors leading-none">
               CINNOIR
             </span>
           </Link>
@@ -186,7 +198,7 @@ export default function Navbar() {
                   prefetch={true}
                   className={`relative px-2.5 py-1.5 xl:px-3 xl:py-1.5 2xl:px-3.5 2xl:py-2 rounded-lg text-[12px] 2xl:text-[13px] whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                     isActive
-                      ? "text-[#C5A46D] font-semibold bg-[#17171B] border border-[#C5A46D]/35"
+                      ? "text-[var(--accent)] font-semibold bg-[#17171B] border border-[var(--accent)]/35"
                       : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.05] border border-transparent"
                   }`}
                 >

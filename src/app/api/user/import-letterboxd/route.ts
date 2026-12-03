@@ -3,6 +3,7 @@ import { parseLetterboxdArchive, generateImportPreview, LetterboxdParsedData } f
 import { createClient } from "@/lib/supabase/server";
 import { CentralTasteEngine, UserLibraryItem } from "@/services/centralTasteEngine";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { resolveBestMediaMatch } from "@/lib/supabase/libraryReconciler";
 import { MediaDataService } from "@/services/tmdb";
 import { normalizeTitle } from "@/services/canonicalMedia";
 
@@ -330,13 +331,12 @@ export async function POST(req: NextRequest) {
             (row.tmdbId ? existingByIdentity.get(`tmdb:${row.tmdbId}:movie`) : undefined);
 
           let enriched = { ...row };
+          let resolvedMediaType: "movie" | "tv" = existing?.media_type === "tv" ? "tv" : "movie";
           if (!existing && (!enriched.tmdbId || !enriched.posterPath)) {
-            const resolved = await MediaDataService.resolveMediaByTitleAndYear(
-              enriched.title || "",
-              enriched.releaseYear,
-              "movie"
-            );
-            if (resolved) {
+            const matchRes = await resolveBestMediaMatch(enriched.title || "", enriched.releaseYear);
+            if (matchRes.status === "matched" && matchRes.best) {
+              const resolved = matchRes.best;
+              resolvedMediaType = resolved.mediaType;
               enriched = {
                 ...enriched,
                 tmdbId: resolved.tmdbId,
@@ -355,7 +355,7 @@ export async function POST(req: NextRequest) {
             userId: user.id,
             mediaId: existing?.media_id || enriched.mediaId || `letterboxd-${normalizeTitle(enriched.title || "untitled")}`,
             tmdbId: existing?.tmdb_id || enriched.tmdbId,
-            mediaType: existing?.media_type || "movie",
+            mediaType: existing?.media_type || resolvedMediaType,
             title: existing?.title || enriched.title || "Untitled Film",
             releaseYear: existing?.release_year || enriched.releaseYear || undefined,
             posterPath: existing?.poster_path || enriched.posterPath || undefined,

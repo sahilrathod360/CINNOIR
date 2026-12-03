@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -25,6 +25,7 @@ import {
 import type { DoomsdayProgressEntry } from "@/app/api/events/road-to-doomsday/route";
 
 const GUEST_STORAGE_KEY = "cinnoir_road_to_doomsday_guest_v1";
+const GUEST_EPISODES_KEY = "cinnoir_road_to_doomsday_episodes_v1";
 
 interface CountdownParts {
   days: number;
@@ -59,8 +60,12 @@ export default function RoadToDoomsdayClient({
   const [backdrops, setBackdrops] = useState<string[]>(initialBackdrops);
   const [backdropIdx, setBackdropIdx] = useState(0);
   const [progress, setProgress] = useState<Record<string, DoomsdayProgressEntry>>({});
+  const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, number[]>>({});
+  const [episodeRuntimes, setEpisodeRuntimes] = useState<Record<string, Record<number, number | null>>>({});
+  const [expandedEpisodeKeys, setExpandedEpisodeKeys] = useState<Record<string, boolean>>({});
   const [isLoadingProgress, setIsLoadingProgress] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const fetchedUserKeyRef = useRef<string | null>(null);
 
   // Ordering & Combined Filters
   const [orderMode, setOrderMode] = useState<"mcu_story" | "release">("mcu_story");
@@ -95,8 +100,12 @@ export default function RoadToDoomsdayClient({
     return () => clearInterval(timer);
   }, [backdrops.length]);
 
-  // Load user-specific reconciled progress from API (or localStorage for guests)
+  // Load user-specific reconciled progress from API (or localStorage for guests) — deduplicated per user
+  const userSyncKey = currentUser?.id ?? "guest";
   useEffect(() => {
+    if (fetchedUserKeyRef.current === userSyncKey) return;
+    fetchedUserKeyRef.current = userSyncKey;
+
     let active = true;
     setIsLoadingProgress(true);
     fetch("/api/events/road-to-doomsday")
@@ -105,9 +114,15 @@ export default function RoadToDoomsdayClient({
         if (!active || !data) return;
         if (Array.isArray(data.items) && data.items.length > 0) setItems(data.items);
         if (Array.isArray(data.backdrops) && data.backdrops.length > 0) setBackdrops(data.backdrops);
+        if (data.episodeRuntimes && typeof data.episodeRuntimes === "object") {
+          setEpisodeRuntimes(data.episodeRuntimes);
+        }
 
         if (data.authenticated && data.progress) {
           setProgress(data.progress);
+          if (data.watchedEpisodes && typeof data.watchedEpisodes === "object") {
+            setWatchedEpisodes(data.watchedEpisodes);
+          }
         } else {
           // Guest mode: merge default map with localStorage guest overrides
           let guestMap: Record<string, DoomsdayProgressEntry> = data.progress || {};
@@ -116,6 +131,10 @@ export default function RoadToDoomsdayClient({
             if (raw) {
               const parsed = JSON.parse(raw) as Record<string, DoomsdayProgressEntry>;
               guestMap = { ...guestMap, ...parsed };
+            }
+            const rawEps = localStorage.getItem(GUEST_EPISODES_KEY);
+            if (rawEps) {
+              setWatchedEpisodes(JSON.parse(rawEps) as Record<string, number[]>);
             }
           } catch {
             // Ignore malformed localStorage
@@ -131,7 +150,7 @@ export default function RoadToDoomsdayClient({
     return () => {
       active = false;
     };
-  }, [currentUser]);
+  }, [userSyncKey]);
 
   const toggleItemProgress = async (
     item: EnrichedDoomsdayItem,
@@ -183,7 +202,98 @@ export default function RoadToDoomsdayClient({
     }
   };
 
-  // Real dynamic progress metrics calculated strictly from active checklist
+  const toggleEpisode = async (item: EnrichedDoomsdayItem, episodeNumber: number) => {
+    const seasonNum = item.seasonNumber || 1;
+    const epKey = `${item.tmdbId}:${seasonNum}`;
+    const prevEps = watchedEpisodes[epKey] || [];
+    const nextWatched = !prevEps.includes(episodeNumber);
+    const nextEps = nextWatched
+      ? Array.from(new Set([...prevEps, episodeNumber])).sort((a, b) => a - b)
+      : prevEps.filter((n) => n !== episodeNumber);
+
+    setWatchedEpisodes((prev) => ({ ...prev, [epKey]: nextEps }));
+
+    const totalEps = item.episodeCount || 0;
+    if (totalEps > 0 && nextEps.length >= totalEps && !progress[item.itemKey]?.isWatched) {
+      void toggleItemProgress(item, true);
+    } else if (!nextWatched && progress[item.itemKey]?.isWatched) {
+      void toggleItemProgress(item, false);
+    }
+
+    if (!currentUser) {
+      try {
+        localStorage.setItem(GUEST_EPISODES_KEY, JSON.stringify({ ...watchedEpisodes, [epKey]: nextEps }));
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/user/tracker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_episode",
+          mediaId: `tmdb-tv-${item.tmdbId}`,
+          seasonNumber: seasonNum,
+          episodeNumber,
+          watched: nextWatched,
+        }),
+      });
+      if (!res.ok) {
+        setWatchedEpisodes((prev) => ({ ...prev, [epKey]: prevEps }));
+        showToast("Save Failed", "Could not save episode progress.", "crimson");
+      }
+    } catch {
+      setWatchedEpisodes((prev) => ({ ...prev, [epKey]: prevEps }));
+    }
+  };
+
+  const markSeason = async (item: EnrichedDoomsdayItem, watched: boolean) => {
+    const seasonNum = item.seasonNumber || 1;
+    const totalEps = item.episodeCount || 0;
+    if (totalEps <= 0) return;
+
+    const epKey = `${item.tmdbId}:${seasonNum}`;
+    const prevEps = watchedEpisodes[epKey] || [];
+    const allEpNums = Array.from({ length: totalEps }, (_, i) => i + 1);
+    const nextEps = watched ? allEpNums : [];
+
+    setWatchedEpisodes((prev) => ({ ...prev, [epKey]: nextEps }));
+    void toggleItemProgress(item, watched);
+
+    if (!currentUser) {
+      try {
+        localStorage.setItem(GUEST_EPISODES_KEY, JSON.stringify({ ...watchedEpisodes, [epKey]: nextEps }));
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/user/tracker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mark_season",
+          mediaId: `tmdb-tv-${item.tmdbId}`,
+          seasonNumber: seasonNum,
+          episodes: allEpNums,
+          watched,
+        }),
+      });
+      if (!res.ok) {
+        setWatchedEpisodes((prev) => ({ ...prev, [epKey]: prevEps }));
+        showToast("Save Failed", "Could not update season episodes.", "crimson");
+      }
+    } catch {
+      setWatchedEpisodes((prev) => ({ ...prev, [epKey]: prevEps }));
+    }
+  };
+
+  // Real dynamic progress metrics calculated strictly from active checklist + watched episodes
   const stats = useMemo(() => {
     const total = items.length || 1;
     const isWatched = (k: string) => Boolean(progress[k]?.isWatched);
@@ -192,6 +302,64 @@ export default function RoadToDoomsdayClient({
     const remaining = items.length - completed;
     const pctCompleted = Math.round((completed / total) * 100);
     const pctLeft = 100 - pctCompleted;
+
+    let remainingMovies = 0;
+    let remainingTvShows = 0;
+    let remainingEpisodes = 0;
+    let watchedEpisodesCount = 0;
+    let remainingMinutes = 0;
+    let incompleteRuntimeCount = 0;
+
+    for (const item of items) {
+      if (item.isSpecialEdition || item.priority === "optional") continue;
+
+      if (item.mediaType === "movie") {
+        if (isWatched(item.itemKey)) continue;
+        remainingMovies += 1;
+        if (item.runtimeMinutes && item.runtimeMinutes > 0) {
+          remainingMinutes += item.runtimeMinutes;
+        } else {
+          incompleteRuntimeCount += 1;
+        }
+      } else {
+        const seasonNum = item.seasonNumber || 1;
+        const epMapKey = `${item.tmdbId}:${seasonNum}`;
+        const epRtMap = episodeRuntimes[epMapKey] || {};
+        const epKeysCount = Object.keys(epRtMap).length;
+        const totalEps = epKeysCount > 0 ? epKeysCount : item.episodeCount || 0;
+
+        if (totalEps === 0) {
+          if (!isWatched(item.itemKey)) {
+            remainingTvShows += 1;
+            incompleteRuntimeCount += 1;
+          }
+          continue;
+        }
+
+        const watchedSet = new Set(watchedEpisodes[epMapKey] || []);
+        if (isWatched(item.itemKey)) {
+          watchedEpisodesCount += totalEps;
+          continue;
+        }
+
+        watchedEpisodesCount += Math.min(totalEps, watchedSet.size);
+        let showRemainingEps = 0;
+        for (let epNum = 1; epNum <= totalEps; epNum += 1) {
+          if (watchedSet.has(epNum)) continue;
+          showRemainingEps += 1;
+          const epRt = epRtMap[epNum] ?? item.runtimeMinutes ?? null;
+          if (epRt && epRt > 0) {
+            remainingMinutes += epRt;
+          } else {
+            incompleteRuntimeCount += 1;
+          }
+        }
+        if (showRemainingEps > 0) {
+          remainingTvShows += 1;
+          remainingEpisodes += showRemainingEps;
+        }
+      }
+    }
 
     const calcTier = (tier: DoomsdayPriority) => {
       const tierItems = items.filter((i) => i.priority === tier);
@@ -206,11 +374,18 @@ export default function RoadToDoomsdayClient({
       remaining,
       pctCompleted,
       pctLeft,
+      remainingMovies,
+      remainingTvShows,
+      remainingEpisodes,
+      watchedEpisodesCount,
+      remainingHours: Math.floor(remainingMinutes / 60),
+      remainingRemainderMinutes: remainingMinutes % 60,
+      incompleteRuntimeCount,
       mandatory: calcTier("mandatory"),
       recommended: calcTier("recommended"),
       optional: calcTier("optional"),
     };
-  }, [items, progress]);
+  }, [items, progress, watchedEpisodes, episodeRuntimes]);
 
   // Combined filtering & sorting
   const filteredItems = useMemo(() => {
@@ -324,6 +499,69 @@ export default function RoadToDoomsdayClient({
               </div>
             )}
           </div>
+
+          {/* TV Episode Progress & Controls */}
+          {item.mediaType === "tv" && (item.episodeCount || 0) > 0 && (() => {
+            const seasonNum = item.seasonNumber || 1;
+            const epKey = `${item.tmdbId}:${seasonNum}`;
+            const epList = watchedEpisodes[epKey] || [];
+            const totalEps = item.episodeCount || 0;
+            const watchedCount = isWatched ? totalEps : Math.min(totalEps, epList.length);
+            const isExpanded = Boolean(expandedEpisodeKeys[item.itemKey]);
+
+            return (
+              <div className="pt-2 border-t border-white/5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedEpisodeKeys((prev) => ({
+                        ...prev,
+                        [item.itemKey]: !prev[item.itemKey],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 text-[#EDEAE3] hover:text-[var(--accent)] font-mono cursor-pointer"
+                  >
+                    <Tv className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>
+                      S{seasonNum} Episodes: {watchedCount}/{totalEps}
+                    </span>
+                    <span className="text-[#77777F]">({isExpanded ? "Hide" : "Track"})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void markSeason(item, watchedCount < totalEps)}
+                    className="text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    {watchedCount < totalEps ? "Mark Season Watched" : "Clear Season"}
+                  </button>
+                </div>
+
+                {isExpanded && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {Array.from({ length: totalEps }, (_, idx) => idx + 1).map((epNum) => {
+                      const ticked = isWatched || epList.includes(epNum);
+                      return (
+                        <button
+                          key={epNum}
+                          type="button"
+                          onClick={() => void toggleEpisode(item, epNum)}
+                          className={`px-2 py-1 rounded text-[11px] font-mono border cursor-pointer transition-colors ${
+                            ticked
+                              ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
+                              : "bg-[#09090B] border-white/10 text-[#8E8E98] hover:border-white/30 hover:text-[#EDEAE3]"
+                          }`}
+                        >
+                          E{epNum}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5">
@@ -455,7 +693,12 @@ export default function RoadToDoomsdayClient({
                   </span>
                 </div>
                 <p className="text-xs text-[#A1A1AA]">
-                  {stats.completed} of {stats.total} active checklist titles watched ({stats.remaining} remaining)
+                  {stats.completed} of {stats.total} active checklist titles watched ({stats.remaining} remaining) ·{" "}
+                  <span className="text-[#EDEAE3] font-medium tabular-nums">
+                    {stats.remainingHours}h {stats.remainingRemainderMinutes}m left
+                  </span>{" "}
+                  ({stats.remainingMovies} movies, {stats.remainingTvShows} shows, {stats.remainingEpisodes} ep left · {stats.watchedEpisodesCount} ep watched
+                  {stats.incompleteRuntimeCount > 0 ? ` · ${stats.incompleteRuntimeCount} missing runtime` : ""})
                 </p>
               </div>
 

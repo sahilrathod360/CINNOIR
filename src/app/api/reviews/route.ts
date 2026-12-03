@@ -47,7 +47,8 @@ export async function GET(req: NextRequest) {
         profiles:user_id (
           username,
           display_name,
-          avatar_url
+          avatar_url,
+          is_private
         )
       `,
         { count: "exact" }
@@ -60,13 +61,60 @@ export async function GET(req: NextRequest) {
       query = query.eq("media_id", mediaId);
     }
 
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
     const { data, count, error } = await query;
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    // Never expose private-account reviews to other users in public feeds
+    const visibleReviews = (data || []).filter((r) => {
+      const prof = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
+      if (prof?.is_private && r.user_id !== user?.id) return false;
+      return true;
+    });
+
+    const reviewIds = visibleReviews.map((r) => r.id);
+    const likedSet = new Set<string>();
+    const commentCountMap = new Map<string, number>();
+
+    if (reviewIds.length > 0) {
+      const [likesRes, commentsRes] = await Promise.all([
+        user
+          ? supabase
+              .from("review_likes")
+              .select("review_id")
+              .eq("user_id", user.id)
+              .in("review_id", reviewIds)
+          : Promise.resolve({ data: [] }),
+        supabase
+          .from("comments")
+          .select("target_id")
+          .eq("target_type", "review")
+          .eq("is_deleted", false)
+          .eq("is_quarantined", false)
+          .in("target_id", reviewIds),
+      ]);
+
+      for (const l of likesRes.data || []) {
+        likedSet.add(l.review_id);
+      }
+      for (const c of commentsRes.data || []) {
+        commentCountMap.set(c.target_id, (commentCountMap.get(c.target_id) || 0) + 1);
+      }
+    }
+
+    const enrichedReviews = visibleReviews.map((r) => ({
+      ...r,
+      is_liked_by_current_user: likedSet.has(r.id),
+      comments_count: commentCountMap.get(r.id) || 0,
+    }));
+
     return NextResponse.json({
-      reviews: data || [],
+      reviews: enrichedReviews,
       pagination: {
         page,
         limit,
@@ -135,7 +183,8 @@ export async function POST(req: NextRequest) {
         profiles:user_id (
           username,
           display_name,
-          avatar_url
+          avatar_url,
+          is_private
         )
       `
       )
@@ -167,7 +216,8 @@ export async function POST(req: NextRequest) {
           profiles:user_id (
             username,
             display_name,
-            avatar_url
+            avatar_url,
+            is_private
           )
         `
         )

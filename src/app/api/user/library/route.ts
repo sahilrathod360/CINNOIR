@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { UserLibraryItem } from "@/services/centralTasteEngine";
 import { MediaDataService } from "@/services/tmdb";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { resolveBestMediaMatch } from "@/lib/supabase/libraryReconciler";
 import { isMediaWatchedForUser, removeMediaFromWatchlist } from "@/lib/supabase/watchlistRules";
 
 type LibraryAggregateRow = {
@@ -62,17 +63,31 @@ function applyCachedMeta(item: UserLibraryItem): void {
 
 async function enrichItemsMetadata(items: UserLibraryItem[], maxToFetch = 45): Promise<number> {
   items.forEach(applyCachedMeta);
-  const allMissing = items.filter((it) => it.tmdbId && (!it.country || !it.language));
+  const allMissing = items.filter(
+    (it) => !it.tmdbId || !it.posterPath || !it.country || !it.language
+  );
   const needsMeta = allMissing.slice(0, maxToFetch);
 
   if (needsMeta.length === 0) return 0;
 
   await Promise.allSettled(
     needsMeta.map(async (item) => {
+      if (!item.tmdbId || !item.posterPath) {
+        const match = await resolveBestMediaMatch(item.title, item.releaseYear);
+        if (match.status === "matched" && match.best) {
+          item.tmdbId = match.best.tmdbId;
+          item.mediaType = match.best.mediaType;
+          if (!item.posterPath && match.best.posterPath) item.posterPath = match.best.posterPath;
+          if (!item.backdropPath && match.best.backdropPath) item.backdropPath = match.best.backdropPath;
+        }
+      }
       if (!item.tmdbId) return;
-      if (item.mediaType === "tv") {
+        if (item.mediaType === "tv") {
         const det = await MediaDataService.getTVDetails(String(item.tmdbId));
         if (det?.show) {
+          if (item.title === item.mediaId && det.show.title) item.title = det.show.title;
+          if (!item.releaseYear && det.show.releaseYear) item.releaseYear = det.show.releaseYear;
+          if (!item.posterPath && det.show.posterUrl) item.posterPath = det.show.posterUrl;
           const meta: CachedItemMeta = {
             timestamp: Date.now(),
             originalTitle: det.show.originalTitle,
@@ -295,12 +310,20 @@ export async function GET(req: NextRequest) {
     const { data: dbItems, error: dbError, count: dbCount } = await libraryQuery;
 
     if (!dbError && dbItems) {
-      let items: UserLibraryItem[] = (dbItems as LibraryDbRow[]).map((row) => ({
+      let items: UserLibraryItem[] = (dbItems as LibraryDbRow[]).map((row) => {
+        const tvIdMatch = String(row.media_id || "").match(/^tmdb-tv-(\d+)$/i);
+        const movieIdMatch = String(row.media_id || "").match(/^tmdb-movie-(\d+)$/i);
+        const effectiveType: "movie" | "tv" =
+          row.media_type === "tv" || tvIdMatch ? "tv" : "movie";
+        const effectiveTmdbId =
+          row.tmdb_id ??
+          (tvIdMatch ? Number(tvIdMatch[1]) : movieIdMatch ? Number(movieIdMatch[1]) : undefined);
+        return {
         id: row.id,
         userId: row.user_id,
         mediaId: row.media_id,
-        tmdbId: row.tmdb_id ?? undefined,
-        mediaType: row.media_type,
+        tmdbId: effectiveTmdbId,
+        mediaType: effectiveType,
         title: row.title,
         releaseYear: row.release_year ?? undefined,
         posterPath: row.poster_path ?? undefined,
@@ -319,7 +342,8 @@ export async function GET(req: NextRequest) {
         importSource: row.import_source,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
-      }));
+      };
+      });
 
       // Attach cached country/language/originalTitle/directors/actors; optionally enrich up to 45 uncached items per pass
       const unenrichedRemaining = await enrichItemsMetadata(items, enrichMeta ? 45 : 0);
@@ -414,7 +438,12 @@ export async function GET(req: NextRequest) {
       });
       const stats = {
         totalItems: aggregateItems.length,
-        totalWatched: aggregateItems.filter((i) => i.is_watched && i.media_type === "movie").length,
+        totalWatched: aggregateItems.filter(
+          (i) =>
+            i.is_watched &&
+            i.media_type !== "tv" &&
+            !String((i as { media_id?: string }).media_id || "").startsWith("tmdb-tv-")
+        ).length,
         totalWatchedTV: completedTvIds.size,
         totalWatchlist: aggregateItems.filter((i) => i.in_watchlist).length,
         totalFavorites: aggregateItems.filter((i) => i.is_favorite).length,

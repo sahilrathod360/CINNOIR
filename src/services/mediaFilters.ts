@@ -121,6 +121,7 @@ export interface FindMyTypeFilters {
   naturalQuery?: string;
   sortBy?: string;
   rewatchMode?: boolean; // if true, only explores watched content for rewatching
+  excludeIds?: string[];
   page?: number;
 }
 

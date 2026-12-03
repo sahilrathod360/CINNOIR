@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { MessageSquare, Send, Trash2, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { MessageSquare, Send, Trash2, Pencil, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 
 interface CommentItem {
@@ -22,15 +22,18 @@ interface CommentItem {
 
 interface ReviewCommentsSectionProps {
   reviewId: string;
+  initialCount?: number;
 }
 
-export default function ReviewCommentsSection({ reviewId }: ReviewCommentsSectionProps) {
+export default function ReviewCommentsSection({ reviewId, initialCount = 0 }: ReviewCommentsSectionProps) {
   const { currentUser, openAuth, showToast } = useCinnoirStore();
   const [isOpen, setIsOpen] = useState(false);
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [newComment, setNewComment] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState("");
 
   // Check if reviewId is a valid UUID
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reviewId);
@@ -140,7 +143,9 @@ export default function ReviewCommentsSection({ reviewId }: ReviewCommentsSectio
         >
           <MessageSquare className="w-3.5 h-3.5" />
           <span>
-            {comments.length > 0 ? `${comments.length} Discussion${comments.length > 1 ? "s" : ""}` : "Discuss"}
+            {(comments.length > 0 ? comments.length : initialCount) > 0
+              ? `${comments.length > 0 ? comments.length : initialCount} Discussion${(comments.length > 0 ? comments.length : initialCount) > 1 ? "s" : ""}`
+              : "Discuss"}
           </span>
           {isOpen ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
         </button>
@@ -187,24 +192,82 @@ export default function ReviewCommentsSection({ reviewId }: ReviewCommentsSectio
                           })}
                         </span>
                         {isAuthor && !comment.is_deleted && (
-                          <button
-                            onClick={() => handleDeleteComment(comment.id)}
-                            className="p-1 hover:text-[#9C323D] transition-colors cursor-pointer"
-                            title="Delete comment"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingId(comment.id);
+                                setEditingText(comment.content);
+                              }}
+                              className="p-1 hover:text-[var(--accent)] transition-colors cursor-pointer"
+                              title="Edit comment"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteComment(comment.id)}
+                              className="p-1 hover:text-[#9C323D] transition-colors cursor-pointer"
+                              title="Delete comment"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
 
-                    <p
-                      className={`text-xs leading-relaxed ${
-                        comment.is_deleted ? "text-[#77777F] italic" : "text-[#EDEAE3]/80"
-                      }`}
-                    >
-                      {comment.content}
-                    </p>
+                    {editingId === comment.id ? (
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={editingText}
+                          onChange={(e) => setEditingText(e.target.value)}
+                          className="flex-1 bg-[#09090B] border border-white/15 rounded-lg px-2.5 py-1 text-xs text-[#EDEAE3] focus:outline-none focus:border-[var(--accent)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const trimmed = editingText.trim();
+                            if (!trimmed) return;
+                            if (isUuid && !comment.id.startsWith("mock-")) {
+                              const res = await fetch(`/api/comments/${comment.id}`, {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ content: trimmed }),
+                              });
+                              if (!res.ok) {
+                                showToast("Edit Failed", "Could not update comment.", "crimson");
+                                return;
+                              }
+                            }
+                            setComments((prev) =>
+                              prev.map((c) => (c.id === comment.id ? { ...c, content: trimmed } : c))
+                            );
+                            setEditingId(null);
+                            showToast("Comment Updated", undefined, "gold");
+                          }}
+                          className="px-2 py-1 rounded bg-[var(--accent)] text-[var(--accent-fg)] text-[11px] font-semibold cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="px-2 py-1 rounded bg-white/5 text-[#8E8E98] text-[11px] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <p
+                        className={`text-xs leading-relaxed ${
+                          comment.is_deleted ? "text-[#77777F] italic" : "text-[#EDEAE3]/80"
+                        }`}
+                      >
+                        {comment.content}
+                      </p>
+                    )}
                   </div>
                 );
               })}

@@ -5,6 +5,14 @@ import { CentralTasteEngine, UserLibraryItem, PairwiseChoice } from "@/services/
 import { ThisOrThatMatchup, ThisOrThatItem } from "@/types";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 
+function toTmdbImageUrl(path?: string | null, size: "w500" | "w780" = "w500"): string {
+  const p = (path || "").trim();
+  if (!p) return "";
+  if (p.startsWith("http://") || p.startsWith("https://")) return p;
+  if (p.startsWith("/")) return `https://image.tmdb.org/t/p/${size}${p}`;
+  return "";
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
@@ -34,7 +42,19 @@ export async function GET(req: NextRequest) {
         .eq("user_id", user.id)
         .eq("is_watched", true);
 
-      const items = (watchedItems || []) as any[];
+      const items = ((watchedItems || []) as Array<{
+        id: string;
+        media_id: string;
+        tmdb_id?: number | null;
+        media_type: "movie" | "tv";
+        title: string;
+        release_year?: number | null;
+        poster_path?: string | null;
+        backdrop_path?: string | null;
+        rating?: number | null;
+        genres?: string[] | null;
+        overview?: string | null;
+      }>).filter((i) => Boolean(toTmdbImageUrl(i.poster_path)));
       const filtered = type === "all" ? items : items.filter((i) => i.media_type === type);
 
       if (filtered.length >= 4) {
@@ -42,7 +62,7 @@ export async function GET(req: NextRequest) {
         const moviePool = filtered.filter((i) => i.media_type !== "tv").sort(() => 0.5 - Math.random());
         const tvPool = filtered.filter((i) => i.media_type === "tv").sort(() => 0.5 - Math.random());
 
-        const pairs: Array<[any, any]> = [];
+        const pairs: Array<[typeof items[number], typeof items[number]]> = [];
         for (let i = 0; i < moviePool.length - 1; i += 2) {
           pairs.push([moviePool[i], moviePool[i + 1]]);
         }
@@ -54,14 +74,20 @@ export async function GET(req: NextRequest) {
 
         for (const [a, b] of pairs) {
           const itemType = a.media_type === "tv" ? "tv" : "movie";
+          const posterA = toTmdbImageUrl(a.poster_path, "w500");
+          const backdropA = toTmdbImageUrl(a.backdrop_path, "w780") || posterA;
+          const posterB = toTmdbImageUrl(b.poster_path, "w500");
+          const backdropB = toTmdbImageUrl(b.backdrop_path, "w780") || posterB;
+          if (!posterA || !posterB) continue;
+
           // Form ThisOrThatItem contenders
           const itemA: ThisOrThatItem = {
-            id: a.media_id,
+            id: a.tmdb_id ? `tmdb-${itemType}-${a.tmdb_id}` : a.media_id,
             type: itemType,
             title: a.title,
             year: a.release_year || 2020,
-            posterUrl: a.poster_path || "",
-            backdropUrl: a.backdrop_path || a.poster_path || "",
+            posterUrl: posterA,
+            backdropUrl: backdropA,
             communityRating: a.rating ? a.rating * 2 : 0,
             genres: a.genres?.length ? a.genres : ["Drama", "Thriller"],
             synopsis: a.overview || "From your personal watched cinema library.",
@@ -69,12 +95,12 @@ export async function GET(req: NextRequest) {
           };
 
           const itemB: ThisOrThatItem = {
-            id: b.media_id,
+            id: b.tmdb_id ? `tmdb-${itemType}-${b.tmdb_id}` : b.media_id,
             type: itemType,
             title: b.title,
             year: b.release_year || 2020,
-            posterUrl: b.poster_path || "",
-            backdropUrl: b.backdrop_path || b.poster_path || "",
+            posterUrl: posterB,
+            backdropUrl: backdropB,
             communityRating: b.rating ? b.rating * 2 : 0,
             genres: b.genres?.length ? b.genres : ["Drama", "Thriller"],
             synopsis: b.overview || "From your personal watched cinema library.",

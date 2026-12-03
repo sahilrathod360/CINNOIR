@@ -102,7 +102,40 @@ export async function GET(
     const type = (searchParams.get("type") as "all" | "movie" | "tv") || "all";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const excludeParam = searchParams.get("exclude") || "";
+    const excludeWatched = searchParams.get("excludeWatched") !== "false";
     const excludedIds = new Set(excludeParam.split(",").filter(Boolean));
+
+    if (excludeWatched) {
+      try {
+        const { createClient } = await import("@/lib/supabase/server");
+        const supabase = await createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const [libRes, ratingsRes, showsRes] = await Promise.all([
+            supabase
+              .from("user_library_items")
+              .select("media_id, tmdb_id, media_type, is_watched, rating")
+              .eq("user_id", user.id),
+            supabase.from("user_ratings").select("media_id").eq("user_id", user.id),
+            supabase.from("tracked_shows").select("media_id").eq("user_id", user.id),
+          ]);
+          for (const row of libRes.data || []) {
+            if (row.is_watched || (row.rating && Number(row.rating) > 0)) {
+              excludedIds.add(row.media_id);
+              if (row.tmdb_id) {
+                excludedIds.add(`tmdb-${row.media_type === "tv" ? "tv" : "movie"}-${row.tmdb_id}`);
+              }
+            }
+          }
+          for (const r of ratingsRes.data || []) excludedIds.add(r.media_id);
+          for (const s of showsRes.data || []) excludedIds.add(s.media_id);
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
 
     const results = await MediaDataService.getMoodTitles(moodKey, type, page, excludedIds);
     return NextResponse.json({

@@ -45,6 +45,18 @@ interface SearchUserResult {
   isPrivate: boolean;
 }
 
+interface SuggestedFriend {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  bio: string;
+  sharedGenres: string[];
+  sharedTitles: string[];
+  reason: string;
+  evidenceLevel: "strong" | "moderate";
+}
+
 export default function ProfileFriendsTab() {
   const { currentUser, showToast } = useCinnoirStore();
 
@@ -60,6 +72,8 @@ export default function ProfileFriendsTab() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<SuggestedFriend[]>([]);
+  const [suggestionsMessage, setSuggestionsMessage] = useState<string | null>(null);
   const [compatLoading, setCompatLoading] = useState(false);
   const [compatError, setCompatError] = useState("");
   const [compatData, setCompatData] = useState<{
@@ -106,13 +120,21 @@ export default function ProfileFriendsTab() {
     }
     setIsLoading(true);
     try {
-      const res = await fetch("/api/social/friends");
+      const [res, sugRes] = await Promise.all([
+        fetch("/api/social/friends"),
+        fetch("/api/social/suggestions"),
+      ]);
       if (res.ok) {
         const data = await res.json();
         setFriends(data.friends || []);
         setIncoming(data.incomingRequests || []);
         setOutgoing(data.outgoingRequests || []);
         setMigrationRequired(Boolean(data.migrationRequired));
+      }
+      if (sugRes.ok) {
+        const sData = await sugRes.json();
+        setSuggestions(sData.suggestions || []);
+        setSuggestionsMessage(sData.message || null);
       }
     } catch {
       // Ignore transient error
@@ -353,6 +375,67 @@ export default function ProfileFriendsTab() {
           </div>
         )}
       </div>
+
+      {/* Taste-Based Friend Discovery */}
+      {currentUser && !migrationRequired && (
+        <div className="p-5 sm:p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-cinzel text-base font-bold text-[#EDEAE3] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[var(--accent)]" />
+              <span>Taste-Based Friend Suggestions</span>
+            </h3>
+            <span className="text-[11px] font-mono text-[#77777F]">
+              {suggestions.length > 0 ? `${suggestions.length} matches` : "Evidence-based"}
+            </span>
+          </div>
+
+          {suggestions.length === 0 ? (
+            <p className="text-xs text-[#8E8E98]">
+              {suggestionsMessage || "Not enough shared public taste evidence across other accounts yet."}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {suggestions
+                .filter((s) => !friendIdSet.has(s.id) && !outgoingUserMap.has(s.id))
+                .map((s) => {
+                  const busy = actionId === s.id;
+                  return (
+                    <div
+                      key={s.id}
+                      className="p-3.5 rounded-xl bg-[#09090B]/70 border border-white/8 flex items-start justify-between gap-3"
+                    >
+                      <Link href={`/profile/${s.username}`} className="flex items-start gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-[#222228] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold text-[var(--accent)]">
+                          {s.avatarUrl ? (
+                            <Image src={s.avatarUrl} alt={s.displayName} width={40} height={40} className="object-cover w-full h-full" />
+                          ) : (
+                            s.displayName.charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-xs font-semibold text-[#EDEAE3] truncate hover:text-[var(--accent)]">
+                            {s.displayName}
+                          </div>
+                          <div className="text-[11px] text-[#77777F] font-mono truncate">@{s.username}</div>
+                          <p className="text-[11px] text-[#A1A1AA] line-clamp-2">{s.reason}</p>
+                        </div>
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleAction({ action: "send_request", targetUserId: s.id }, s.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[var(--accent)] text-[#EDEAE3] hover:text-[var(--accent-fg)] border border-white/10 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        <UserPlus className="w-3 h-3" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Pending Requests */}
       {(incoming.length > 0 || outgoing.length > 0) && (

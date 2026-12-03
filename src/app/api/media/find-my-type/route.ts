@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
       runtimeCategory: body.runtimeCategory || "any",
       naturalQuery: body.naturalQuery || undefined,
       rewatchMode: Boolean(body.rewatchMode),
+      excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds.map(String) : undefined,
       page: body.page ? Math.max(1, Number(body.page)) : 1,
       sortBy: body.sortBy || undefined,
     };

@@ -103,6 +103,7 @@ export default function FindMyTypePage() {
     finalReturned: number;
   } | null>(null);
   const [detectedIntent, setDetectedIntent] = useState<any>(null);
+  const shownIdsRef = useRef<Set<string>>(new Set());
 
   // Modals
   const [isLetterboxdModalOpen, setIsLetterboxdModalOpen] = useState(false);
@@ -260,6 +261,11 @@ export default function FindMyTypePage() {
             .map(([k]) => k),
         };
 
+        if (targetPage === 1) {
+          shownIdsRef.current.clear();
+        }
+        const excludeIdsList = targetPage > 1 ? Array.from(shownIdsRef.current) : undefined;
+
         const payload: {
           filters: FindMyTypeFilters;
           viewingHistory: any;
@@ -278,6 +284,7 @@ export default function FindMyTypePage() {
             hiddenGemsOnly,
             rewatchMode,
             naturalQuery: naturalQuery.trim() || undefined,
+            excludeIds: excludeIdsList,
             page: targetPage,
           },
           viewingHistory,
@@ -302,7 +309,11 @@ export default function FindMyTypePage() {
 
         const data: FindMyTypeResponse = await res.json();
         if (controller.signal.aborted) return;
-        setResults(data.results || []);
+        const incoming = data.results || [];
+        for (const r of incoming) {
+          if (r?.media?.id) shownIdsRef.current.add(r.media.id);
+        }
+        setResults(incoming);
         setResponseStats(data.stats || null);
         setDetectedIntent(data.detectedIntent || null);
         setPage(data.page || targetPage);

@@ -32,27 +32,13 @@ export default function MoodDiscoveryPage() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
 
-  // Set of titles rated or in watchlist
-  const excludedIdsString = useMemo(() => {
-    if (!excludeWatched) return "";
-    const ids = [
-      ...Object.keys(userRatings),
-      ...Object.entries(watchlist)
-        .filter(([, w]) => w.status === "watched")
-        .map(([id]) => id),
-    ];
-    return ids.join(",");
-  }, [userRatings, watchlist, excludeWatched]);
-
   const activeMood = REQUIRED_MOODS.find((m) => m.id === selectedMoodId) || REQUIRED_MOODS[0];
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
 
-    const url = `/api/media/mood?mood=${encodeURIComponent(selectedMoodId)}&type=${filterType}&page=${page}${
-      excludedIdsString ? `&exclude=${encodeURIComponent(excludedIdsString)}` : ""
-    }`;
+    const url = `/api/media/mood?mood=${encodeURIComponent(selectedMoodId)}&type=${filterType}&page=${page}&excludeWatched=${excludeWatched ? "true" : "false"}`;
 
     fetch(url)
       .then((res) => (res.ok ? res.json() : null))
@@ -84,7 +70,7 @@ export default function MoodDiscoveryPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedMoodId, filterType, page, excludedIdsString, cacheMultipleMedia]);
+  }, [selectedMoodId, filterType, page, excludeWatched, cacheMultipleMedia]);
 
   const handleSelectMood = (id: string) => {
     setSelectedMoodId(id);

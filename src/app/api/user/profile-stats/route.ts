@@ -1,11 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { MediaDataService } from "@/services/tmdb";
-import {
-  DOOMSDAY_CATALOG_SEED,
-  INDIA_RELEASE_ISO,
-  getEnrichedDoomsdayCatalog,
-} from "@/lib/roadToDoomsday";
 import { parseTmdbNumericId } from "@/lib/supabase/watchlistRules";
 
 export const dynamic = "force-dynamic";
@@ -106,8 +101,6 @@ export async function GET() {
       trackedMoviesRes,
       trackedShowsRes,
       trackedEpisodesRes,
-      doomsdayProgressRes,
-      doomsdayCatalog,
     ] = await Promise.all([
       supabase
         .from("user_library_items")
@@ -122,11 +115,6 @@ export async function GET() {
         .from("tracked_episodes")
         .select("media_id, season_number, episode_number")
         .eq("user_id", user.id),
-      supabase
-        .from("road_to_doomsday_progress")
-        .select("item_key, is_watched")
-        .eq("user_id", user.id),
-      getEnrichedDoomsdayCatalog(),
     ]);
 
 function extractSafeTmdbId(mediaId: string): number | null {
@@ -303,83 +291,6 @@ function extractSafeTmdbId(mediaId: string): number | null {
 
     const totalMinutes = movieMinutes + tvMinutes;
 
-    // 3. Road to Doomsday Remaining Watch Hours (active non-optional items, excluding watched & completed episodes)
-    const manualDoomsdayWatched = new Set<string>();
-    for (const row of doomsdayProgressRes.data || []) {
-      if (row.is_watched) manualDoomsdayWatched.add(row.item_key);
-    }
-
-    const activeDoomsdayItems = doomsdayCatalog.items.filter(
-      (item) => !item.isSpecialEdition && item.priority !== "optional"
-    );
-
-    let doomsdayCompletedCount = 0;
-    let remainingMovies = 0;
-    let remainingEpisodes = 0;
-    let remainingMinutes = 0;
-    let doomsdayIncompleteRuntimeCount = 0;
-
-    for (const item of activeDoomsdayItems) {
-      const canonicalId = `tmdb-${item.mediaType}-${item.tmdbId}`;
-      const isMarkedWatched =
-        manualDoomsdayWatched.has(item.itemKey) ||
-        (item.mediaType === "movie"
-          ? watchedMovieTmdbIds.has(item.tmdbId) || watchedMovieKeys.has(canonicalId)
-          : completedTvTmdbIds.has(item.tmdbId) || completedTvKeys.has(canonicalId));
-
-      if (isMarkedWatched) {
-        doomsdayCompletedCount += 1;
-        continue;
-      }
-
-      if (item.mediaType === "movie") {
-        remainingMovies += 1;
-        const rt = item.runtimeMinutes ?? (await getMovieRuntimeMinutes(item.tmdbId));
-        if (rt && rt > 0) remainingMinutes += rt;
-        else doomsdayIncompleteRuntimeCount += 1;
-      } else {
-        const seasonNum = item.seasonNumber || 1;
-        const sData = await getSeasonEpisodeRuntimes(item.tmdbId, seasonNum);
-        const totalSeasonEps =
-          sData.episodes.size > 0 ? sData.episodes.size : item.episodeCount || 0;
-
-        if (totalSeasonEps === 0) {
-          // Upcoming series (e.g. VisionQuest) without TMDB episode list yet
-          doomsdayIncompleteRuntimeCount += 1;
-          continue;
-        }
-
-        const watchedSet = new Set(
-          (watchedEpisodesByShow.get(item.tmdbId) || [])
-            .filter((e) => e.seasonNumber === seasonNum)
-            .map((e) => e.episodeNumber)
-        );
-
-        let itemRemainingEps = 0;
-        for (let epNum = 1; epNum <= totalSeasonEps; epNum += 1) {
-          if (watchedSet.has(epNum)) continue;
-          itemRemainingEps += 1;
-          const epRt = sData.episodes.get(epNum) ?? sData.fallbackRuntime ?? item.runtimeMinutes ?? null;
-          if (epRt && epRt > 0) remainingMinutes += epRt;
-          else doomsdayIncompleteRuntimeCount += 1;
-        }
-
-        if (itemRemainingEps === 0) {
-          doomsdayCompletedCount += 1;
-        } else {
-          remainingEpisodes += itemRemainingEps;
-        }
-      }
-    }
-
-    const targetMs = new Date(INDIA_RELEASE_ISO).getTime();
-    const daysUntilRelease = Math.max(0, Math.ceil((targetMs - Date.now()) / (1000 * 60 * 60 * 24)));
-    const totalDoomsdayItems = activeDoomsdayItems.length;
-    const progressPercent =
-      totalDoomsdayItems > 0
-        ? Math.round((doomsdayCompletedCount / totalDoomsdayItems) * 100)
-        : 0;
-
     return NextResponse.json({
       success: true,
       counts: {
@@ -400,19 +311,6 @@ function extractSafeTmdbId(mediaId: string): number | null {
         missingMovieRuntimeCount,
         missingEpisodeRuntimeCount,
         isIncomplete: missingMovieRuntimeCount > 0 || missingEpisodeRuntimeCount > 0,
-      },
-      doomsday: {
-        totalItems: totalDoomsdayItems,
-        completedItems: doomsdayCompletedCount,
-        progressPercent,
-        remainingMovies,
-        remainingEpisodes,
-        remainingMinutes,
-        remainingHours: Math.floor(remainingMinutes / 60),
-        remainingRemainderMinutes: remainingMinutes % 60,
-        incompleteRuntimeCount: doomsdayIncompleteRuntimeCount,
-        daysUntilRelease,
-        targetDate: "2026-12-17",
       },
     });
   } catch (err: unknown) {

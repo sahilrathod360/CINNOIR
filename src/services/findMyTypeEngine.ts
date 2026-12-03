@@ -167,17 +167,25 @@ export class FindMyTypeEngine {
           war: 10752,
         };
 
-    // If user didn't manually specify a genre, inject their top real taste genre for TMDB candidate retrieval
+    // If user didn't manually specify a genre, prioritize specific taste genres (Thriller/Crime/Mystery) over broad Drama
     if (!tmdbParams["with_genres"] && tasteIntelligence?.primaryGenres?.length) {
-      const tasteGenreIds = tasteIntelligence.primaryGenres
+      const specificGenres = tasteIntelligence.primaryGenres.filter(
+        (g) => g.toLowerCase() !== "drama"
+      );
+      const orderedGenres =
+        specificGenres.length >= 2
+          ? specificGenres
+          : tasteIntelligence.primaryGenres;
+      const tasteGenreIds = orderedGenres
         .map((g) => GENRE_NAME_TO_ID[g.toLowerCase()])
         .filter((id): id is number => Boolean(id))
         .slice(0, 2);
       if (tasteGenreIds.length > 0) {
         tmdbParams["with_genres"] = tasteGenreIds.join("|");
         if (!filters.sortBy && !filters.hiddenGemsOnly) {
-          tmdbParams["sort_by"] = "vote_average.desc";
-          tmdbParams["vote_count.gte"] = Math.max(Number(tmdbParams["vote_count.gte"] || 0), 250);
+          tmdbParams["sort_by"] = "popularity.desc";
+          tmdbParams["vote_average.gte"] = Math.max(Number(tmdbParams["vote_average.gte"] || 0), 7.0);
+          tmdbParams["vote_count.gte"] = Math.max(Number(tmdbParams["vote_count.gte"] || 0), 150);
         }
       }
     }
@@ -196,20 +204,24 @@ export class FindMyTypeEngine {
       }
     }
 
-    // 2b. Secondary Discover Query (Next page if candidate pool is under 25)
-    if (candidatesMap.size < 25) {
-      const nextParams = { ...tmdbParams, page: (Number(tmdbParams.page) || 1) + 1 };
+    // 2b. Secondary Discover Queries (Up to 2 extra pages if candidate pool is under 40)
+    let extraPage = (Number(tmdbParams.page) || 1) + 1;
+    while (candidatesMap.size < 40 && extraPage <= (Number(tmdbParams.page) || 1) + 2) {
+      const nextParams = { ...tmdbParams, page: extraPage };
       const nextRes = await fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
         endpoint,
         nextParams,
         1800
       );
-      for (const raw of nextRes?.results || []) {
+      const nextRows = nextRes?.results || [];
+      if (nextRows.length === 0) break;
+      for (const raw of nextRows) {
         const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
         if (item.type === mediaType && item.posterUrl && meetsRatingBounds(item)) {
           candidatesMap.set(item.id, item);
         }
       }
+      extraPage += 1;
     }
 
     // 2c. Anchor-Based Candidate Retrieval (page 1 only, respecting active language/genre/year/country filters)
@@ -233,37 +245,58 @@ export class FindMyTypeEngine {
 
     const hasCountryFilter = Boolean(mergedFilters.country && mergedFilters.country !== "all");
     if (
-      (filters.page || 1) === 1 &&
       !hasCountryFilter &&
       tasteIntelligence?.tasteAnchors &&
       tasteIntelligence.tasteAnchors.length > 0
     ) {
       const matchingAnchors = tasteIntelligence.tasteAnchors
         .filter((a) => a.type === mediaType && a.tmdbId)
-        .slice(0, 2);
+        .slice(0, 4);
+      const anchorPage = Math.max(1, Math.min(3, filters.page || 1));
 
-      for (const anchor of matchingAnchors) {
-        const anchorEndpoint = isTV ? `/tv/${anchor.tmdbId}/similar` : `/movie/${anchor.tmdbId}/similar`;
-        const similarRes = await fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
-          anchorEndpoint,
-          { page: 1 },
-          3600
-        );
-        for (const raw of (similarRes?.results || []).slice(0, 8)) {
-          const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-          if (meetsAnchorFilters(item, raw)) {
-            candidatesMap.set(item.id, item);
+      await Promise.all(
+        matchingAnchors.map(async (anchor) => {
+          const recEndpoint = isTV
+            ? `/tv/${anchor.tmdbId}/recommendations`
+            : `/movie/${anchor.tmdbId}/recommendations`;
+          const recRes = await fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
+            recEndpoint,
+            { page: anchorPage },
+            3600
+          );
+          for (const raw of (recRes?.results || []).slice(0, 10)) {
+            const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
+            if (meetsAnchorFilters(item, raw)) {
+              candidatesMap.set(item.id, item);
+            }
           }
-        }
-      }
+          if (anchorPage === 1) {
+            const simEndpoint = isTV ? `/tv/${anchor.tmdbId}/similar` : `/movie/${anchor.tmdbId}/similar`;
+            const similarRes = await fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
+              simEndpoint,
+              { page: 1 },
+              3600
+            );
+            for (const raw of (similarRes?.results || []).slice(0, 6)) {
+              const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
+              if (meetsAnchorFilters(item, raw)) {
+                candidatesMap.set(item.id, item);
+              }
+            }
+          }
+        })
+      );
     }
 
     const allCandidates = Array.from(candidatesMap.values());
     const candidatesRetrievedCount = allCandidates.length;
 
-    // 3. Strict Watched-Content Exclusion
+    // 3. Strict Watched-Content Exclusion + Session Pagination Deduplication
     const exclusionEngine = new WatchedExclusionEngine(viewingHistory);
-    const unWatchedCandidates = exclusionEngine.filterCandidates(allCandidates, Boolean(filters.rewatchMode));
+    const sessionExcludeSet = new Set(filters.excludeIds || []);
+    const unWatchedCandidates = exclusionEngine
+      .filterCandidates(allCandidates, Boolean(filters.rewatchMode))
+      .filter((item) => !sessionExcludeSet.has(item.id));
     const watchedExcludedCount = candidatesRetrievedCount - unWatchedCandidates.length;
 
     // 4. Personal Relevance Scoring
@@ -289,13 +322,33 @@ export class FindMyTypeEngine {
     const notMyTypeSet = new Set(tasteIntelligence?.feedbackNotMyTypeIds || []);
     const lovedSet = new Set(tasteIntelligence?.feedbackLovedIds || []);
 
+    const activeGenreNames = new Set<string>();
+    for (const gid of activeGenreIds) {
+      for (const [gName, gIdVal] of Object.entries(GENRE_NAME_TO_ID)) {
+        if (gIdVal === gid) activeGenreNames.add(gName);
+      }
+    }
+
     for (const item of unWatchedCandidates) {
-      // Strict hard filter: minRating assertion
+      // Strict combined hard filters across ALL candidate sources
+      if (mergedFilters.language && mergedFilters.language !== "all") {
+        if (item.language.toLowerCase() !== mergedFilters.language.toLowerCase()) continue;
+      }
+      if (activeGenreNames.size > 0) {
+        const itemGenreLowers = item.genres.map((g) => g.toLowerCase());
+        const hasAnyGenre = Array.from(activeGenreNames).some((g) =>
+          itemGenreLowers.some((ig) => ig === g || ig.includes(g))
+        );
+        if (!hasAnyGenre) continue;
+      }
+      if (mergedFilters.yearMin && item.releaseYear && item.releaseYear < mergedFilters.yearMin) continue;
+      if (mergedFilters.yearMax && item.releaseYear && item.releaseYear > mergedFilters.yearMax) continue;
       if (mergedFilters.minRating && mergedFilters.minRating > 0) {
-        const candidateRating = getTenPointRating(item);
-        if (candidateRating < mergedFilters.minRating) {
-          continue;
-        }
+        if (getTenPointRating(item) < mergedFilters.minRating) continue;
+      }
+      if (mergedFilters.maxRating && mergedFilters.maxRating > 0 && mergedFilters.maxRating < 10) {
+        const rt = getTenPointRating(item);
+        if (rt > 0 && rt > mergedFilters.maxRating) continue;
       }
 
       let score = 55; // Base neutral calibration
@@ -350,6 +403,19 @@ export class FindMyTypeEngine {
       );
       if (hasAvoidedGenre) score -= 35;
 
+      // Penalize unrelated Family/Animation when user did not ask for them and prefers dark/psychological genres
+      const prefersDark = (tasteIntelligence?.primaryGenres || []).some((g) =>
+        ["thriller", "crime", "mystery", "horror"].includes(g.toLowerCase())
+      );
+      if (
+        prefersDark &&
+        activeGenreIds.size === 0 &&
+        item.genres.some((g) => g === "Family" || g === "Animation") &&
+        !(tasteIntelligence?.primaryGenres || []).some((g) => g === "Animation" || g === "Family")
+      ) {
+        score -= 25;
+      }
+
       // G. Feedback History
       if (notMyTypeSet.has(item.id)) score -= 40;
       if (lovedSet.has(item.id)) score += 15;
@@ -371,11 +437,11 @@ export class FindMyTypeEngine {
       tasteIntelligence?.evidenceStrength === "strong" ||
       tasteIntelligence?.evidenceStrength === "moderate";
 
-    // Quality threshold: keep genuinely relevant candidates (or top 12 if user applied strict filters)
+    // Quality threshold: keep genuinely relevant candidates (up to 20 unique items; never pad with irrelevant titles)
     const qualityFiltered = hasStrongEvidence
-      ? scoredCandidates.filter((c) => c.score >= 58)
+      ? scoredCandidates.filter((c) => c.score >= 48)
       : scoredCandidates;
-    const topBatch = (qualityFiltered.length > 0 ? qualityFiltered : scoredCandidates).slice(0, 12);
+    const topBatch = (qualityFiltered.length > 0 ? qualityFiltered : scoredCandidates).slice(0, 20);
 
     // 5. Generate Grounded Explanations (Dual AI with fallback)
     const results: RecommendationResult[] = await Promise.all(
@@ -415,9 +481,9 @@ export class FindMyTypeEngine {
         }
 
         const alignmentLabel: RecommendationResult["alignmentLabel"] =
-          hasStrongEvidence && score >= 78
+          hasStrongEvidence && score >= 76 && evidenceBasis.length >= 2
             ? "Strong Taste Match"
-            : score >= 64
+            : score >= 64 && evidenceBasis.length >= 1
             ? "Good Taste Match"
             : "Exploratory Match";
 

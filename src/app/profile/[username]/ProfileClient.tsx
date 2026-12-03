@@ -136,20 +136,9 @@ function OwnProfileView({
       tvMinutes: number;
       totalHours: number;
       totalDays: number;
+      missingMovieRuntimeCount: number;
+      missingEpisodeRuntimeCount: number;
       isIncomplete: boolean;
-    };
-    doomsday: {
-      totalItems: number;
-      completedItems: number;
-      progressPercent: number;
-      remainingMovies: number;
-      remainingEpisodes: number;
-      remainingMinutes: number;
-      remainingHours: number;
-      remainingRemainderMinutes: number;
-      incompleteRuntimeCount: number;
-      daysUntilRelease: number;
-      targetDate: string;
     };
   } | null>(null);
   const [isLibraryLoading, setIsLibraryLoading] = useState(false);
@@ -524,19 +513,17 @@ function OwnProfileView({
   // Hydrate missing rated media or favorites with atomic batch caching
   const hydratedProfileIdsRef = useRef<Set<string>>(new Set());
   const profileAllIdsKey = [
-    ...Object.keys(userRatings),
     ...(userProfile.favoriteMovieIds || []),
     ...(userProfile.favoriteTVIds || []),
   ].sort().join(",");
 
   useEffect(() => {
     const allIds = [
-      ...Object.keys(userRatings),
       ...(userProfile.favoriteMovieIds || []),
       ...(userProfile.favoriteTVIds || []),
     ];
     const missingIds = Array.from(new Set(allIds)).filter(
-      (id) => !hydratedProfileIdsRef.current.has(id) && !mediaCatalog[id]
+      (id) => !id.startsWith("letterboxd-") && !hydratedProfileIdsRef.current.has(id) && !mediaCatalog[id]
     );
     if (missingIds.length === 0) return;
 
@@ -827,7 +814,7 @@ function OwnProfileView({
           </div>
 
           {profileStats && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+            <div className="grid grid-cols-1 gap-2.5 text-xs">
               <div className="px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[#8E8E98]">Total Time Watched</span>
                 <span className="text-[#EDEAE3] font-medium tabular-nums">
@@ -838,25 +825,15 @@ function OwnProfileView({
                     </span>
                   )}
                   {profileStats.watchTime.isIncomplete && (
-                    <span className="text-[#8E8E98] font-normal"> · partial runtime data</span>
+                    <span className="text-[#8E8E98] font-normal">
+                      {" "}· partial runtime data
+                      {(profileStats.watchTime.missingMovieRuntimeCount > 0 || profileStats.watchTime.missingEpisodeRuntimeCount > 0) && (
+                        <> ({profileStats.watchTime.missingMovieRuntimeCount} film, {profileStats.watchTime.missingEpisodeRuntimeCount} ep missing)</>
+                      )}
+                    </span>
                   )}
                 </span>
               </div>
-
-              <Link
-                href="/road-to-doomsday"
-                className="px-3 py-2 rounded-lg bg-[#09090B]/70 border border-white/5 hover:border-white/15 flex flex-wrap items-center justify-between gap-2 transition-colors"
-              >
-                <span className="text-[#8E8E98]">
-                  Road to Doomsday ({profileStats.doomsday.daysUntilRelease}d left)
-                </span>
-                <span className="text-[#EDEAE3] font-medium tabular-nums">
-                  {profileStats.doomsday.remainingHours}h {profileStats.doomsday.remainingRemainderMinutes}m left ·{" "}
-                  {profileStats.doomsday.remainingMovies}m, {profileStats.doomsday.remainingEpisodes}ep ·{" "}
-                  {profileStats.doomsday.progressPercent}%
-                  {profileStats.doomsday.incompleteRuntimeCount > 0 ? " (est.)" : ""}
-                </span>
-              </Link>
             </div>
           )}
         </div>

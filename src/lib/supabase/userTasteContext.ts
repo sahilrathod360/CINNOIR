@@ -59,19 +59,23 @@ export async function loadUserTasteContext(
     journalRes,
     trackedMoviesRes,
     trackedShowsRes,
+    trackedEpisodesRes,
     thisOrThatRes,
     settingsRes,
     tasteProfileRes,
+    profileRes,
   ] = await Promise.all([
     supabase.from("user_library_items").select("*").eq("user_id", userId),
     supabase.from("user_ratings").select("media_id, rating, rated_at").eq("user_id", userId),
     supabase.from("reviews").select("media_id, rating, review_text, created_at").eq("user_id", userId),
     supabase.from("cinema_journal_entries").select("media_id, rating, watched_on, logged_notes").eq("user_id", userId),
     supabase.from("tracked_movies").select("media_id, is_watched, tracked_at").eq("user_id", userId),
-    supabase.from("tracked_shows").select("media_id, status, watched_episodes, tracked_at").eq("user_id", userId),
+    supabase.from("tracked_shows").select("media_id, status, tracked_at").eq("user_id", userId),
+    supabase.from("tracked_episodes").select("media_id").eq("user_id", userId),
     supabase.from("this_or_that_choices").select("*").eq("user_id", userId).order("chosen_at", { ascending: false }).limit(200),
     supabase.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("user_taste_profiles").select("*").eq("user_id", userId).maybeSingle(),
+    supabase.from("profiles").select("favorite_movie_ids, favorite_tv_ids").eq("id", userId).maybeSingle(),
   ]);
 
   const byKey = new Map<string, EnrichedTasteLibraryItem>();
@@ -168,10 +172,42 @@ export async function loadUserTasteContext(
 
   if (Array.isArray(trackedShowsRes.data)) {
     for (const ts of trackedShowsRes.data) {
-      if (ts.status === "completed") {
+      if (ts.status === "completed" || ts.status === "watching") {
         const it = ensureItem(ts.media_id, "tv");
         it.isWatched = true;
       }
+    }
+  }
+
+  if (Array.isArray(trackedEpisodesRes.data)) {
+    for (const ep of trackedEpisodesRes.data) {
+      if (ep.media_id) {
+        const it = ensureItem(ep.media_id, "tv");
+        it.isWatched = true;
+      }
+    }
+  }
+
+  if (profileRes.data) {
+    const favMovies = Array.isArray(profileRes.data.favorite_movie_ids)
+      ? (profileRes.data.favorite_movie_ids as string[])
+      : [];
+    const favTvs = Array.isArray(profileRes.data.favorite_tv_ids)
+      ? (profileRes.data.favorite_tv_ids as string[])
+      : [];
+    for (const mid of favMovies) {
+      if (!mid) continue;
+      const it = ensureItem(mid, "movie");
+      it.isWatched = true;
+      it.isFavorite = true;
+      if (!it.rating) it.rating = 5;
+    }
+    for (const tid of favTvs) {
+      if (!tid) continue;
+      const it = ensureItem(tid, "tv");
+      it.isWatched = true;
+      it.isFavorite = true;
+      if (!it.rating) it.rating = 5;
     }
   }
 
