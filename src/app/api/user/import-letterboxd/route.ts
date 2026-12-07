@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseLetterboxdArchive, generateImportPreview, LetterboxdParsedData } from "@/services/letterboxdImport";
 import { createClient } from "@/lib/supabase/server";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
+import { checkRateLimit } from "@/lib/rateLimit";
 import { CentralTasteEngine, UserLibraryItem } from "@/services/centralTasteEngine";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 import { resolveBestMediaMatch } from "@/lib/supabase/libraryReconciler";
@@ -48,7 +50,21 @@ export async function POST(req: NextRequest) {
     if (authError || !user) {
       return NextResponse.json(
         { error: "Authentication required to import Letterboxd archives." },
-        { status: 401 }
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+      );
+    }
+
+    const rl = checkRateLimit(`import:${user.id}`, 5, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many import requests. Please wait a few minutes." },
+        {
+          status: 429,
+          headers: {
+            ...PRIVATE_NO_STORE_HEADERS,
+            "Retry-After": String(rl.retryAfterSec),
+          },
+        }
       );
     }
 

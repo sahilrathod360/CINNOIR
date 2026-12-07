@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
 import { MediaDataService } from "@/services/tmdb";
 import { parseTmdbNumericId } from "@/lib/supabase/watchlistRules";
 
@@ -90,7 +91,10 @@ export async function GET() {
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+      );
     }
 
     const [
@@ -291,28 +295,31 @@ function extractSafeTmdbId(mediaId: string): number | null {
 
     const totalMinutes = movieMinutes + tvMinutes;
 
-    return NextResponse.json({
-      success: true,
-      counts: {
-        moviesWatched: watchedMovieKeys.size,
-        tvShowsCompleted: completedTvKeys.size,
-        tvShowsInProgress: inProgressTvKeys.size,
-        totalTitlesWatched: watchedMovieKeys.size + completedTvKeys.size,
-        episodesWatched: uniqueEpisodeKeys.size,
-        ratingsCount: ratedKeys.size,
-        reviewsCount: reviewKeys.size,
+    return NextResponse.json(
+      {
+        success: true,
+        counts: {
+          moviesWatched: watchedMovieKeys.size,
+          tvShowsCompleted: completedTvKeys.size,
+          tvShowsInProgress: inProgressTvKeys.size,
+          totalTitlesWatched: watchedMovieKeys.size + completedTvKeys.size,
+          episodesWatched: uniqueEpisodeKeys.size,
+          ratingsCount: ratedKeys.size,
+          reviewsCount: reviewKeys.size,
+        },
+        watchTime: {
+          totalMinutes,
+          movieMinutes,
+          tvMinutes,
+          totalHours: Math.round(totalMinutes / 60),
+          totalDays: Number((totalMinutes / (60 * 24)).toFixed(1)),
+          missingMovieRuntimeCount,
+          missingEpisodeRuntimeCount,
+          isIncomplete: missingMovieRuntimeCount > 0 || missingEpisodeRuntimeCount > 0,
+        },
       },
-      watchTime: {
-        totalMinutes,
-        movieMinutes,
-        tvMinutes,
-        totalHours: Math.round(totalMinutes / 60),
-        totalDays: Number((totalMinutes / (60 * 24)).toFixed(1)),
-        missingMovieRuntimeCount,
-        missingEpisodeRuntimeCount,
-        isIncomplete: missingMovieRuntimeCount > 0 || missingEpisodeRuntimeCount > 0,
-      },
-    });
+      { headers: PRIVATE_NO_STORE_HEADERS }
+    );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to compute profile stats";
     return NextResponse.json({ error: message }, { status: 500 });

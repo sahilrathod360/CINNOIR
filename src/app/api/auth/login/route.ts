@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
 import { z } from "zod";
 
 const LoginSchema = z.object({
@@ -17,6 +19,21 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       );
     }
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+    const rl = checkRateLimit(`login:${ip}`, 15, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please wait before trying again." },
+        {
+          status: 429,
+          headers: {
+            ...PRIVATE_NO_STORE_HEADERS,
+            "Retry-After": String(rl.retryAfterSec),
+          },
+        }
+      );
+    }
+
     const body = await req.json();
     const parsed = LoginSchema.safeParse(body);
 

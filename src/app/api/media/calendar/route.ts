@@ -65,7 +65,7 @@ async function tmdbGet<T>(
   }
   try {
     const res = await fetch(`https://api.themoviedb.org/3${path}?${qs.toString()}`, {
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return null;
     return (await res.json()) as T;
@@ -156,13 +156,19 @@ export async function GET(req: NextRequest) {
     const events: CalendarEventItem[] = [];
     const seenIds = new Set<string>();
 
-    // 1. Theatrical Releases for selected month
+    // Run all 3 enrichment phases concurrently (single waterfall instead of 3 sequential batches)
     const theatricalMovies = (theatricalRes?.results || [])
       .filter((m) => m?.id && m?.poster_path)
-      .slice(0, 20);
+      .slice(0, 16);
+    const ottMovies = (ottMoviesRes?.results || [])
+      .filter((m) => m?.id && m?.poster_path)
+      .slice(0, 12);
+    const tvShows = (tvAirRes?.results || [])
+      .filter((t) => t?.id && t?.poster_path)
+      .slice(0, 10);
 
-    await Promise.all(
-      theatricalMovies.map(async (m) => {
+    await Promise.all([
+      ...theatricalMovies.map(async (m) => {
         const rdRes = await tmdbGet<{
           results?: {
             iso_3166_1: string;
@@ -206,34 +212,27 @@ export async function GET(req: NextRequest) {
           confirmationStatus: "Confirmed",
           source: "TMDB",
         });
-      })
-    );
-
-    // 2. OTT / Digital Movie Releases for selected month
-    const ottMovies = (ottMoviesRes?.results || [])
-      .filter((m) => m?.id && m?.poster_path)
-      .slice(0, 16);
-
-    await Promise.all(
-      ottMovies.map(async (m) => {
-        const [rdRes, wpRes] = await Promise.all([
-          tmdbGet<{
+      }),
+      ...ottMovies.map(async (m) => {
+        const detailRes = await tmdbGet<{
+          release_dates?: {
             results?: {
               iso_3166_1: string;
               release_dates: { type: number; release_date: string }[];
             }[];
-          }>(`/movie/${m.id}/release_dates`),
-          tmdbGet<{
+          };
+          "watch/providers"?: {
             results?: Record<string, { flatrate?: { provider_name: string }[] }>;
-          }>(`/movie/${m.id}/watch/providers`),
-        ]);
+          };
+        }>(`/movie/${m.id}`, { append_to_response: "release_dates,watch/providers" });
 
-        const providers = (wpRes?.results?.[region]?.flatrate || []).map(
+        const providers = (detailRes?.["watch/providers"]?.results?.[region]?.flatrate || []).map(
           (p) => p.provider_name
         );
+        const rdResults = detailRes?.release_dates?.results;
         const regionBlock =
-          rdRes?.results?.find((r) => r.iso_3166_1 === region) ||
-          rdRes?.results?.find((r) => r.iso_3166_1 === "US");
+          rdResults?.find((r) => r.iso_3166_1 === region) ||
+          rdResults?.find((r) => r.iso_3166_1 === "US");
         const digitalEntry = regionBlock?.release_dates?.find(
           (d) => d.type === 4 && d.release_date
         );
@@ -267,16 +266,8 @@ export async function GET(req: NextRequest) {
           confirmationStatus: "Confirmed",
           source: "TMDB",
         });
-      })
-    );
-
-    // 3. OTT / Streaming TV Releases for selected month
-    const tvShows = (tvAirRes?.results || [])
-      .filter((t) => t?.id && t?.poster_path)
-      .slice(0, 12);
-
-    await Promise.all(
-      tvShows.map(async (t) => {
+      }),
+      ...tvShows.map(async (t) => {
         const wpRes = await tmdbGet<{
           results?: Record<string, { flatrate?: { provider_name: string }[] }>;
         }>(`/tv/${t.id}/watch/providers`);
@@ -313,8 +304,8 @@ export async function GET(req: NextRequest) {
           confirmationStatus: "Scheduled",
           source: "TMDB",
         });
-      })
-    );
+      }),
+    ]);
 
     events.sort((a, b) => a.date.localeCompare(b.date));
     REGION_MONTH_CACHE.set(cacheKey, { events, fetchedAt: Date.now() });
