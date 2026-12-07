@@ -4,24 +4,21 @@ import { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
-  Star,
   Play,
   Bookmark,
   Check,
-  Eye,
   Clock,
-  Calendar,
   Globe,
   Film,
-  Sparkles,
   Heart,
-  Share2,
   X,
   AlertTriangle,
-  ChevronRight,
   MessageSquare,
   Flag,
   ExternalLink,
+  FolderPlus,
+  NotebookPen,
+  Star,
 } from "lucide-react";
 import { MediaItem, WatchlistStatus, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
@@ -33,6 +30,9 @@ import AwardsSection from "@/components/media/AwardsSection";
 import AfterCreditsModal from "@/components/media/AfterCreditsModal";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 import ExternalRatingsPanel from "@/components/media/ExternalRatingsPanel";
+import CastAndCrewSection from "@/components/media/CastAndCrewSection";
+import VideosAndGallerySection from "@/components/media/VideosAndGallerySection";
+import AddToCollectionModal from "@/components/media/AddToCollectionModal";
 import ReactionPicker from "@/components/community/ReactionPicker";
 import ReportModal from "@/components/community/ReportModal";
 import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
@@ -58,8 +58,6 @@ export default function MovieDetailClient({
     addReview,
     toggleLikeReview,
     trackedMovies,
-    trackMovie,
-    untrackMovie,
     cacheMedia,
     showToast,
   } = useCinnoirStore();
@@ -70,99 +68,87 @@ export default function MovieDetailClient({
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
   const [dbReviews, setDbReviews] = useState<UserReview[]>([]);
   const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
-  const [afterCreditsOpen, setAfterCreditsOpen] = useState(false);
+  const [privateNoteOpen, setPrivateNoteOpen] = useState(false);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
 
   const personalRating =
     userRatings[movie.id]?.rating ??
     (movie.tmdbId ? userRatings[String(movie.tmdbId)]?.rating : undefined) ??
     0;
 
-  const watchlistItem = watchlist[movie.id] || (movie.tmdbId ? watchlist[String(movie.tmdbId)] : undefined);
+  const watchlistItem =
+    watchlist[movie.id] || (movie.tmdbId ? watchlist[String(movie.tmdbId)] : undefined);
   const currentStatus = watchlistItem?.status;
-  const isTracked = Boolean(trackedMovies[movie.id]);
 
-  const handleToggleTracker = () => {
-    cacheMedia(movie);
-    if (isTracked) {
-      untrackMovie(movie.id);
-    } else {
-      trackMovie(
-        movie.id,
-        movie.releaseDate,
-        movie.releaseType || "theatrical",
-        movie.country || "United States"
-      );
-    }
-  };
+  const isAlreadyWatched = Boolean(
+    watchedMediaIds[movie.id] || userRatings[movie.id]?.rating || trackedMovies[movie.id]?.isWatched
+  );
 
   // Load reviews from database
   useEffect(() => {
     fetch(`/api/reviews?mediaId=${encodeURIComponent(movie.id)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.reviews && Array.isArray(data.reviews)) {
-          setDbReviews(
-            data.reviews.map(
-              (r: {
-                id: string;
-                media_id: string;
-                rating: number;
-                review_text: string;
-                contains_spoilers: boolean;
-                created_at: string;
-                likes_count: number;
-                is_liked_by_current_user?: boolean;
-                profiles?: { username?: string; display_name?: string; avatar_url?: string | null };
-              }) => ({
-                id: r.id,
-                mediaId: r.media_id,
-                mediaTitle: movie.title,
-                mediaType: "movie" as const,
-                mediaPoster: movie.posterUrl,
-                mediaYear: movie.releaseYear,
-                authorName: r.profiles?.display_name || r.profiles?.username || "Curator",
-                authorUsername: r.profiles?.username || "curator",
-                authorAvatar:
-                  r.profiles?.avatar_url ||
-                  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
-                rating: r.rating as 1 | 2 | 3 | 4 | 5,
-                reviewText: r.review_text,
-                containsSpoilers: r.contains_spoilers,
-                createdAt: r.created_at,
-                likesCount: r.likes_count || 0,
-                isLikedByCurrentUser: Boolean(r.is_liked_by_current_user),
-              })
-            )
+        if (data?.reviews) {
+          const formatted = data.reviews.map(
+            (r: {
+              id: string;
+              media_id: string;
+              rating?: number;
+              review_text: string;
+              contains_spoilers?: boolean;
+              likes_count?: number;
+              created_at: string;
+              profiles?: { display_name?: string; username?: string; avatar_url?: string };
+            }) => ({
+              id: r.id,
+              mediaId: r.media_id,
+              mediaTitle: movie.title,
+              mediaType: "movie",
+              mediaPoster: movie.posterUrl,
+              mediaYear: movie.releaseYear,
+              authorName: r.profiles?.display_name || r.profiles?.username || "Cinephile",
+              authorUsername: r.profiles?.username || "cinephile",
+              authorAvatar: r.profiles?.avatar_url || "",
+              rating: r.rating || 4,
+              reviewText: r.review_text,
+              containsSpoilers: r.contains_spoilers,
+              likesCount: r.likes_count || 0,
+              createdAt: r.created_at,
+            })
           );
+          setDbReviews(formatted);
         }
       })
       .catch(() => {});
   }, [movie.id, movie.title, movie.posterUrl, movie.releaseYear]);
 
-  // Merge store reviews and db reviews, deduplicated by id
-  const movieReviews = useMemo(() => {
+  const allMovieReviews = useMemo(() => {
     const local = reviews.filter((r) => r.mediaId === movie.id);
-    const seen = new Set(local.map((r) => r.id));
-    const merged = [...local];
-    for (const d of dbReviews) {
-      if (!seen.has(d.id)) {
-        merged.push(d);
-        seen.add(d.id);
+    const seen = new Set<string>();
+    const combined: UserReview[] = [];
+    for (const r of [...dbReviews, ...local]) {
+      const key = r.id || `${r.authorUsername}:${r.reviewText}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(r);
       }
     }
-    return merged;
+    return combined;
   }, [reviews, dbReviews, movie.id]);
-
-  const isAlreadyWatched = Boolean(
-    watchedMediaIds[movie.id] || userRatings[movie.id]?.rating || trackedMovies[movie.id]?.isWatched
-  );
 
   // Keyboard shortcut: 'W' toggles watchlist when not typing
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
         return;
       }
       if (e.key.toLowerCase() === "w") {
@@ -190,6 +176,7 @@ export default function MovieDetailClient({
       return;
     }
 
+    cacheMedia(movie);
     const nextStatus = currentStatus === "want_to_watch" ? null : "want_to_watch";
     setWatchlistStatus(movie.id, nextStatus);
 
@@ -200,7 +187,7 @@ export default function MovieDetailClient({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mediaId: movie.id,
-            status: "want_to_watch",
+            status: nextStatus,
             tmdbId: movie.tmdbId,
             mediaType: "movie",
             title: movie.title,
@@ -224,22 +211,19 @@ export default function MovieDetailClient({
         });
       }
     } catch {
-      // Optimistic update persists locally in store
+      // Handled optimistically by store
     }
   };
 
   const handleReviewSubmit = async (payload: {
+    rating: number;
     title: string;
     text: string;
-    rating: number;
     containsSpoilers: boolean;
   }) => {
     setIsPublishingReview(true);
     try {
-      const formattedText = payload.title
-        ? `## ${payload.title}\n\n${payload.text}`
-        : payload.text;
-
+      const formattedText = payload.title ? `**${payload.title}**\n\n${payload.text}` : payload.text;
       const res = await fetch("/api/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -260,7 +244,7 @@ export default function MovieDetailClient({
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Sign in to publish your critique to the database.");
+        throw new Error(errData.error || "Sign in to publish your review.");
       }
 
       addReview({
@@ -279,568 +263,485 @@ export default function MovieDetailClient({
 
       setRating(movie.id, payload.rating as 1 | 2 | 3 | 4 | 5);
       setShowReviewForm(false);
-      showToast("Critique Published", "Your review has been saved to your vault.", "gold");
+      showToast("Review Published", "Your review has been saved.", "gold");
     } finally {
       setIsPublishingReview(false);
     }
   };
 
-  const toggleSpoilerReveal = (id: string) => {
+  const toggleRevealSpoiler = (id: string) => {
     setRevealedSpoilers((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const formatRuntime = (mins?: number) => {
+    if (!mins) return null;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  };
+
+  const recommendationsList = useMemo(() => {
+    const recs = movie.recommendations || [];
+    const seen = new Set(relatedMovies.map((r) => r.tmdbId || r.id));
+    return recs.filter((r) => !seen.has(r.tmdbId || r.id));
+  }, [movie.recommendations, relatedMovies]);
+
   return (
-    <div className="w-full min-h-screen bg-transparent pb-24 text-[#EDEAE3] relative z-1">
-      {/* 1. CINEMATIC FULL-WIDTH HERO BACKDROP */}
-      <div className="relative w-full h-[65vh] sm:h-[75vh] overflow-hidden bg-[#09090B]">
+    <div className="w-full min-h-screen bg-[#08090A] pb-24 text-[#E4E5E7]">
+      {/* 1. CINEMATIC HERO BACKDROP */}
+      <div className="relative w-full h-[46vh] sm:h-[54vh] min-h-[320px] max-h-[520px] overflow-hidden bg-[#08090A]">
         <Image
-          src={movie.backdropUrl}
+          src={movie.backdropUrl || movie.posterUrl}
           alt={movie.title}
           fill
           priority
-          className="object-cover object-top opacity-50 scale-105"
+          sizes="100vw"
+          className="object-cover object-top opacity-45"
         />
-        {/* Cinematic Scrims */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/60 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09090B] via-transparent to-transparent w-full sm:w-1/2" />
-
-        {/* Play Trailer Floating Button */}
-        {movie.trailerUrl && (
-          <button
-            onClick={() => setIsTrailerOpen(true)}
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-2.5 px-5 py-3 rounded-full bg-[#09090B]/90 hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] border border-white/20 hover:border-[#C5A46D] font-semibold text-xs tracking-wider uppercase transition-colors cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Watch Trailer</span>
-          </button>
-        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#08090A] via-[#08090A]/65 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#08090A] via-[#08090A]/40 to-transparent" />
       </div>
 
-      {/* 2. LAYERED MOVIE HEADER & DETAILS */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-44 sm:-mt-56 relative z-30">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12">
-          {/* Left: Layered Poster & Quick Action Strip */}
-          <div className="md:col-span-4 lg:col-span-3 space-y-4">
-            <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#17171B] border-2 border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.9)]">
+      {/* 2. HERO COMPOSITE: POSTER, METADATA & PRIMARY ACTIONS */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-32 sm:-mt-40 relative z-20 space-y-12">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-10 items-end">
+          {/* Poster */}
+          <div className="md:col-span-4 lg:col-span-3">
+            <div className="relative aspect-[2/3] w-44 sm:w-56 md:w-full rounded-xl overflow-hidden bg-[#111214] border border-[#24272B] shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
               <Image
                 src={movie.posterUrl}
                 alt={movie.title}
                 fill
                 priority
+                sizes="(max-width: 768px) 224px, 280px"
                 className="object-cover"
               />
             </div>
+          </div>
 
-            {/* Watchlist Status Action Buttons */}
-            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2.5">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] block">
-                Watchlist &amp; Status
-              </span>
-              <div className="grid grid-cols-2 gap-2 text-xs">
+          {/* Title, Metadata & Primary Actions */}
+          <div className="md:col-span-8 lg:col-span-9 space-y-5">
+            <div className="space-y-2">
+              {movie.tagline && (
+                <p className="text-xs font-medium uppercase tracking-[0.18em] text-[#92979E]">
+                  {movie.tagline}
+                </p>
+              )}
+              <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#E4E5E7] leading-[1.08]">
+                {movie.title}
+              </h1>
+              {movie.originalTitle && movie.originalTitle !== movie.title && (
+                <p className="text-sm text-[#92979E]">{movie.originalTitle}</p>
+              )}
+
+              {/* Vital Specs */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm text-[#92979E] pt-1">
+                <span className="text-[#E4E5E7] font-semibold">{movie.releaseYear || "TBA"}</span>
+                {movie.certification && (
+                  <>
+                    <span>·</span>
+                    <span className="px-2 py-0.5 rounded bg-[#111214] border border-[#24272B] text-[11px] font-mono text-[#E4E5E7]">
+                      {movie.certification}
+                    </span>
+                  </>
+                )}
+                {formatRuntime(movie.runtime) && (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" /> {formatRuntime(movie.runtime)}
+                    </span>
+                  </>
+                )}
+                <span>·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Globe className="w-3.5 h-3.5" /> {movie.country}
+                </span>
+                <span>·</span>
+                <span>{movie.language}</span>
+                <span>·</span>
+                <span className="capitalize">{movie.releaseStatus.replace("_", " ")}</span>
+                {movie.director && (
+                  <>
+                    <span>·</span>
+                    <span>
+                      Directed by <strong className="text-[#E4E5E7] font-medium">{movie.director}</strong>
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {/* Genres */}
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                {movie.genres.map((genre) => (
+                  <Link
+                    key={genre}
+                    href={`/discover?type=movie&genre=${encodeURIComponent(genre)}`}
+                    className="px-2.5 py-1 rounded-md bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-xs text-[#E4E5E7] transition-colors"
+                  >
+                    {genre}
+                  </Link>
+                ))}
+                {movie.imdbId && (
+                  <a
+                    href={`https://www.imdb.com/title/${movie.imdbId}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-xs font-mono text-[#92979E] hover:text-[#E4E5E7] transition-colors"
+                  >
+                    <span>IMDb</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* Primary Actions Bar */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              {movie.trailerUrl && (
                 <button
-                  onClick={() => handleStatusChange("want_to_watch")}
-                  disabled={isAlreadyWatched}
-                  title={
-                    isAlreadyWatched
-                      ? "Already watched — cannot be added to future Watchlist"
-                      : "Save to your future Watchlist"
-                  }
-                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    isAlreadyWatched
-                      ? "bg-[#222228]/50 border-white/5 text-[#77777F] cursor-not-allowed opacity-70"
-                      : currentStatus === "want_to_watch"
-                      ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
-                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
-                  }`}
+                  type="button"
+                  onClick={() => setIsTrailerOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#791B24] hover:bg-[#96232E] text-[#E4E5E7] text-xs font-semibold transition-colors cursor-pointer"
                 >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Watch Trailer</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleStatusChange("want_to_watch")}
+                disabled={isAlreadyWatched}
+                title={
+                  isAlreadyWatched
+                    ? "Already watched — cannot be added to future Watchlist"
+                    : "Save to Watchlist"
+                }
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold transition-colors ${
+                  isAlreadyWatched
+                    ? "bg-[#111214]/60 border-[#24272B] text-[#92979E]/60 cursor-not-allowed"
+                    : currentStatus === "want_to_watch"
+                    ? "bg-[#E4E5E7] text-[#08090A] border-[#E4E5E7] cursor-pointer"
+                    : "bg-[#111214] border-[#24272B] text-[#E4E5E7] hover:border-[#92979E]/60 cursor-pointer"
+                }`}
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                <span>
                   {isAlreadyWatched
                     ? "Already Watched"
                     : currentStatus === "want_to_watch"
                     ? "In Watchlist"
                     : "Add to Watchlist"}
-                </button>
-                <button
-                  onClick={() => handleStatusChange("watched")}
-                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    isAlreadyWatched
-                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
-                  }`}
-                >
-                  {isAlreadyWatched ? "Watched" : "Mark as Watched"}
-                </button>
-              </div>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleStatusChange("watched")}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                  isAlreadyWatched
+                    ? "bg-[#791B24]/25 border-[#791B24] text-[#E4E5E7]"
+                    : "bg-[#111214] border-[#24272B] text-[#E4E5E7] hover:border-[#92979E]/60"
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{isAlreadyWatched ? "Watched" : "Mark as Watched"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowReviewForm((prev) => !prev)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-[#E4E5E7] text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>{showReviewForm ? "Close Editor" : "Write Review"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCollectionModalOpen(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-[#92979E] hover:text-[#E4E5E7] text-xs font-medium transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Add to Collection</span>
+              </button>
+
               {currentUser && (
                 <button
                   type="button"
-                  onClick={() => setAfterCreditsOpen(true)}
-                  className="w-full py-1.5 px-3 rounded-lg bg-[#09090B] hover:bg-[#222228] border border-white/10 text-[11px] text-[#C5A46D] font-medium transition-colors cursor-pointer"
+                  onClick={() => setPrivateNoteOpen(true)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-[#92979E] hover:text-[#E4E5E7] text-xs font-medium transition-colors cursor-pointer"
                 >
-                  After Credits (Optional Private Reflection)
+                  <NotebookPen className="w-3.5 h-3.5" />
+                  <span>Private Note</span>
                 </button>
               )}
             </div>
-            <AfterCreditsModal
-              isOpen={afterCreditsOpen}
-              onClose={() => setAfterCreditsOpen(false)}
-              mediaId={movie.id}
-              mediaType="movie"
-              title={movie.title}
+          </div>
+        </div>
+
+        {/* 3. PERSONAL RATING & EXTERNAL RATINGS */}
+        <section className="pt-8 border-t border-[#24272B] space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <InteractiveStarRating
+              value={personalRating}
+              onChange={(r) => {
+                cacheMedia(movie);
+                setRating(movie.id, r as 1 | 2 | 3 | 4 | 5);
+              }}
+              onClear={() => removeRating(movie.id)}
+              size="lg"
+              label="Your Rating"
             />
 
-            {/* NOIRTRACKER Quick Tracking Strip */}
-            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D] block">
-                  NOIRTRACKER
-                </span>
-                {isTracked && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D]">
-                    Tracking Release
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={handleToggleTracker}
-                className={`w-full py-2.5 px-3 rounded-lg border font-semibold text-xs tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  isTracked
-                    ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                    : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D]"
-                }`}
-              >
-                <Clock className="w-4 h-4" />
-                <span>{isTracked ? "Tracking in NOIRTRACKER" : "Start Tracking"}</span>
-              </button>
-              <Link
-                href="/noirtracker"
-                className="text-[10px] text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center gap-1 transition-colors pt-1"
-              >
-                <span>View in Countdown Vault</span>
-                <ChevronRight className="w-3 h-3" />
-              </Link>
-            </div>
+            <ExternalRatingsPanel
+              type="movie"
+              tmdbId={movie.tmdbId}
+              imdbId={movie.imdbId}
+              tmdbScore={movie.communityRating}
+              title={movie.title}
+              year={movie.releaseYear}
+            />
           </div>
 
-          {/* Right: Title, Metadata, Rating Interaction, and Synopsis */}
-          <div className="md:col-span-8 lg:col-span-9 space-y-8">
-            <div>
-              {/* Tagline */}
-              {movie.tagline && (
-                <p className="font-cinzel text-xs sm:text-sm tracking-[0.2em] text-[#C5A46D] uppercase mb-2 font-medium">
-                  "{movie.tagline}"
-                </p>
-              )}
-
-              {/* Title */}
-              <h1 className="font-cinzel text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-[#EDEAE3]">
-                {movie.title}
-              </h1>
-
-              {/* Vital Specs Bar */}
-              <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs sm:text-sm text-[#77777F] mt-3">
-                <span className="text-[#EDEAE3] font-semibold">{movie.releaseYear}</span>
-                <span>•</span>
-                {movie.runtime && (
-                  <>
-                    <span className="flex items-center gap-1 text-[#EDEAE3]">
-                      <Clock className="w-3.5 h-3.5 text-[#C5A46D]" /> {movie.runtime} min
-                    </span>
-                    <span>•</span>
-                  </>
-                )}
-                <span>{movie.language}</span>
-                <span>•</span>
-                <span>{movie.country}</span>
-                <span>•</span>
-                <span className="capitalize px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3]">
-                  {movie.releaseStatus.replace("_", " ")}
-                </span>
-                {movie.imdbId && (
-                  <>
-                    <span>•</span>
-                    <a
-                      href={`https://www.imdb.com/title/${movie.imdbId}/`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#F5C518]/15 hover:bg-[#F5C518]/25 border border-[#F5C518]/30 text-[#F5C518] text-xs font-mono font-bold transition-colors"
-                      title="View title on IMDb"
-                    >
-                      <span>IMDb</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </>
-                )}
-              </div>
-
-              {/* Genre Pills */}
-              <div className="flex flex-wrap gap-2 mt-4">
-                {movie.genres.map((genre) => (
-                  <Link
-                    key={genre}
-                    href={`/discover?genre=${encodeURIComponent(genre)}`}
-                    className="px-3 py-1 rounded-full bg-[#17171B] border border-white/10 hover:border-[#C5A46D] text-xs font-medium text-[#EDEAE3] transition-colors"
-                  >
-                    {genre}
-                  </Link>
-                ))}
-                {movie.subgenres.map((sg) => (
-                  <span
-                    key={sg}
-                    className="px-3 py-1 rounded-full bg-[#222228]/60 border border-white/5 text-xs text-[#77777F]"
-                  >
-                    #{sg}
-                  </span>
-                ))}
-              </div>
+          {showReviewForm && (
+            <div className="pt-4 border-t border-[#24272B]">
+              <RichReviewEditor
+                mediaId={movie.id}
+                initialRating={personalRating || 4}
+                onSubmit={handleReviewSubmit}
+                isSubmitting={isPublishingReview}
+              />
             </div>
+          )}
+        </section>
 
-            {/* Interactive User Rating Area & External/Community Scores */}
-            <div className="p-5 sm:p-6 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-5">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-                <InteractiveStarRating
-                  value={personalRating}
-                  onChange={(r) => {
-                    cacheMedia(movie);
-                    setRating(movie.id, r as 1 | 2 | 3 | 4 | 5);
-                  }}
-                  onClear={() => removeRating(movie.id)}
-                  size="lg"
-                  label="Your Personal Rating (5-Star Scale)"
-                />
-
-                {/* External & Community Scores (TMDB + OMDb) */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <ExternalRatingsPanel
-                    type="movie"
-                    tmdbId={movie.tmdbId}
-                    imdbId={movie.imdbId}
-                    tmdbScore={movie.communityRating}
-                    title={movie.title}
-                    year={movie.releaseYear}
-                  />
-
-                  <button
-                    onClick={() => setShowReviewForm(!showReviewForm)}
-                    className="px-4 py-2 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>{showReviewForm ? "Close Editor" : "Write Critique"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Rich-Text Review Editor */}
-              {showReviewForm && (
-                <div className="pt-2 animate-fade-in">
-                  <RichReviewEditor
-                    mediaId={movie.id}
-                    initialRating={personalRating || 4}
-                    onSubmit={handleReviewSubmit}
-                    isSubmitting={isPublishingReview}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Synopsis */}
-            <div className="space-y-3">
-              <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                SYNOPSIS
-              </h2>
-              <p className="text-sm sm:text-base text-[#EDEAE3]/80 leading-relaxed font-normal">
-                {movie.synopsis}
-              </p>
-            </div>
-
-            {/* Storytelling Tags & Recurring Themes */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-              <div className="p-4 rounded-xl bg-[#17171B]/50 border border-white/5 space-y-2">
-                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D]">
-                  Narrative Mechanics
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {movie.storytellingPreferences.map((sp) => (
-                    <span
-                      key={sp}
-                      className="text-xs px-2.5 py-1 rounded-md bg-[#222228] text-[#EDEAE3]"
-                    >
-                      {sp}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-[#17171B]/50 border border-white/5 space-y-2">
-                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D]">
-                  Thematic Focus
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {movie.themes.map((th) => (
-                    <span
-                      key={th}
-                      className="text-xs px-2.5 py-1 rounded-md bg-[#222228] text-[#EDEAE3]"
-                    >
-                      {th}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Cast & Crew Section */}
-            <div className="space-y-4 pt-4 border-t border-white/8">
-              <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                PRINCIPAL CREATORS & CAST
-              </h2>
-
-              {/* Director */}
-              {movie.director && (
-                <div className="text-xs text-[#77777F]">
-                  Directed by: <strong className="text-[#EDEAE3]">{movie.director}</strong>
-                </div>
-              )}
-
-              {/* Cast Members Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {movie.cast.map((actor) => (
-                  <div
-                    key={actor.name}
-                    className="p-3 rounded-xl bg-[#17171B] border border-white/5 flex flex-col justify-center"
-                  >
-                    <span className="text-xs font-semibold text-[#EDEAE3]">
-                      {actor.name}
-                    </span>
-                    <span className="text-[11px] text-[#77777F] mt-0.5">
-                      {actor.character}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* NOIRTRACKER Quick Tracking Strip */}
-            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D] block">
-                  NOIRTRACKER
-                </span>
-                {isTracked && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D]">
-                    Tracking Release
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={handleToggleTracker}
-                className={`w-full py-2.5 px-3 rounded-lg border font-semibold text-xs tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  isTracked
-                    ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                    : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D]"
-                }`}
-              >
-                <Clock className="w-4 h-4" />
-                <span>{isTracked ? "Tracking in NOIRTRACKER" : "Start Tracking"}</span>
-              </button>
-              <Link
-                href="/noirtracker"
-                className="text-[10px] text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center gap-1 transition-colors pt-1"
-              >
-                <span>View in Countdown Vault</span>
-                <ChevronRight className="w-3 h-3" />
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* 3. WHERE TO WATCH / STREAMING AVAILABILITY */}
-        <div className="mt-12 pt-8 border-t border-white/8">
-          <WatchProviderPanel mediaId={movie.tmdbId} type="movie" imdbId={movie.imdbId} title={movie.title} />
-        </div>
-
-        {/* 3.5 FRIENDS RATINGS & CIRCLE */}
-        <div className="mt-10">
-          <FriendsTitleActivity mediaId={movie.id} />
-        </div>
-      </div>
-
-      {/* 4. COMMUNITY REVIEWS SECTION */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-12 border-t border-white/8 space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-cinzel text-2xl font-bold text-[#EDEAE3]">
-              COMMUNITY REVIEWS ({movieReviews.length})
+        {/* 4. OVERVIEW */}
+        <section className="pt-8 border-t border-[#24272B] grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-8 space-y-3">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
+              Overview
             </h2>
-            <p className="text-xs text-[#77777F] mt-1">
-              Discussions and critical analyses by fellow cinephiles.
+            <p className="text-sm sm:text-base text-[#E4E5E7]/85 leading-relaxed">
+              {movie.synopsis}
             </p>
           </div>
+          <div className="lg:col-span-4 space-y-2 text-xs text-[#92979E] border-l border-[#24272B] pl-0 lg:pl-6">
+            <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+              <span>Release Date</span>
+              <span className="text-[#E4E5E7] font-mono">{movie.releaseDate || movie.releaseYear || "TBA"}</span>
+            </div>
+            <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+              <span>Original Language</span>
+              <span className="text-[#E4E5E7] font-mono">{movie.language}</span>
+            </div>
+            <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+              <span>Country</span>
+              <span className="text-[#E4E5E7]">{movie.country}</span>
+            </div>
+            {movie.director && (
+              <div className="flex justify-between py-1.5">
+                <span>Director</span>
+                <span className="text-[#E4E5E7]">{movie.director}</span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 5. CAST & CREW WITH REAL PHOTOGRAPHS */}
+        <div className="pt-8 border-t border-[#24272B]">
+          <CastAndCrewSection cast={movie.cast} crew={movie.crew} />
         </div>
 
-        {movieReviews.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {movieReviews.map((rev) => {
-              const isRevealed = revealedSpoilers[rev.id];
-              return (
-                <div
-                  key={rev.id}
-                  className="p-6 rounded-2xl bg-[#17171B]/70 border border-white/6 space-y-4 flex flex-col justify-between"
-                >
-                  <div>
-                    {/* Author & Rating */}
-                    <div className="flex items-center justify-between pb-3 border-b border-white/5">
-                      <div className="flex items-center gap-3">
-                        <div className="relative w-8 h-8 rounded-full overflow-hidden bg-[#222228]">
-                          <Image
-                            src={rev.authorAvatar}
-                            alt={rev.authorName}
-                            fill
-                            className="object-cover"
-                          />
-                        </div>
-                        <div>
-                          <span className="text-xs font-semibold text-[#EDEAE3] block">
-                            {rev.authorName}
-                          </span>
-                          <span className="text-[10px] text-[#77777F]">
-                            @{rev.authorUsername}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 text-[#C5A46D] text-xs font-semibold">
-                        <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
-                        <span>{rev.rating} ★</span>
-                      </div>
-                    </div>
-
-                    {/* Review text with spoiler warning guard */}
-                    <div className="pt-3">
-                      {rev.containsSpoilers && !isRevealed ? (
-                        <div className="p-4 rounded-xl bg-[#722D35]/15 border border-[#722D35]/40 text-center space-y-2">
-                          <div className="flex items-center justify-center gap-1.5 text-xs text-[#DFCA9F] font-semibold">
-                            <AlertTriangle className="w-4 h-4 text-[#C5A46D]" />
-                            <span>This review contains major plot spoilers</span>
-                          </div>
-                          <button
-                            onClick={() => toggleSpoilerReveal(rev.id)}
-                            className="px-3 py-1 rounded bg-[#722D35] text-[#EDEAE3] text-xs font-medium hover:bg-[#943B45] transition-colors cursor-pointer"
-                          >
-                            Reveal Review
-                          </button>
-                        </div>
-                      ) : (
-                        <SafeReviewMarkdown content={rev.reviewText} />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Reactions, Report, Likes and Date */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-white/5 text-xs text-[#77777F]">
-                    <div className="flex items-center gap-2">
-                      <ReactionPicker targetType="review" targetId={rev.id} />
-                      <button
-                        onClick={() => setReportingTarget({ id: rev.id, type: "review" })}
-                        className="p-1 rounded text-[#77777F] hover:text-[#9C323D] transition-colors cursor-pointer"
-                        title="Flag review for moderation"
-                      >
-                        <Flag className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span>
-                        {new Date(rev.createdAt).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                      </span>
-
-                      <button
-                        onClick={() => toggleLikeReview(rev.id)}
-                        className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
-                          rev.isLikedByCurrentUser
-                            ? "text-[#C5A46D]"
-                            : "hover:text-[#EDEAE3]"
-                        }`}
-                      >
-                        <Heart
-                          className={`w-3.5 h-3.5 ${
-                            rev.isLikedByCurrentUser ? "fill-[#C5A46D]" : ""
-                          }`}
-                        />
-                        <span>{rev.likesCount}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Comments / Replies Section */}
-                  <ReviewCommentsSection reviewId={rev.id} />
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="p-8 rounded-2xl bg-[#17171B]/30 border border-white/5 text-center space-y-2">
-            <p className="text-xs text-[#77777F]">No community reviews written yet.</p>
-            <button
-              onClick={() => setShowReviewForm(true)}
-              className="text-xs text-[#C5A46D] underline hover:text-[#DFCA9F]"
-            >
-              Be the first to record a review for {movie.title}
-            </button>
+        {/* 6. TRAILERS & VIDEOS + IMAGE GALLERY */}
+        {(movie.videos?.length || movie.gallery?.backdrops?.length) && (
+          <div className="pt-8 border-t border-[#24272B]">
+            <VideosAndGallerySection
+              title={movie.title}
+              videos={movie.videos}
+              gallery={movie.gallery}
+            />
           </div>
         )}
-      </section>
 
-      {/* 3.5 VERIFIED AWARDS & NOMINATIONS */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
-        <AwardsSection entityType="movie" tmdbId={movie.tmdbId || movie.id} />
-      </div>
-
-      {/* 4. RELATED MOVIES CAROUSEL */}
-      {relatedMovies.length > 0 && (
-        <div className="mt-12">
-          <MediaHorizontalRow
-            title="Related Cinema & Similar Visions"
-            subtitle="Titles sharing tone, psychological resonance, or narrative complexity"
-            items={relatedMovies}
+        {/* 7. WHERE TO WATCH */}
+        <div className="pt-8 border-t border-[#24272B]">
+          <WatchProviderPanel
+            mediaId={movie.tmdbId}
+            type="movie"
+            imdbId={movie.imdbId}
+            title={movie.title}
           />
         </div>
-      )}
 
-      {/* TRAILER MODAL */}
-      {isTrailerOpen && movie.trailerUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-fade-in">
-          <div
-            className="absolute inset-0"
-            onClick={() => setIsTrailerOpen(false)}
-          />
-          <div className="relative w-full max-w-4xl aspect-video rounded-2xl overflow-hidden bg-black border border-white/20 shadow-2xl z-10">
+        {/* 8. FRIENDS ACTIVITY & AWARDS */}
+        <FriendsTitleActivity mediaId={movie.id} />
+        {movie.tmdbId && <AwardsSection entityType="movie" tmdbId={movie.tmdbId} />}
+
+        {/* 9. COMMUNITY REVIEWS */}
+        <section className="pt-8 border-t border-[#24272B] space-y-5">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
+              Community Reviews ({allMovieReviews.length})
+            </h2>
             <button
-              onClick={() => setIsTrailerOpen(false)}
-              className="absolute top-4 right-4 z-20 p-2 rounded-full bg-black/70 text-white hover:text-[#C5A46D] transition-colors"
+              type="button"
+              onClick={() => setShowReviewForm(true)}
+              className="text-xs font-semibold text-[#E4E5E7] hover:text-white underline underline-offset-4 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              Write Review
+            </button>
+          </div>
+
+          {allMovieReviews.length === 0 ? (
+            <p className="text-xs text-[#92979E] py-4">
+              No reviews yet for {movie.title}. Be the first to share your thoughts.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#24272B]">
+              {allMovieReviews.map((review) => {
+                const isSpoilerRevealed = revealedSpoilers[review.id];
+                return (
+                  <article key={review.id} className="py-5 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#111214] border border-[#24272B] flex items-center justify-center text-xs font-bold text-[#E4E5E7] shrink-0">
+                          {review.authorName.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <Link
+                            href={`/profile/${review.authorUsername}`}
+                            className="text-sm font-semibold text-[#E4E5E7] hover:underline truncate block"
+                          >
+                            {review.authorName}
+                          </Link>
+                          <div className="text-[11px] text-[#92979E]">
+                            @{review.authorUsername} · {new Date(review.createdAt).toLocaleDateString()}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="inline-flex items-center gap-1 text-xs font-mono text-[#E4E5E7] shrink-0">
+                        <Star className="w-3.5 h-3.5 fill-[#E4E5E7]" />
+                        <span>{review.rating}.0</span>
+                      </div>
+                    </div>
+
+                    {review.containsSpoilers && !isSpoilerRevealed ? (
+                      <div className="p-3 rounded-lg bg-[#111214] border border-[#24272B] flex items-center justify-between gap-3">
+                        <span className="inline-flex items-center gap-2 text-xs text-[#92979E]">
+                          <AlertTriangle className="w-3.5 h-3.5 text-[#791B24]" />
+                          Contains plot spoilers
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleRevealSpoiler(review.id)}
+                          className="text-xs font-semibold text-[#E4E5E7] hover:underline cursor-pointer"
+                        >
+                          Reveal
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-sm text-[#E4E5E7]/85 leading-relaxed">
+                        <SafeReviewMarkdown content={review.reviewText} />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleLikeReview(review.id)}
+                          className="inline-flex items-center gap-1.5 text-xs text-[#92979E] hover:text-[#E4E5E7] transition-colors cursor-pointer"
+                        >
+                          <Heart className="w-3.5 h-3.5" />
+                          <span>{review.likesCount}</span>
+                        </button>
+                        <ReactionPicker targetType="review" targetId={review.id} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReportingTarget({ id: review.id, type: "review" })}
+                        className="inline-flex items-center gap-1 text-[11px] text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                      >
+                        <Flag className="w-3 h-3" />
+                        <span>Report</span>
+                      </button>
+                    </div>
+                    <ReviewCommentsSection reviewId={review.id} />
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 10. SIMILAR MOVIES */}
+        {relatedMovies.length > 0 && (
+          <div className="pt-8 border-t border-[#24272B]">
+            <MediaHorizontalRow
+              title="Similar Movies"
+              subtitle={`Closely aligned with ${movie.title}`}
+              items={relatedMovies}
+            />
+          </div>
+        )}
+
+        {/* 11. RELATED RECOMMENDATIONS */}
+        {recommendationsList.length > 0 && (
+          <div className="pt-8 border-t border-[#24272B]">
+            <MediaHorizontalRow
+              title="Recommended Next"
+              subtitle="Based on genre, narrative tone, and viewer overlap"
+              items={recommendationsList}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Modals */}
+      <AfterCreditsModal
+        isOpen={privateNoteOpen}
+        onClose={() => setPrivateNoteOpen(false)}
+        mediaId={movie.id}
+        mediaType="movie"
+        title={movie.title}
+      />
+
+      <AddToCollectionModal
+        isOpen={collectionModalOpen}
+        onClose={() => setCollectionModalOpen(false)}
+        mediaId={movie.id}
+        title={movie.title}
+      />
+
+      <ReportModal
+        isOpen={Boolean(reportingTarget)}
+        onClose={() => setReportingTarget(null)}
+        targetType="review"
+        targetId={reportingTarget?.id || ""}
+      />
+
+      {isTrailerOpen && movie.trailerUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
+          <div className="relative w-full max-w-4xl aspect-video rounded-xl overflow-hidden bg-[#08090A] border border-[#24272B]">
+            <button
+              type="button"
+              onClick={() => setIsTrailerOpen(false)}
+              className="absolute top-3 right-3 z-20 p-2 rounded-lg bg-[#111214]/90 text-[#E4E5E7] hover:bg-[#791B24] transition-colors cursor-pointer"
+              aria-label="Close trailer"
+            >
+              <X className="w-4 h-4" />
             </button>
             <iframe
-              src={`${movie.trailerUrl}?autoplay=1`}
+              src={movie.trailerUrl}
               title={`${movie.title} Trailer`}
               className="w-full h-full"
-              allow="autoplay; encrypted-media; picture-in-picture"
               allowFullScreen
             />
           </div>
         </div>
-      )}
-      {/* REPORT MODAL */}
-      {reportingTarget && (
-        <ReportModal
-          targetType={reportingTarget.type}
-          targetId={reportingTarget.id}
-          isOpen={true}
-          onClose={() => setReportingTarget(null)}
-        />
       )}
     </div>
   );

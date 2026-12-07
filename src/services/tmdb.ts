@@ -73,6 +73,19 @@ export interface TMDBMovieDTO {
   similar?: {
     results?: TMDBMovieDTO[];
   };
+  recommendations?: {
+    results?: TMDBMovieDTO[];
+  };
+  images?: {
+    backdrops?: Array<{ file_path: string }>;
+    posters?: Array<{ file_path: string }>;
+  };
+  release_dates?: {
+    results?: Array<{
+      iso_3166_1: string;
+      release_dates?: Array<{ certification?: string; type?: number }>;
+    }>;
+  };
   imdb_id?: string;
   external_ids?: {
     imdb_id?: string;
@@ -166,6 +179,16 @@ export interface TMDBTVShowDTO {
   };
   similar?: {
     results?: TMDBTVShowDTO[];
+  };
+  recommendations?: {
+    results?: TMDBTVShowDTO[];
+  };
+  images?: {
+    backdrops?: Array<{ file_path: string }>;
+    posters?: Array<{ file_path: string }>;
+  };
+  content_ratings?: {
+    results?: Array<{ iso_3166_1: string; rating: string }>;
   };
 }
 
@@ -438,34 +461,65 @@ export function normalizeTMDBMovie(
   }
   if (genres.length === 0) genres.push("Cinema");
 
-  // Extract director
-  const directorObj = credits?.crew?.find(
-    (c) => c.job === "Director" || c.department === "Directing"
-  );
+  // Extract director (prefer exact job === "Director" before falling back to Directing department)
+  const directorObj =
+    credits?.crew?.find((c) => c.job === "Director") ||
+    credits?.crew?.find((c) => c.department === "Directing");
   const director = directorObj?.name;
 
-  // Extract cast
-  const cast: CastMember[] = (credits?.cast || []).slice(0, 10).map((c) => ({
+  // Extract cast (up to 24 for View All Cast)
+  const cast: CastMember[] = (credits?.cast || []).slice(0, 24).map((c) => ({
+    id: c.id,
     name: c.name,
     character: c.character || "Cast Member",
-    avatarUrl: tmdbImage(c.profile_path, "w185"),
+    avatarUrl: c.profile_path ? tmdbImage(c.profile_path, "w185") : undefined,
   }));
 
   // Extract crew
   const crew: CrewMember[] = (credits?.crew || [])
     .filter((c) =>
-      ["Director", "Screenplay", "Writer", "Director of Photography", "Original Music Composer", "Cinematography"].includes(
+      ["Director", "Screenplay", "Writer", "Story", "Director of Photography", "Original Music Composer", "Cinematography"].includes(
         c.job
       )
     )
-    .slice(0, 6)
+    .slice(0, 12)
     .map((c) => ({
+      id: c.id,
       name: c.name,
       role: c.job,
+      avatarUrl: c.profile_path ? tmdbImage(c.profile_path, "w185") : undefined,
     }));
 
-  // Trailer
+  // Videos & Trailer
   const trailerUrl = extractYouTubeTrailer(videos);
+  const videoList = (videos?.results || [])
+    .filter((v) => v.site === "YouTube" && ["Trailer", "Teaser", "Clip", "Featurette"].includes(v.type))
+    .slice(0, 6)
+    .map((v) => ({
+      key: v.key,
+      name: v.name,
+      type: v.type,
+      site: v.site,
+      official: v.official,
+    }));
+
+  // Certification (US -> IN -> first available)
+  const rdResults = dto.release_dates?.results || [];
+  const certEntry =
+    rdResults.find((r) => r.iso_3166_1 === "US") ||
+    rdResults.find((r) => r.iso_3166_1 === "IN") ||
+    rdResults[0];
+  const certification = certEntry?.release_dates?.find((d) => d.certification)?.certification || undefined;
+
+  // Gallery
+  const galleryBackdrops = (dto.images?.backdrops || [])
+    .slice(0, 8)
+    .map((b) => tmdbImage(b.file_path, "w780"))
+    .filter(Boolean);
+  const galleryPosters = (dto.images?.posters || [])
+    .slice(0, 6)
+    .map((p) => tmdbImage(p.file_path, "w500"))
+    .filter(Boolean);
 
   // Status calculation
   const today = new Date().toISOString().split("T")[0];
@@ -500,6 +554,13 @@ export function normalizeTMDBMovie(
     posterUrl: tmdbImage(dto.poster_path, "w500"),
     backdropUrl: tmdbImage(dto.backdrop_path, "w1280"),
     trailerUrl,
+    certification,
+    videos: videoList.length > 0 ? videoList : undefined,
+    gallery:
+      galleryBackdrops.length > 0 || galleryPosters.length > 0
+        ? { backdrops: galleryBackdrops, posters: galleryPosters }
+        : undefined,
+    recommendations: (dto.recommendations?.results || []).slice(0, 6).map((m) => normalizeTMDBMovie(m)),
     communityRating,
     communityVotesCount: dto.vote_count || 500,
     tmdbVoteAverage: dto.vote_average,
@@ -544,25 +605,61 @@ export function normalizeTMDBTV(
   // Networks
   const network = dto.networks?.[0]?.name;
 
-  // Cast
-  const cast: CastMember[] = (credits?.cast || []).slice(0, 10).map((c) => ({
+  // Cast (up to 24 for View All Cast)
+  const cast: CastMember[] = (credits?.cast || []).slice(0, 24).map((c) => ({
+    id: c.id,
     name: c.name,
     character: c.character || "Regular Cast",
-    avatarUrl: tmdbImage(c.profile_path, "w185"),
+    avatarUrl: c.profile_path ? tmdbImage(c.profile_path, "w185") : undefined,
   }));
 
-  // Crew
-  const crew: CrewMember[] = (credits?.crew || [])
+  // Crew (include created_by creators + key crew)
+  const creatorCrew: CrewMember[] = (dto.created_by || []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    role: "Creator",
+  }));
+  const otherCrew: CrewMember[] = (credits?.crew || [])
     .filter((c) =>
-      ["Creator", "Executive Producer", "Director", "Writer", "Cinematography"].includes(c.job)
+      ["Creator", "Executive Producer", "Director", "Writer", "Screenplay", "Cinematography"].includes(c.job)
     )
-    .slice(0, 6)
+    .slice(0, 12)
     .map((c) => ({
+      id: c.id,
       name: c.name,
       role: c.job,
+      avatarUrl: c.profile_path ? tmdbImage(c.profile_path, "w185") : undefined,
     }));
+  const crew: CrewMember[] = [...creatorCrew, ...otherCrew].slice(0, 14);
 
   const trailerUrl = extractYouTubeTrailer(videos);
+  const videoList = (videos?.results || [])
+    .filter((v) => v.site === "YouTube" && ["Trailer", "Teaser", "Clip", "Featurette"].includes(v.type))
+    .slice(0, 6)
+    .map((v) => ({
+      key: v.key,
+      name: v.name,
+      type: v.type,
+      site: v.site,
+      official: v.official,
+    }));
+
+  const crResults = dto.content_ratings?.results || [];
+  const certification =
+    crResults.find((r) => r.iso_3166_1 === "US")?.rating ||
+    crResults.find((r) => r.iso_3166_1 === "IN")?.rating ||
+    crResults[0]?.rating ||
+    undefined;
+
+  const galleryBackdrops = (dto.images?.backdrops || [])
+    .slice(0, 8)
+    .map((b) => tmdbImage(b.file_path, "w780"))
+    .filter(Boolean);
+  const galleryPosters = (dto.images?.posters || [])
+    .slice(0, 6)
+    .map((p) => tmdbImage(p.file_path, "w500"))
+    .filter(Boolean);
+
   const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 4.0;
 
   // Normalized seasons
@@ -576,6 +673,7 @@ export function normalizeTMDBTV(
         overview: s.overview || `Season ${s.season_number} of ${dto.name}`,
         episodeCount: s.episode_count,
         posterUrl: tmdbImage(s.poster_path, "w500"),
+        airDate: s.air_date || undefined,
         episodes: [],
       }));
   }
@@ -608,6 +706,13 @@ export function normalizeTMDBTV(
     posterUrl: tmdbImage(dto.poster_path, "w500"),
     backdropUrl: tmdbImage(dto.backdrop_path, "w1280"),
     trailerUrl,
+    certification,
+    videos: videoList.length > 0 ? videoList : undefined,
+    gallery:
+      galleryBackdrops.length > 0 || galleryPosters.length > 0
+        ? { backdrops: galleryBackdrops, posters: galleryPosters }
+        : undefined,
+    recommendations: (dto.recommendations?.results || []).slice(0, 6).map((t) => normalizeTMDBTV(t)),
     communityRating,
     communityVotesCount: dto.vote_count || 500,
     tmdbVoteAverage: dto.vote_average,
@@ -923,7 +1028,7 @@ export const MediaDataService = {
       slugToTmdbIdCache.set(slugOrId, tmdbId);
       const data = await fetchFromTMDB<TMDBMovieDTO>(
         `/movie/${tmdbId}`,
-        { append_to_response: "credits,videos,similar,release_dates,external_ids" },
+        { append_to_response: "credits,videos,similar,recommendations,images,release_dates,external_ids" },
         3600
       );
 
@@ -1025,7 +1130,7 @@ export const MediaDataService = {
       slugToTmdbIdCache.set(slugOrId, tmdbId);
       const data = await fetchFromTMDB<TMDBTVShowDTO>(
         `/tv/${tmdbId}`,
-        { append_to_response: "credits,videos,similar,external_ids" },
+        { append_to_response: "credits,videos,similar,recommendations,images,content_ratings,external_ids" },
         3600
       );
 
@@ -1097,6 +1202,7 @@ export const MediaDataService = {
               overview: s.overview || `Season ${s.season_number} of ${data.name}`,
               episodeCount: s.episode_count || episodes.length,
               posterUrl: tmdbImage(s.poster_path, "w500"),
+              airDate: s.air_date || undefined,
               episodes,
             };
           });

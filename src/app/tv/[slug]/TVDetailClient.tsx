@@ -9,22 +9,19 @@ import {
   Bookmark,
   Check,
   Clock,
-  Calendar,
   Globe,
   Tv,
-  Sparkles,
   Heart,
   X,
   AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Layers,
   MessageSquare,
-  Radio,
   Flag,
   ExternalLink,
+  FolderPlus,
+  NotebookPen,
+  Calendar,
 } from "lucide-react";
-import { MediaItem, WatchlistStatus, TVSeason, TVEpisode, TVmazeShowInfo, TVmazeEpisode, UserReview } from "@/types";
+import { MediaItem, WatchlistStatus, TVSeason, TVmazeShowInfo, TVmazeEpisode, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import InteractiveStarRating from "@/components/media/InteractiveStarRating";
 import RichReviewEditor, { SafeReviewMarkdown } from "@/components/media/RichReviewEditor";
@@ -34,10 +31,13 @@ import AwardsSection from "@/components/media/AwardsSection";
 import AfterCreditsModal from "@/components/media/AfterCreditsModal";
 import WatchProviderPanel from "@/components/media/WatchProviderPanel";
 import ExternalRatingsPanel from "@/components/media/ExternalRatingsPanel";
+import SeasonRatingReviewPanel from "@/components/media/SeasonRatingReviewPanel";
+import CastAndCrewSection from "@/components/media/CastAndCrewSection";
+import VideosAndGallerySection from "@/components/media/VideosAndGallerySection";
+import AddToCollectionModal from "@/components/media/AddToCollectionModal";
 import ReactionPicker from "@/components/community/ReactionPicker";
 import ReportModal from "@/components/community/ReportModal";
 import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
-import SeasonRatingReviewPanel from "@/components/media/SeasonRatingReviewPanel";
 
 interface TVDetailClientProps {
   show: MediaItem;
@@ -62,8 +62,6 @@ export default function TVDetailClient({
     addReview,
     toggleLikeReview,
     trackedShows,
-    trackShow,
-    untrackShow,
     toggleEpisodeWatched,
     markSeasonWatched,
     cacheMedia,
@@ -78,14 +76,14 @@ export default function TVDetailClient({
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
   const [dbReviews, setDbReviews] = useState<UserReview[]>([]);
   const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
-  const [afterCreditsOpen, setAfterCreditsOpen] = useState(false);
+  const [privateNoteOpen, setPrivateNoteOpen] = useState(false);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
 
   const personalRating =
     userRatings[show.id]?.rating ??
     (show.tmdbId ? userRatings[String(show.tmdbId)]?.rating : undefined) ??
     0;
 
-  // TVmaze Supplementary Data States
   const [tvmazeInfo, setTvmazeInfo] = useState<TVmazeShowInfo | null>(null);
   const [tvmazeEpisodes, setTvmazeEpisodes] = useState<Record<number, TVmazeEpisode[]>>({});
 
@@ -93,17 +91,10 @@ export default function TVDetailClient({
   const currentStatus = watchlistItem?.status;
   const trackedShowRecord = trackedShows[show.id];
   const isTracked = Boolean(trackedShowRecord);
-  const watchedSet = useMemo(() => new Set(trackedShowRecord?.watchedEpisodeIds || []), [trackedShowRecord?.watchedEpisodeIds]);
-  const uniqueWatchedCount = useMemo(() => {
-    if (!trackedShowRecord?.watchedEpisodeIds) return 0;
-    const unique = new Set(
-      trackedShowRecord.watchedEpisodeIds.map((id) => {
-        const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
-        return m ? `s${m[1]}-e${m[2]}`.toLowerCase() : id.toLowerCase();
-      })
-    );
-    return unique.size;
-  }, [trackedShowRecord?.watchedEpisodeIds]);
+  const watchedSet = useMemo(
+    () => new Set(trackedShowRecord?.watchedEpisodeIds || []),
+    [trackedShowRecord?.watchedEpisodeIds]
+  );
 
   const isEpisodeWatched = (epId: string, seasonNum: number, epNum: number) => {
     if (!trackedShowRecord?.watchedEpisodeIds) return false;
@@ -117,24 +108,7 @@ export default function TVDetailClient({
     );
   };
 
-  const handleToggleTracker = () => {
-    cacheMedia(show);
-    if (isTracked) {
-      untrackShow(show.id);
-    } else {
-      trackShow(show.id, "watching");
-    }
-  };
-
-  const handleToggleEpisode = (episodeId: string) => {
-    cacheMedia(show);
-    if (!isTracked) {
-      trackShow(show.id, "watching");
-    }
-    toggleEpisodeWatched(show.id, episodeId);
-  };
-
-  // Fetch Supplementary TVmaze Show Schedule & Metadata
+  // Fetch supplementary TVmaze schedule
   useEffect(() => {
     let isMounted = true;
     const query = new URLSearchParams({
@@ -156,22 +130,17 @@ export default function TVDetailClient({
     return () => {
       isMounted = false;
     };
-  }, [show.tmdbId, show.imdbId, show.tvdbId, show.title, show.releaseYear]);
+  }, [show.tmdbId, show.title, show.releaseYear, show.imdbId, show.tvdbId]);
 
-  // Fetch Supplementary Season Episodes from TVmaze when season changes
+  // Progressive TVmaze episode fetch per season
   useEffect(() => {
+    if (!tvmazeInfo?.id) return;
+    if (tvmazeEpisodes[selectedSeasonNumber]) return;
     let isMounted = true;
-    const query = new URLSearchParams({
-      title: show.title,
-      season: String(selectedSeasonNumber),
-    });
-    if (show.imdbId) query.set("imdbId", show.imdbId);
-    if (show.tvdbId) query.set("tvdbId", String(show.tvdbId));
-
-    fetch(`/api/media/tv-episodes/${show.tmdbId}?${query.toString()}`)
+    fetch(`/api/media/tv-schedule/${show.tmdbId}?tvmazeId=${tvmazeInfo.id}&season=${selectedSeasonNumber}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (isMounted && Array.isArray(data?.episodes)) {
+        if (isMounted && data?.episodes) {
           setTvmazeEpisodes((prev) => ({
             ...prev,
             [selectedSeasonNumber]: data.episodes,
@@ -179,79 +148,133 @@ export default function TVDetailClient({
         }
       })
       .catch(() => {});
-
     return () => {
       isMounted = false;
     };
-  }, [show.tmdbId, show.imdbId, show.tvdbId, show.title, selectedSeasonNumber]);
+  }, [tvmazeInfo?.id, selectedSeasonNumber, show.tmdbId, tvmazeEpisodes]);
 
-  // Load reviews from database
+  // Load community reviews
   useEffect(() => {
     fetch(`/api/reviews?mediaId=${encodeURIComponent(show.id)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.reviews && Array.isArray(data.reviews)) {
-          setDbReviews(
-            data.reviews.map(
-              (r: {
-                id: string;
-                media_id: string;
-                rating: number;
-                review_text: string;
-                contains_spoilers: boolean;
-                created_at: string;
-                likes_count: number;
-                is_liked_by_current_user?: boolean;
-                profiles?: { username?: string; display_name?: string; avatar_url?: string | null };
-              }) => ({
-                id: r.id,
-                mediaId: r.media_id,
-                mediaTitle: show.title,
-                mediaType: "tv" as const,
-                mediaPoster: show.posterUrl,
-                mediaYear: show.releaseYear,
-                authorName: r.profiles?.display_name || r.profiles?.username || "Curator",
-                authorUsername: r.profiles?.username || "curator",
-                authorAvatar:
-                  r.profiles?.avatar_url ||
-                  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
-                rating: r.rating as 1 | 2 | 3 | 4 | 5,
-                reviewText: r.review_text,
-                containsSpoilers: r.contains_spoilers,
-                createdAt: r.created_at,
-                likesCount: r.likes_count || 0,
-                isLikedByCurrentUser: Boolean(r.is_liked_by_current_user),
-              })
-            )
+        if (data?.reviews) {
+          const formatted = data.reviews.map(
+            (r: {
+              id: string;
+              media_id: string;
+              rating?: number;
+              review_text: string;
+              contains_spoilers?: boolean;
+              likes_count?: number;
+              created_at: string;
+              profiles?: { display_name?: string; username?: string; avatar_url?: string };
+            }) => ({
+              id: r.id,
+              mediaId: r.media_id,
+              mediaTitle: show.title,
+              mediaType: "tv",
+              mediaPoster: show.posterUrl,
+              mediaYear: show.releaseYear,
+              authorName: r.profiles?.display_name || r.profiles?.username || "Cinephile",
+              authorUsername: r.profiles?.username || "cinephile",
+              authorAvatar: r.profiles?.avatar_url || "",
+              rating: r.rating || 4,
+              reviewText: r.review_text,
+              containsSpoilers: r.contains_spoilers,
+              likesCount: r.likes_count || 0,
+              createdAt: r.created_at,
+            })
           );
+          setDbReviews(formatted);
         }
       })
       .catch(() => {});
   }, [show.id, show.title, show.posterUrl, show.releaseYear]);
 
-  // TV Reviews: merge store reviews and db reviews, deduplicated by id
-  const showReviews = useMemo(() => {
+  const allShowReviews = useMemo(() => {
     const local = reviews.filter((r) => r.mediaId === show.id);
-    const seen = new Set(local.map((r) => r.id));
-    const merged = [...local];
-    for (const d of dbReviews) {
-      if (!seen.has(d.id)) {
-        merged.push(d);
-        seen.add(d.id);
+    const seen = new Set<string>();
+    const combined: UserReview[] = [];
+    for (const r of [...dbReviews, ...local]) {
+      const key = r.id || `${r.authorUsername}:${r.reviewText}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(r);
       }
     }
-    return merged;
+    return combined;
   }, [reviews, dbReviews, show.id]);
 
-  // Genuine provider seasons and episodes
-  const seasons: TVSeason[] = show.seasons && show.seasons.length > 0 ? show.seasons : [];
+  // Dynamic season metadata + lazy TMDB episode loading when switching seasons
+  const [loadedSeasons, setLoadedSeasons] = useState<Record<number, TVSeason>>({});
+  const baseSeasons = useMemo<TVSeason[]>(() => {
+    if (show.seasons && show.seasons.length > 0) return show.seasons;
+    const count = Math.max(1, show.seasonsCount || 1);
+    return Array.from({ length: count }, (_, idx) => ({
+      seasonNumber: idx + 1,
+      title: `Season ${idx + 1}`,
+      overview: `Season ${idx + 1} of ${show.title}.`,
+      episodeCount: 8,
+      posterUrl: show.posterUrl,
+      episodes: Array.from({ length: 8 }, (_, epIdx) => ({
+        id: `${show.id}-s${idx + 1}-e${epIdx + 1}`,
+        episodeNumber: epIdx + 1,
+        seasonNumber: idx + 1,
+        title: `Episode ${epIdx + 1}`,
+        synopsis: `Episode ${epIdx + 1} of Season ${idx + 1}.`,
+        runtimeMinutes: 48,
+        stillUrl: show.backdropUrl,
+        airDate: "",
+        rating: 4.4,
+      })),
+    }));
+  }, [show]);
+
+  const seasons = useMemo(
+    () => baseSeasons.map((s) => loadedSeasons[s.seasonNumber] || s),
+    [baseSeasons, loadedSeasons]
+  );
+
   const activeSeason =
     seasons.find((s) => s.seasonNumber === selectedSeasonNumber) || seasons[0] || null;
+
+  useEffect(() => {
+    if (!show.tmdbId || !activeSeason) return;
+    if (loadedSeasons[selectedSeasonNumber]) return;
+    // Fetch real episode details if current episodes are placeholders (empty airDate & generic title)
+    const needsFetch =
+      activeSeason.episodes.length === 0 ||
+      activeSeason.episodes.every((ep) => !ep.airDate && /^Episode \d+$/i.test(ep.title));
+    if (!needsFetch) return;
+
+    let cancelled = false;
+    fetch(`/api/media/tmdb/tv/${show.tmdbId}/season/${selectedSeasonNumber}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.season?.episodes) {
+          setLoadedSeasons((prev) => ({
+            ...prev,
+            [selectedSeasonNumber]: {
+              ...activeSeason,
+              ...data.season,
+              posterUrl: data.season.posterUrl || activeSeason.posterUrl,
+              airDate: data.season.airDate || activeSeason.airDate,
+            },
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [show.tmdbId, selectedSeasonNumber, activeSeason, loadedSeasons]);
 
   const activeSeasonEpisodeIds = useMemo(
     () => (activeSeason?.episodes || []).map((ep) => ep.id),
     [activeSeason]
   );
+
   const isEntireSeasonWatched = useMemo(
     () =>
       activeSeasonEpisodeIds.length > 0 &&
@@ -271,10 +294,23 @@ export default function TVDetailClient({
     cacheMedia(show);
     const nextWatched = !isSelectedSeasonWatched;
     toggleSeasonWatchedStandalone(show.id, show.tmdbId, selectedSeasonNumber, nextWatched);
-    // Only sync episode checkboxes if the user has explicitly started tracking in NOIRTRACKER
+    // Only sync episode checkboxes if the user ALREADY opted into tracking inside NOIRTRACKER
     if (isTracked && activeSeasonEpisodeIds.length > 0) {
       markSeasonWatched(show.id, activeSeasonEpisodeIds, nextWatched);
     }
+  };
+
+  const handleToggleEpisode = (episodeId: string) => {
+    if (!isTracked) {
+      showToast(
+        "Episode Tracking Lives in NOIRTRACKER",
+        "Add this series inside NOIRTRACKER to log individual episode checkoffs, or use Mark Season Watched.",
+        "default"
+      );
+      return;
+    }
+    cacheMedia(show);
+    toggleEpisodeWatched(show.id, episodeId);
   };
 
   const isAlreadyWatched = Boolean(
@@ -283,12 +319,18 @@ export default function TVDetailClient({
       trackedShows[show.id]?.status === "completed"
   );
 
-  // Keyboard shortcut: 'W' toggles watchlist when not typing
+  // Keyboard shortcut: 'W' toggles watchlist
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
         return;
       }
       if (e.key.toLowerCase() === "w") {
@@ -316,6 +358,7 @@ export default function TVDetailClient({
       return;
     }
 
+    cacheMedia(show);
     const nextStatus = currentStatus === "want_to_watch" ? null : "want_to_watch";
     setWatchlistStatus(show.id, nextStatus);
 
@@ -326,7 +369,7 @@ export default function TVDetailClient({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mediaId: show.id,
-            status: "want_to_watch",
+            status: nextStatus,
             tmdbId: show.tmdbId,
             mediaType: "tv",
             title: show.title,
@@ -335,28 +378,34 @@ export default function TVDetailClient({
             backdropPath: show.backdropUrl,
           }),
         });
+        if (res.status === 409) {
+          const data = await res.json().catch(() => null);
+          setWatchlistStatus(show.id, null);
+          showToast(
+            "Already Watched",
+            data?.error || "Watched titles cannot be added to your Watchlist.",
+            "crimson"
+          );
+        }
       } else {
         await fetch(`/api/user/watchlist?mediaId=${encodeURIComponent(show.id)}`, {
           method: "DELETE",
         });
       }
     } catch {
-      // Optimistic update persists locally in store
+      // Handled optimistically by store
     }
   };
 
   const handleReviewSubmit = async (payload: {
+    rating: number;
     title: string;
     text: string;
-    rating: number;
     containsSpoilers: boolean;
   }) => {
     setIsPublishingReview(true);
     try {
-      const formattedText = payload.title
-        ? `## ${payload.title}\n\n${payload.text}`
-        : payload.text;
-
+      const formattedText = payload.title ? `**${payload.title}**\n\n${payload.text}` : payload.text;
       const res = await fetch("/api/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -377,7 +426,7 @@ export default function TVDetailClient({
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Sign in to publish your critique to the database.");
+        throw new Error(errData.error || "Sign in to publish your review.");
       }
 
       addReview({
@@ -396,50 +445,49 @@ export default function TVDetailClient({
 
       setRating(show.id, payload.rating as 1 | 2 | 3 | 4 | 5);
       setShowReviewForm(false);
-      showToast("Critique Published", "Your series review has been saved to your vault.", "gold");
+      showToast("Review Published", "Your series review has been saved.", "gold");
     } finally {
       setIsPublishingReview(false);
     }
   };
 
+  const toggleRevealSpoiler = (id: string) => {
+    setRevealedSpoilers((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const recommendationsList = useMemo(() => {
+    const recs = show.recommendations || [];
+    const seen = new Set(relatedShows.map((r) => r.tmdbId || r.id));
+    return recs.filter((r) => !seen.has(r.tmdbId || r.id));
+  }, [show.recommendations, relatedShows]);
+
+  const activePoster =
+    selectedScope !== "series" && activeSeason?.posterUrl ? activeSeason.posterUrl : show.posterUrl;
+
   return (
-    <div className="w-full min-h-screen bg-transparent pb-24 text-[#EDEAE3] relative z-1">
-      {/* 1. CINEMATIC FULL-WIDTH HERO BACKDROP */}
-      <div className="relative w-full h-[65vh] sm:h-[75vh] overflow-hidden bg-[#09090B]">
+    <div className="w-full min-h-screen bg-[#08090A] pb-24 text-[#E4E5E7]">
+      {/* 1. CINEMATIC HERO BACKDROP */}
+      <div className="relative w-full h-[46vh] sm:h-[54vh] min-h-[320px] max-h-[520px] overflow-hidden bg-[#08090A]">
         <Image
-          src={show.backdropUrl}
+          src={show.backdropUrl || show.posterUrl}
           alt={show.title}
           fill
           priority
-          className="object-cover object-top opacity-50 scale-105"
+          sizes="100vw"
+          className="object-cover object-top opacity-45"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/60 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09090B] via-transparent to-transparent w-full sm:w-1/2" />
-
-        {/* Play Trailer Button */}
-        {show.trailerUrl && (
-          <button
-            onClick={() => setIsTrailerOpen(true)}
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-2.5 px-5 py-3 rounded-full bg-[#09090B]/90 hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] border border-white/20 hover:border-[#C5A46D] font-semibold text-xs tracking-wider uppercase transition-colors cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Watch Trailer</span>
-          </button>
-        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#08090A] via-[#08090A]/65 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#08090A] via-[#08090A]/40 to-transparent" />
       </div>
 
-      {/* 2. LAYERED TV SHOW HEADER */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-44 sm:-mt-56 relative z-30">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12">
-          {/* Left: Poster & Watchlist Actions */}
-          <div className="md:col-span-4 lg:col-span-3 space-y-4">
-            <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#17171B] border-2 border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.9)]">
+      {/* 2. HERO COMPOSITE: POSTER, METADATA, PRIMARY SEASON SELECTOR & ACTIONS */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-32 sm:-mt-40 relative z-20 space-y-12">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-10 items-end">
+          {/* Dynamic Poster (updates to Season Poster when a season is selected) */}
+          <div className="md:col-span-4 lg:col-span-3">
+            <div className="relative aspect-[2/3] w-44 sm:w-56 md:w-full rounded-xl overflow-hidden bg-[#111214] border border-[#24272B] shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
               <Image
-                src={
-                  selectedScope !== "series" && activeSeason?.posterUrl
-                    ? activeSeason.posterUrl
-                    : show.posterUrl
-                }
+                src={activePoster}
                 alt={
                   selectedScope !== "series" && activeSeason?.title
                     ? `${show.title} — ${activeSeason.title}`
@@ -447,60 +495,201 @@ export default function TVDetailClient({
                 }
                 fill
                 priority
+                sizes="(max-width: 768px) 224px, 280px"
                 className="object-cover"
               />
             </div>
+          </div>
 
-            {/* Watchlist & Watched Controls (independent of NOIRTRACKER) */}
-            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2.5">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] block">
-                {selectedScope === "series"
-                  ? "Series Library & Status"
-                  : `Season ${selectedScope} Status`}
+          {/* Title, Season Selector, Metadata & Primary Actions */}
+          <div className="md:col-span-8 lg:col-span-9 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div className="space-y-1.5 min-w-0">
+                {show.tagline && (
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-[#92979E]">
+                    {show.tagline}
+                  </p>
+                )}
+                <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#E4E5E7] leading-[1.08]">
+                  {show.title}
+                </h1>
+                {show.originalTitle && show.originalTitle !== show.title && (
+                  <p className="text-sm text-[#92979E]">{show.originalTitle}</p>
+                )}
+                {selectedScope !== "series" && activeSeason && (
+                  <p className="text-sm font-semibold text-[#E4E5E7]">
+                    {activeSeason.title || `Season ${selectedScope}`} ·{" "}
+                    {activeSeason.episodeCount || activeSeason.episodes.length} Episodes
+                    {activeSeason.airDate ? ` · Premiered ${activeSeason.airDate}` : ""}
+                  </p>
+                )}
+              </div>
+
+              {/* Primary Season Selector Dropdown */}
+              {seasons.length > 0 && (
+                <div className="shrink-0">
+                  <label htmlFor="primary-season-selector" className="sr-only">
+                    Select Series or Season
+                  </label>
+                  <select
+                    id="primary-season-selector"
+                    value={selectedScope === "series" ? "series" : String(selectedScope)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "series") {
+                        setSelectedScope("series");
+                      } else {
+                        const sNum = Number(val);
+                        setSelectedScope(sNum);
+                        setSelectedSeasonNumber(sNum);
+                      }
+                    }}
+                    className="px-4 py-2.5 rounded-lg bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-sm font-medium text-[#E4E5E7] focus:outline-none focus:border-[#92979E] cursor-pointer min-w-[200px]"
+                  >
+                    <option value="series">Entire TV Show</option>
+                    {seasons.map((s) => (
+                      <option key={s.seasonNumber} value={String(s.seasonNumber)}>
+                        {s.title && !/^season\s+\d+$/i.test(s.title)
+                          ? `Season ${s.seasonNumber} — ${s.title}`
+                          : `Season ${s.seasonNumber}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Vital Specs */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm text-[#92979E]">
+              <span className="text-[#E4E5E7] font-semibold">{show.releaseYear || "TBA"}</span>
+              {show.certification && (
+                <>
+                  <span>·</span>
+                  <span className="px-2 py-0.5 rounded bg-[#111214] border border-[#24272B] text-[11px] font-mono text-[#E4E5E7]">
+                    {show.certification}
+                  </span>
+                </>
+              )}
+              <span>·</span>
+              <span className="inline-flex items-center gap-1">
+                <Tv className="w-3.5 h-3.5" /> {show.seasonsCount || seasons.length} Seasons
               </span>
+              <span>·</span>
+              <span>{show.episodesCount || 10} Episodes</span>
+              <span>·</span>
+              <span className="inline-flex items-center gap-1">
+                <Globe className="w-3.5 h-3.5" /> {show.country}
+              </span>
+              <span>·</span>
+              <span>{show.language}</span>
+              <span>·</span>
+              <span className="capitalize">{show.releaseStatus}</span>
+              {show.director && (
+                <>
+                  <span>·</span>
+                  <span>
+                    Created by <strong className="text-[#E4E5E7] font-medium">{show.director}</strong>
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Genres & IMDb */}
+            <div className="flex flex-wrap items-center gap-2">
+              {show.genres.map((genre) => (
+                <Link
+                  key={genre}
+                  href={`/discover?type=tv&genre=${encodeURIComponent(genre)}`}
+                  className="px-2.5 py-1 rounded-md bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-xs text-[#E4E5E7] transition-colors"
+                >
+                  {genre}
+                </Link>
+              ))}
+              {show.imdbId && (
+                <a
+                  href={`https://www.imdb.com/title/${show.imdbId}/`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-xs font-mono text-[#92979E] hover:text-[#E4E5E7] transition-colors"
+                >
+                  <span>IMDb</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+
+            {/* Primary Actions Bar (NO tracking initiation here) */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              {show.trailerUrl && (
+                <button
+                  type="button"
+                  onClick={() => setIsTrailerOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#791B24] hover:bg-[#96232E] text-[#E4E5E7] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Watch Trailer</span>
+                </button>
+              )}
+
               {selectedScope === "series" ? (
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <>
                   <button
+                    type="button"
                     onClick={() => handleStatusChange("want_to_watch")}
                     disabled={isAlreadyWatched}
                     title={
                       isAlreadyWatched
                         ? "Already watched — cannot be added to future Watchlist"
-                        : "Save to your future Watchlist"
+                        : "Save to Watchlist"
                     }
-                    className={`py-2 px-3 rounded-lg border font-medium transition-all ${
+                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold transition-colors ${
                       isAlreadyWatched
-                        ? "bg-[#222228]/50 border-white/5 text-[#77777F] cursor-not-allowed opacity-70"
+                        ? "bg-[#111214]/60 border-[#24272B] text-[#92979E]/60 cursor-not-allowed"
                         : currentStatus === "want_to_watch"
-                        ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
-                        : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                        ? "bg-[#E4E5E7] text-[#08090A] border-[#E4E5E7] cursor-pointer"
+                        : "bg-[#111214] border-[#24272B] text-[#E4E5E7] hover:border-[#92979E]/60 cursor-pointer"
                     }`}
                   >
-                    {isAlreadyWatched
-                      ? "Already Watched"
-                      : currentStatus === "want_to_watch"
-                      ? "In Watchlist"
-                      : "Add to Watchlist"}
+                    <Bookmark className="w-3.5 h-3.5" />
+                    <span>
+                      {isAlreadyWatched
+                        ? "Already Watched"
+                        : currentStatus === "want_to_watch"
+                        ? "In Watchlist"
+                        : "Add to Watchlist"}
+                    </span>
                   </button>
+
                   <button
+                    type="button"
                     onClick={() => handleStatusChange("watched")}
-                    className={`py-2 px-3 rounded-lg border font-medium transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                       isAlreadyWatched
-                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                        : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                        ? "bg-[#791B24]/25 border-[#791B24] text-[#E4E5E7]"
+                        : "bg-[#111214] border-[#24272B] text-[#E4E5E7] hover:border-[#92979E]/60"
                     }`}
                   >
-                    {isAlreadyWatched ? "Watched" : "Mark as Watched"}
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{isAlreadyWatched ? "Watched" : "Mark as Watched"}</span>
                   </button>
-                </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowReviewForm((prev) => !prev)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-[#E4E5E7] text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>{showReviewForm ? "Close Editor" : "Write Review"}</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
                   onClick={handleToggleSeasonWatched}
-                  className={`w-full py-2.5 px-3 rounded-lg border text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                     isSelectedSeasonWatched
-                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                      : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-white/25"
+                      ? "bg-[#791B24]/25 border-[#791B24] text-[#E4E5E7]"
+                      : "bg-[#111214] border-[#24272B] text-[#E4E5E7] hover:border-[#92979E]/60"
                   }`}
                 >
                   <Check className="w-3.5 h-3.5" />
@@ -511,649 +700,444 @@ export default function TVDetailClient({
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setCollectionModalOpen(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-[#92979E] hover:text-[#E4E5E7] text-xs font-medium transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Add to Collection</span>
+              </button>
+
               {currentUser && (
                 <button
                   type="button"
-                  onClick={() => setAfterCreditsOpen(true)}
-                  className="w-full py-1.5 px-3 rounded-lg bg-[#09090B] hover:bg-[#222228] border border-white/10 text-[11px] text-[#C5A46D] font-medium transition-colors cursor-pointer"
+                  onClick={() => setPrivateNoteOpen(true)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 text-[#92979E] hover:text-[#E4E5E7] text-xs font-medium transition-colors cursor-pointer"
                 >
-                  After Credits (Optional Private Reflection)
+                  <NotebookPen className="w-3.5 h-3.5" />
+                  <span>Private Note</span>
                 </button>
               )}
             </div>
-            <AfterCreditsModal
-              isOpen={afterCreditsOpen}
-              onClose={() => setAfterCreditsOpen(false)}
-              mediaId={show.id}
-              mediaType="tv"
-              title={show.title}
-            />
+          </div>
+        </div>
 
-            {/* NOIRTRACKER TV Tracking Strip */}
-            <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] uppercase font-mono tracking-wider text-[#C5A46D] block">
-                  NOIRTRACKER
-                </span>
-                {isTracked && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D]">
-                    {uniqueWatchedCount} Episodes Logged
-                  </span>
-                )}
+        {/* 3. PERSONAL RATING / SEASON RATING & EXTERNAL RATINGS */}
+        <section className="pt-8 border-t border-[#24272B] space-y-5">
+          {selectedScope === "series" ? (
+            <>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <InteractiveStarRating
+                  value={personalRating}
+                  onChange={(r) => {
+                    cacheMedia(show);
+                    setRating(show.id, r as 1 | 2 | 3 | 4 | 5);
+                  }}
+                  onClear={() => removeRating(show.id)}
+                  size="lg"
+                  label="Your Series Rating"
+                />
+
+                <ExternalRatingsPanel
+                  type="tv"
+                  tmdbId={show.tmdbId}
+                  imdbId={show.imdbId}
+                  tmdbScore={show.communityRating}
+                  title={show.title}
+                  year={show.releaseYear}
+                />
               </div>
-              <button
-                onClick={handleToggleTracker}
-                className={`w-full py-2.5 px-3 rounded-lg border font-semibold text-xs tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  isTracked
-                    ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                    : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-[#C5A46D] hover:text-[#C5A46D]"
-                }`}
-              >
-                <Tv className="w-4 h-4" />
-                <span>{isTracked ? "Tracking in NOIRTRACKER" : "Start Tracking"}</span>
-              </button>
-              <Link
-                href="/noirtracker"
-                className="text-[10px] text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center gap-1 transition-colors pt-1"
-              >
-                <span>View in NOIRTRACKER</span>
-                <ChevronRight className="w-3 h-3" />
-              </Link>
+
+              {showReviewForm && (
+                <div className="pt-4 border-t border-[#24272B]">
+                  <RichReviewEditor
+                    mediaId={show.id}
+                    initialRating={personalRating || 4}
+                    onSubmit={handleReviewSubmit}
+                    isSubmitting={isPublishingReview}
+                  />
+                </div>
+              )}
+            </>
+          ) : (
+            show.tmdbId &&
+            activeSeason && (
+              <SeasonRatingReviewPanel
+                tvTmdbId={show.tmdbId}
+                showTitle={show.title}
+                overallSeriesRating={personalRating > 0 ? personalRating : undefined}
+                activeSeason={activeSeason}
+                watchedEpisodeCount={
+                  (activeSeason.episodes || []).filter((ep) =>
+                    isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
+                  ).length
+                }
+                totalEpisodeCount={(activeSeason.episodes || []).length}
+              />
+            )
+          )}
+        </section>
+
+        {/* 4. OVERVIEW (dynamically reflects Series or Selected Season) */}
+        <section className="pt-8 border-t border-[#24272B] grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-8 space-y-3">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
+              {selectedScope === "series"
+                ? "Overview"
+                : `${activeSeason?.title || `Season ${selectedScope}`} Overview`}
+            </h2>
+            <p className="text-sm sm:text-base text-[#E4E5E7]/85 leading-relaxed">
+              {selectedScope !== "series" && activeSeason?.overview
+                ? activeSeason.overview
+                : show.synopsis}
+            </p>
+          </div>
+          <div className="lg:col-span-4 space-y-2 text-xs text-[#92979E] border-l border-[#24272B] pl-0 lg:pl-6">
+            <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+              <span>First Aired</span>
+              <span className="text-[#E4E5E7] font-mono">{show.firstAirDate || show.releaseYear || "TBA"}</span>
+            </div>
+            <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+              <span>Network</span>
+              <span className="text-[#E4E5E7]">{tvmazeInfo?.network || tvmazeInfo?.webChannel || show.network || "Series"}</span>
+            </div>
+            <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+              <span>Original Language</span>
+              <span className="text-[#E4E5E7] font-mono">{show.language}</span>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <span>Country</span>
+              <span className="text-[#E4E5E7]">{show.country}</span>
             </div>
           </div>
+        </section>
 
-          {/* Right: Title, Specs, Rating, Synopsis */}
-          <div className="md:col-span-8 lg:col-span-9 space-y-8">
+        {/* 5. SEASONS & EPISODES */}
+        <section className="pt-8 border-t border-[#24272B] space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              {show.tagline && (
-                <p className="font-cinzel text-xs sm:text-sm tracking-[0.2em] text-[#C5A46D] uppercase mb-2 font-medium">
-                  "{show.tagline}"
-                </p>
-              )}
-
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                <div>
-                  <h1 className="font-cinzel text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-[#EDEAE3]">
-                    {show.title}
-                  </h1>
-                  {selectedScope !== "series" && activeSeason && (
-                    <p className="text-sm font-medium text-[#C5A46D] mt-1">
-                      {activeSeason.title || `Season ${selectedScope}`} · {activeSeason.episodeCount || activeSeason.episodes.length} Episodes
-                    </p>
-                  )}
-                </div>
-
-                {/* Primary Season / Scope Selector Dropdown */}
-                {seasons.length > 0 && (
-                  <div className="shrink-0">
-                    <label htmlFor="primary-season-selector" className="sr-only">
-                      Select Series or Season
-                    </label>
-                    <select
-                      id="primary-season-selector"
-                      value={selectedScope === "series" ? "series" : String(selectedScope)}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === "series") {
-                          setSelectedScope("series");
-                        } else {
-                          const sNum = Number(val);
-                          setSelectedScope(sNum);
-                          setSelectedSeasonNumber(sNum);
-                        }
-                      }}
-                      className="px-4 py-2.5 rounded-xl bg-[#17171B] border border-white/15 hover:border-[#C5A46D]/60 text-sm font-medium text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer min-w-[190px]"
-                    >
-                      <option value="series">Entire TV Show</option>
-                      {seasons.map((s) => (
-                        <option key={s.seasonNumber} value={String(s.seasonNumber)}>
-                          {s.title && !/^season\s+\d+$/i.test(s.title)
-                            ? `Season ${s.seasonNumber} — ${s.title}`
-                            : `Season ${s.seasonNumber}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {/* Vital Specs */}
-              <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs sm:text-sm text-[#77777F] mt-3">
-                <span className="text-[#EDEAE3] font-semibold">{show.releaseYear}</span>
-                <span>•</span>
-                <span className="flex items-center gap-1 text-[#EDEAE3]">
-                  <Tv className="w-3.5 h-3.5 text-[#C5A46D]" /> {show.seasonsCount || 1} Seasons
-                </span>
-                <span>•</span>
-                <span>{show.episodesCount || 10} Episodes</span>
-                <span>•</span>
-                <span>{show.language}</span>
-                <span>•</span>
-                <span>{show.country}</span>
-                <span>•</span>
-                <span className="capitalize px-2 py-0.5 rounded bg-white/5 text-[#EDEAE3]">
-                  {show.releaseStatus}
-                </span>
-                {show.imdbId && (
-                  <>
-                    <span>•</span>
-                    <a
-                      href={`https://www.imdb.com/title/${show.imdbId}/`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#F5C518]/15 hover:bg-[#F5C518]/25 border border-[#F5C518]/30 text-[#F5C518] text-xs font-mono font-bold transition-colors"
-                      title="View show on IMDb"
-                    >
-                      <span>IMDb</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </>
-                )}
-              </div>
-
-              {/* Genre Pills */}
-              <div className="flex flex-wrap gap-2 mt-4">
-                {show.genres.map((genre) => (
-                  <Link
-                    key={genre}
-                    href={`/discover?genre=${encodeURIComponent(genre)}`}
-                    className="px-3 py-1 rounded-full bg-[#17171B] border border-white/10 hover:border-[#C5A46D] text-xs font-medium text-[#EDEAE3] transition-colors"
-                  >
-                    {genre}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            {/* Interactive Rating Area (switches dynamically between Entire Series and Selected Season) */}
-            {selectedScope === "series" ? (
-              <div className="p-5 sm:p-6 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-5">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-                  <InteractiveStarRating
-                    value={personalRating}
-                    onChange={(r) => {
-                      cacheMedia(show);
-                      setRating(show.id, r as 1 | 2 | 3 | 4 | 5);
-                    }}
-                    onClear={() => removeRating(show.id)}
-                    size="lg"
-                    label="Your Series Rating (5-Star Scale)"
-                  />
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <ExternalRatingsPanel
-                      type="tv"
-                      tmdbId={show.tmdbId}
-                      imdbId={show.imdbId}
-                      tmdbScore={show.communityRating}
-                      title={show.title}
-                      year={show.releaseYear}
-                    />
-
-                    <button
-                      onClick={() => setShowReviewForm(!showReviewForm)}
-                      className="px-4 py-2 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>{showReviewForm ? "Close Editor" : "Write Review"}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {showReviewForm && (
-                  <div className="pt-2 animate-fade-in">
-                    <RichReviewEditor
-                      mediaId={show.id}
-                      initialRating={personalRating || 4}
-                      onSubmit={handleReviewSubmit}
-                      isSubmitting={isPublishingReview}
-                    />
-                  </div>
-                )}
-              </div>
-            ) : (
-              show.tmdbId &&
-              activeSeason && (
-                <SeasonRatingReviewPanel
-                  tvTmdbId={show.tmdbId}
-                  showTitle={show.title}
-                  overallSeriesRating={personalRating > 0 ? personalRating : undefined}
-                  activeSeason={activeSeason}
-                  watchedEpisodeCount={
-                    (activeSeason.episodes || []).filter((ep) =>
-                      isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
-                    ).length
-                  }
-                  totalEpisodeCount={(activeSeason.episodes || []).length}
-                />
-              )
-            )}
-
-            {/* TVmaze Supplementary Broadcast Schedule Card */}
-            {tvmazeInfo && (
-              <div className="p-4 rounded-2xl bg-[#17171B] border border-white/8 space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-white/5">
-                  <span className="font-cinzel text-xs font-bold text-[#EDEAE3] flex items-center gap-1.5 uppercase tracking-wider">
-                    <Radio className="w-3.5 h-3.5 text-[#C5A46D]" />
-                    <span>BROADCAST SCHEDULE & STATUS</span>
-                  </span>
-                  <span className="text-[10px] font-mono text-[#77777F] uppercase tracking-wider">
-                    Verified via TVmaze
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-                  <div>
-                    <span className="text-[10px] text-[#77777F] uppercase font-mono block">Status</span>
-                    <span className="text-[#EDEAE3] font-semibold mt-0.5 flex items-center gap-1.5">
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          tvmazeInfo.status === "Running" ? "bg-emerald-400" : "bg-[#77777F]"
-                        }`}
-                      />
-                      {tvmazeInfo.status}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] text-[#77777F] uppercase font-mono block">Air Schedule</span>
-                    <span className="text-[#EDEAE3] font-semibold mt-0.5 block truncate">
-                      {tvmazeInfo.schedule.days.length > 0
-                        ? `${tvmazeInfo.schedule.days.join(", ")}${
-                            tvmazeInfo.schedule.time ? ` at ${tvmazeInfo.schedule.time}` : ""
-                          }`
-                        : "Streaming On Demand"}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] text-[#77777F] uppercase font-mono block">Original Network</span>
-                    <span className="text-[#C5A46D] font-semibold mt-0.5 block truncate">
-                      {tvmazeInfo.network || tvmazeInfo.webChannel || show.network || "Broadcast"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Synopsis (updates to season overview when a season is selected) */}
-            <div className="space-y-3">
-              <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                {selectedScope === "series"
-                  ? "SERIES OVERVIEW"
-                  : `${activeSeason?.title || `SEASON ${selectedScope}`} OVERVIEW`}
+              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
+                Seasons &amp; Episodes
               </h2>
-              <p className="text-sm sm:text-base text-[#EDEAE3]/80 leading-relaxed font-normal">
-                {selectedScope !== "series" && activeSeason?.overview
-                  ? activeSeason.overview
-                  : show.synopsis}
+              <p className="text-xs text-[#92979E] mt-0.5">
+                {activeSeason?.title || `Season ${selectedSeasonNumber}`} ·{" "}
+                {activeSeason?.episodeCount || activeSeason?.episodes.length || 0} episodes
+                {activeSeason?.airDate ? ` · Premiered ${activeSeason.airDate}` : ""}
               </p>
             </div>
 
-            {/* Cast & Crew Section */}
-            <div className="space-y-4 pt-4 border-t border-white/8">
-              <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                CREATORS & PRINCIPAL CAST
-              </h2>
-
-              {show.director && (
-                <div className="text-xs text-[#77777F]">
-                  Created by: <strong className="text-[#EDEAE3]">{show.director}</strong>
-                </div>
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {seasons.map((s) => (
+                <button
+                  key={s.seasonNumber}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSeasonNumber(s.seasonNumber);
+                    setSelectedScope(s.seasonNumber);
+                  }}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    selectedSeasonNumber === s.seasonNumber
+                      ? "bg-[#791B24] text-[#E4E5E7]"
+                      : "bg-[#111214] border border-[#24272B] text-[#92979E] hover:text-[#E4E5E7]"
+                  }`}
+                >
+                  Season {s.seasonNumber}
+                </button>
+              ))}
+              {activeSeason && (
+                <button
+                  type="button"
+                  onClick={handleToggleSeasonWatched}
+                  className={`px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    isSelectedSeasonWatched
+                      ? "bg-[#791B24]/25 border-[#791B24] text-[#E4E5E7]"
+                      : "bg-[#111214] border-[#24272B] text-[#92979E] hover:text-[#E4E5E7]"
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isSelectedSeasonWatched ? "Season Watched" : "Mark Season Watched"}</span>
+                </button>
               )}
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {show.cast.map((actor) => (
-                  <div
-                    key={actor.name}
-                    className="p-3 rounded-xl bg-[#17171B] border border-white/5 flex flex-col justify-center"
-                  >
-                    <span className="text-xs font-semibold text-[#EDEAE3]">
-                      {actor.name}
-                    </span>
-                    <span className="text-[11px] text-[#77777F] mt-0.5">
-                      {actor.character}
-                    </span>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
-        </div>
 
-        {/* WHERE TO WATCH / STREAMING AVAILABILITY */}
-        <div className="mt-12 pt-8 border-t border-white/8">
-          <WatchProviderPanel mediaId={show.tmdbId} type="tv" imdbId={show.imdbId} title={show.title} />
-        </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(activeSeason?.episodes || []).map((ep) => {
+              const currentSeasonEpisodes = tvmazeEpisodes[selectedSeasonNumber] || [];
+              const tvmazeEp = currentSeasonEpisodes.find((t) => t.number === ep.episodeNumber);
+              const episodeSynopsis = ep.synopsis || tvmazeEp?.summary;
+              const runtime = ep.runtimeMinutes || tvmazeEp?.runtime;
+              const airDate = ep.airDate || tvmazeEp?.airdate;
 
-        <div className="mt-10">
-          <FriendsTitleActivity mediaId={show.id} />
-        </div>
-      </div>
-
-      {/* 3. SEASONS AND EPISODES BROWSER */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-12 border-t border-white/8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-cinzel text-2xl font-bold text-[#EDEAE3]">
-              SEASONS & EPISODES
-            </h2>
-            <p className="text-xs text-[#77777F] mt-1">
-              Browse individual episode synopses, runtimes, and critical scores.
-            </p>
-          </div>
-
-          {/* Season Selector Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-            {seasons.map((s) => (
-              <button
-                key={s.seasonNumber}
-                onClick={() => {
-                  setSelectedSeasonNumber(s.seasonNumber);
-                  setSelectedScope(s.seasonNumber);
-                }}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                  selectedSeasonNumber === s.seasonNumber
-                    ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                    : "bg-[#17171B] border border-white/10 text-[#77777F] hover:text-[#EDEAE3]"
-                }`}
-              >
-                Season {s.seasonNumber}
-              </button>
-            ))}
-            {activeSeason && (
-              <button
-                type="button"
-                onClick={handleToggleSeasonWatched}
-                className={`px-3 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
-                  isSelectedSeasonWatched
-                    ? "bg-[#C5A46D]/20 border border-[#C5A46D] text-[#C5A46D]"
-                    : "bg-[#17171B] border border-white/10 text-[#77777F] hover:text-[#EDEAE3] hover:border-white/20"
-                }`}
-                title={isSelectedSeasonWatched ? "Mark season as unwatched" : "Mark season as watched (does not add to NOIRTRACKER)"}
-              >
-                <Check className={`w-3.5 h-3.5 ${isSelectedSeasonWatched ? "stroke-[3]" : ""}`} />
-                <span>{isSelectedSeasonWatched ? "Season Watched" : "Mark Season Watched"}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Season Overview */}
-        <p className="text-xs text-[#77777F] italic">{activeSeason?.overview || ""}</p>
-
-        {/* Season-Specific Rating & Review Panel (shown here when Entire TV Show is selected above) */}
-        {selectedScope === "series" && show.tmdbId && activeSeason && (
-          <SeasonRatingReviewPanel
-            tvTmdbId={show.tmdbId}
-            showTitle={show.title}
-            overallSeriesRating={personalRating > 0 ? personalRating : undefined}
-            activeSeason={activeSeason}
-            watchedEpisodeCount={
-              (activeSeason.episodes || []).filter((ep) =>
-                isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
-              ).length
-            }
-            totalEpisodeCount={(activeSeason.episodes || []).length}
-          />
-        )}
-
-        {/* Episodes List Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {(activeSeason?.episodes || []).map((ep) => {
-            const currentSeasonEpisodes = tvmazeEpisodes[selectedSeasonNumber] || [];
-            const tvmazeEp = currentSeasonEpisodes.find((t) => t.number === ep.episodeNumber);
-            const airTime = tvmazeEp?.airtime;
-            const episodeSynopsis = ep.synopsis || tvmazeEp?.summary;
-            const runtime = ep.runtimeMinutes || tvmazeEp?.runtime;
-
-            return (
-              <div
-                key={ep.id}
-                className="p-4 rounded-xl bg-[#17171B]/70 border border-white/6 hover:border-white/20 transition-all flex gap-4"
-              >
-                <div className="relative w-28 h-20 rounded-lg overflow-hidden shrink-0 bg-[#09090B]">
-                  <Image
-                    src={ep.stillUrl || tvmazeEp?.image?.medium || show.backdropUrl}
-                    alt={ep.title}
-                    fill
-                    className="object-cover"
-                  />
-                  <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#C5A46D]">
-                    E0{ep.episodeNumber}
+              return (
+                <div
+                  key={ep.id}
+                  className="p-3.5 rounded-xl bg-[#111214] border border-[#24272B] flex gap-3.5"
+                >
+                  <div className="relative w-28 aspect-video rounded-lg overflow-hidden shrink-0 bg-[#08090A] self-start">
+                    <Image
+                      src={ep.stillUrl || tvmazeEp?.image?.medium || show.backdropUrl}
+                      alt={ep.title}
+                      fill
+                      loading="lazy"
+                      sizes="112px"
+                      className="object-cover"
+                    />
+                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#E4E5E7]">
+                      E{String(ep.episodeNumber).padStart(2, "0")}
+                    </span>
                   </div>
-                </div>
 
-                <div className="flex-1 min-w-0 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-xs font-semibold text-[#EDEAE3] truncate">
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-xs font-semibold text-[#E4E5E7] truncate">
                         {ep.title}
                       </h4>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[10px] text-[#C5A46D] font-mono flex items-center gap-1">
-                          <Star className="w-2.5 h-2.5 fill-[#C5A46D]" /> {ep.rating}
-                        </span>
+                      {isTracked && (
                         <button
                           type="button"
                           onClick={() => handleToggleEpisode(ep.id)}
-                          className={`px-2 py-1 rounded-md border text-[10px] font-mono transition-all flex items-center gap-1 cursor-pointer ${
+                          className={`px-2 py-0.5 rounded border text-[10px] font-mono shrink-0 cursor-pointer ${
                             isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
-                              ? "bg-[#C5A46D] border-[#C5A46D] text-[#09090B] font-bold"
-                              : "bg-[#09090B] border-white/15 text-[#77777F] hover:border-[#C5A46D] hover:text-[#C5A46D]"
+                              ? "bg-[#791B24] border-[#791B24] text-[#E4E5E7]"
+                              : "bg-[#08090A] border-[#24272B] text-[#92979E] hover:text-[#E4E5E7]"
                           }`}
-                          title={isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber) ? "Mark unwatched" : "Mark as watched"}
                         >
-                          <Check className={`w-3 h-3 ${isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber) ? "stroke-[3]" : ""}`} />
-                          <span>{isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber) ? "Watched" : "Watch"}</span>
+                          {isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
+                            ? "Watched"
+                            : "Watch"}
                         </button>
-                      </div>
+                      )}
                     </div>
-                    <p className="text-[11px] text-[#77777F] line-clamp-2 mt-1">
-                      {episodeSynopsis}
-                    </p>
-                  </div>
 
-                  <div className="flex items-center justify-between text-[10px] text-[#77777F] mt-2 pt-1 border-t border-white/5">
-                    <div className="flex items-center gap-2">
-                      <span>{runtime ? `${runtime} min` : "Runtime unavailable"}</span>
-                      {ep.airDate && (
-                        <>
-                          <span>•</span>
-                          <span>{ep.airDate}</span>
-                        </>
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-[#92979E]">
+                      {airDate && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-2.5 h-2.5" /> {airDate}
+                        </span>
                       )}
-                      {airTime && (
-                        <>
-                          <span>•</span>
-                          <span className="text-[#C5A46D] font-mono">{airTime}</span>
-                        </>
+                      {runtime && (
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-2.5 h-2.5" /> {runtime}m
+                        </span>
+                      )}
+                      {ep.rating > 0 && (
+                        <span className="inline-flex items-center gap-0.5 text-[#E4E5E7]">
+                          <Star className="w-2.5 h-2.5 fill-[#E4E5E7]" /> {ep.rating}
+                        </span>
                       )}
                     </div>
-                    {tvmazeEp && (
-                      <span className="text-[9px] font-mono text-[#C5A46D]/60 uppercase">
-                        TVmaze
-                      </span>
+
+                    {episodeSynopsis && (
+                      <p className="text-[11px] text-[#92979E] line-clamp-2 leading-relaxed">
+                        {episodeSynopsis.replace(/<[^>]+>/g, "")}
+                      </p>
                     )}
                   </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 4. REVIEWS SECTION */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-12 border-t border-white/8 space-y-6">
-        <h2 className="font-cinzel text-2xl font-bold text-[#EDEAE3]">
-          SERIES CRITIQUES ({showReviews.length})
-        </h2>
-
-        {showReviews.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {showReviews.map((rev) => {
-              const isRevealed = revealedSpoilers[rev.id];
-              return (
-                <div
-                  key={rev.id}
-                  className="p-6 rounded-2xl bg-[#17171B]/70 border border-white/6 space-y-4 flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between pb-3 border-b border-white/5">
-                      <div className="flex items-center gap-3">
-                        <div className="relative w-8 h-8 rounded-full overflow-hidden bg-[#222228]">
-                          <Image
-                            src={rev.authorAvatar}
-                            alt={rev.authorName}
-                            fill
-                            className="object-cover"
-                          />
-                        </div>
-                        <div>
-                          <span className="text-xs font-semibold text-[#EDEAE3] block">
-                            {rev.authorName}
-                          </span>
-                          <span className="text-[10px] text-[#77777F]">
-                            @{rev.authorUsername}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 text-[#C5A46D] text-xs font-semibold">
-                        <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
-                        <span>{rev.rating} ★</span>
-                      </div>
-                    </div>
-
-                    <div className="pt-3">
-                      {rev.containsSpoilers && !isRevealed ? (
-                        <div className="p-4 rounded-xl bg-[#722D35]/15 border border-[#722D35]/40 text-center space-y-2">
-                          <div className="flex items-center justify-center gap-1.5 text-xs text-[#DFCA9F] font-semibold">
-                            <AlertTriangle className="w-4 h-4 text-[#C5A46D]" />
-                            <span>This review contains series plot spoilers</span>
-                          </div>
-                          <button
-                            onClick={() =>
-                              setRevealedSpoilers((p) => ({ ...p, [rev.id]: true }))
-                            }
-                            className="px-3 py-1 rounded bg-[#722D35] text-[#EDEAE3] text-xs font-medium hover:bg-[#943B45] transition-colors cursor-pointer"
-                          >
-                            Reveal Review
-                          </button>
-                        </div>
-                      ) : (
-                        <SafeReviewMarkdown content={rev.reviewText} />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Reactions, Report, Likes and Date */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-white/5 text-xs text-[#77777F]">
-                    <div className="flex items-center gap-2">
-                      <ReactionPicker targetType="review" targetId={rev.id} />
-                      <button
-                        onClick={() => setReportingTarget({ id: rev.id, type: "review" })}
-                        className="p-1 rounded text-[#77777F] hover:text-[#9C323D] transition-colors cursor-pointer"
-                        title="Flag review for moderation"
-                      >
-                        <Flag className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span>
-                        {new Date(rev.createdAt).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                      </span>
-
-                      <button
-                        onClick={() => toggleLikeReview(rev.id)}
-                        className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
-                          rev.isLikedByCurrentUser
-                            ? "text-[#C5A46D]"
-                            : "hover:text-[#EDEAE3]"
-                        }`}
-                      >
-                        <Heart
-                          className={`w-3.5 h-3.5 ${
-                            rev.isLikedByCurrentUser ? "fill-[#C5A46D]" : ""
-                          }`}
-                        />
-                        <span>{rev.likesCount}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Comments / Replies Section */}
-                  <ReviewCommentsSection reviewId={rev.id} />
                 </div>
               );
             })}
           </div>
-        ) : (
-          <div className="p-8 rounded-2xl bg-[#17171B]/30 border border-white/5 text-center space-y-2">
-            <p className="text-xs text-[#77777F]">No series reviews written yet.</p>
-            <button
-              onClick={() => setShowReviewForm(true)}
-              className="text-xs text-[#C5A46D] underline hover:text-[#DFCA9F]"
-            >
-              Write the first critical review for {show.title}
-            </button>
+        </section>
+
+        {/* 6. CAST & CREW WITH REAL PHOTOGRAPHS */}
+        <div className="pt-8 border-t border-[#24272B]">
+          <CastAndCrewSection cast={show.cast} crew={show.crew} />
+        </div>
+
+        {/* 7. TRAILERS & VIDEOS + IMAGE GALLERY */}
+        {(show.videos?.length || show.gallery?.backdrops?.length) && (
+          <div className="pt-8 border-t border-[#24272B]">
+            <VideosAndGallerySection
+              title={show.title}
+              videos={show.videos}
+              gallery={show.gallery}
+            />
           </div>
         )}
-      </section>
 
-      {/* 4.5 VERIFIED AWARDS & NOMINATIONS */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
-        <AwardsSection entityType="tv" tmdbId={show.tmdbId || show.id} />
-      </div>
-
-      {/* 5. RELATED SHOWS CAROUSEL */}
-      {relatedShows.length > 0 && (
-        <div className="mt-12">
-          <MediaHorizontalRow
-            title="Related Television Works"
-            subtitle="Series with comparable narrative density and thematic gravity"
-            items={relatedShows}
+        {/* 8. WHERE TO WATCH */}
+        <div className="pt-8 border-t border-[#24272B]">
+          <WatchProviderPanel
+            mediaId={show.tmdbId}
+            type="tv"
+            imdbId={show.imdbId}
+            title={show.title}
           />
         </div>
-      )}
 
-      {/* TRAILER MODAL */}
-      {isTrailerOpen && show.trailerUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-fade-in">
-          <div
-            className="absolute inset-0"
-            onClick={() => setIsTrailerOpen(false)}
-          />
-          <div className="relative w-full max-w-4xl aspect-video rounded-2xl overflow-hidden bg-black border border-white/20 shadow-2xl z-10">
+        {/* 9. FRIENDS ACTIVITY & AWARDS */}
+        <FriendsTitleActivity mediaId={show.id} />
+        {show.tmdbId && <AwardsSection entityType="tv" tmdbId={show.tmdbId} />}
+
+        {/* 10. COMMUNITY REVIEWS */}
+        <section className="pt-8 border-t border-[#24272B] space-y-5">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
+              Community Reviews ({allShowReviews.length})
+            </h2>
             <button
-              onClick={() => setIsTrailerOpen(false)}
-              className="absolute top-4 right-4 z-20 p-2 rounded-full bg-black/70 text-white hover:text-[#C5A46D] transition-colors"
+              type="button"
+              onClick={() => {
+                setSelectedScope("series");
+                setShowReviewForm(true);
+              }}
+              className="text-xs font-semibold text-[#E4E5E7] hover:text-white underline underline-offset-4 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              Write Review
+            </button>
+          </div>
+
+          {allShowReviews.length === 0 ? (
+            <p className="text-xs text-[#92979E] py-4">
+              No series reviews yet for {show.title}.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#24272B]">
+              {allShowReviews.map((review) => {
+                const isSpoilerRevealed = revealedSpoilers[review.id];
+                return (
+                  <article key={review.id} className="py-5 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#111214] border border-[#24272B] flex items-center justify-center text-xs font-bold text-[#E4E5E7] shrink-0">
+                          {review.authorName.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <Link
+                            href={`/profile/${review.authorUsername}`}
+                            className="text-sm font-semibold text-[#E4E5E7] hover:underline truncate block"
+                          >
+                            {review.authorName}
+                          </Link>
+                          <div className="text-[11px] text-[#92979E]">
+                            @{review.authorUsername} · {new Date(review.createdAt).toLocaleDateString()}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="inline-flex items-center gap-1 text-xs font-mono text-[#E4E5E7] shrink-0">
+                        <Star className="w-3.5 h-3.5 fill-[#E4E5E7]" />
+                        <span>{review.rating}.0</span>
+                      </div>
+                    </div>
+
+                    {review.containsSpoilers && !isSpoilerRevealed ? (
+                      <div className="p-3 rounded-lg bg-[#111214] border border-[#24272B] flex items-center justify-between gap-3">
+                        <span className="inline-flex items-center gap-2 text-xs text-[#92979E]">
+                          <AlertTriangle className="w-3.5 h-3.5 text-[#791B24]" />
+                          Contains plot spoilers
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleRevealSpoiler(review.id)}
+                          className="text-xs font-semibold text-[#E4E5E7] hover:underline cursor-pointer"
+                        >
+                          Reveal
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-sm text-[#E4E5E7]/85 leading-relaxed">
+                        <SafeReviewMarkdown content={review.reviewText} />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleLikeReview(review.id)}
+                          className="inline-flex items-center gap-1.5 text-xs text-[#92979E] hover:text-[#E4E5E7] transition-colors cursor-pointer"
+                        >
+                          <Heart className="w-3.5 h-3.5" />
+                          <span>{review.likesCount}</span>
+                        </button>
+                        <ReactionPicker targetType="review" targetId={review.id} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReportingTarget({ id: review.id, type: "review" })}
+                        className="inline-flex items-center gap-1 text-[11px] text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                      >
+                        <Flag className="w-3 h-3" />
+                        <span>Report</span>
+                      </button>
+                    </div>
+                    <ReviewCommentsSection reviewId={review.id} />
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 11. SIMILAR SERIES */}
+        {relatedShows.length > 0 && (
+          <div className="pt-8 border-t border-[#24272B]">
+            <MediaHorizontalRow
+              title="Similar Television"
+              subtitle={`Closely aligned with ${show.title}`}
+              items={relatedShows}
+            />
+          </div>
+        )}
+
+        {/* 12. RELATED RECOMMENDATIONS */}
+        {recommendationsList.length > 0 && (
+          <div className="pt-8 border-t border-[#24272B]">
+            <MediaHorizontalRow
+              title="Recommended Next"
+              subtitle="Based on genre, tone, and viewer overlap"
+              items={recommendationsList}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Modals */}
+      <AfterCreditsModal
+        isOpen={privateNoteOpen}
+        onClose={() => setPrivateNoteOpen(false)}
+        mediaId={show.id}
+        mediaType="tv"
+        title={show.title}
+      />
+
+      <AddToCollectionModal
+        isOpen={collectionModalOpen}
+        onClose={() => setCollectionModalOpen(false)}
+        mediaId={show.id}
+        title={show.title}
+      />
+
+      <ReportModal
+        isOpen={Boolean(reportingTarget)}
+        onClose={() => setReportingTarget(null)}
+        targetType="review"
+        targetId={reportingTarget?.id || ""}
+      />
+
+      {isTrailerOpen && show.trailerUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
+          <div className="relative w-full max-w-4xl aspect-video rounded-xl overflow-hidden bg-[#08090A] border border-[#24272B]">
+            <button
+              type="button"
+              onClick={() => setIsTrailerOpen(false)}
+              className="absolute top-3 right-3 z-20 p-2 rounded-lg bg-[#111214]/90 text-[#E4E5E7] hover:bg-[#791B24] transition-colors cursor-pointer"
+              aria-label="Close trailer"
+            >
+              <X className="w-4 h-4" />
             </button>
             <iframe
-              src={`${show.trailerUrl}?autoplay=1`}
+              src={show.trailerUrl}
               title={`${show.title} Trailer`}
               className="w-full h-full"
-              allow="autoplay; encrypted-media; picture-in-picture"
               allowFullScreen
             />
           </div>
         </div>
-      )}
-      {/* REPORT MODAL */}
-      {reportingTarget && (
-        <ReportModal
-          targetType={reportingTarget.type}
-          targetId={reportingTarget.id}
-          isOpen={true}
-          onClose={() => setReportingTarget(null)}
-        />
       )}
     </div>
   );

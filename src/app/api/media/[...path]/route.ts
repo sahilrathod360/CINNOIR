@@ -33,6 +33,19 @@ export async function GET(
     return NextResponse.json({ source: "tmdb_live", person });
   }
 
+  if (path[0] === "tmdb" && path[1] === "tv" && path[2] && path[3] === "season" && path[4]) {
+    const tvId = Number(path[2]);
+    const seasonNum = Number(path[4]);
+    if (!Number.isSafeInteger(tvId) || tvId <= 0 || !Number.isSafeInteger(seasonNum) || seasonNum < 0) {
+      return NextResponse.json({ error: "Invalid season parameters" }, { status: 400 });
+    }
+    const season = await MediaDataService.getTVSeason(tvId, seasonNum);
+    if (!season) {
+      return NextResponse.json({ error: "Season not found" }, { status: 404 });
+    }
+    return NextResponse.json({ source: "tmdb_live", season });
+  }
+
   if (endpoint === "discover") {
     const type = (searchParams.get("type") as "movie" | "tv") || "movie";
     const genreId = searchParams.get("genreId") ? parseInt(searchParams.get("genreId")!, 10) : undefined;

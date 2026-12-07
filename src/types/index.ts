@@ -5,14 +5,17 @@ export type WatchlistStatus = "want_to_watch" | "watching" | "watched" | "droppe
 export type StarRatingValue = 1 | 2 | 3 | 4 | 5;
 
 export interface CastMember {
+  id?: number;
   name: string;
   character: string;
   avatarUrl?: string;
 }
 
 export interface CrewMember {
+  id?: number;
   name: string;
   role: string;
+  avatarUrl?: string;
 }
 
 export interface TVEpisode {
@@ -34,6 +37,7 @@ export interface TVSeason {
   overview: string;
   episodeCount: number;
   posterUrl?: string;
+  airDate?: string;
   episodes: TVEpisode[];
 }
 
@@ -133,6 +137,19 @@ export interface MediaItem {
   posterUrl: string;
   backdropUrl: string;
   trailerUrl?: string; // YouTube embed or video link
+  certification?: string;
+  videos?: Array<{
+    key: string;
+    name: string;
+    type: string;
+    site: string;
+    official?: boolean;
+  }>;
+  gallery?: {
+    backdrops: string[];
+    posters: string[];
+  };
+  recommendations?: MediaItem[];
   communityRating: number; // e.g. 4.7
   communityVotesCount: number; // e.g. 142500
   tmdbVoteAverage?: number;
