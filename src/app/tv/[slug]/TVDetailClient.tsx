@@ -54,6 +54,9 @@ export default function TVDetailClient({
     setRating,
     removeRating,
     watchlist,
+    watchedMediaIds,
+    watchedSeasons,
+    toggleSeasonWatchedStandalone,
     setWatchlistStatus,
     reviews,
     addReview,
@@ -67,6 +70,7 @@ export default function TVDetailClient({
     showToast,
   } = useCinnoirStore();
 
+  const [selectedScope, setSelectedScope] = useState<"series" | number>("series");
   const [selectedSeasonNumber, setSelectedSeasonNumber] = useState(1);
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [showReviewForm, setShowReviewForm] = useState(false);
@@ -258,8 +262,25 @@ export default function TVDetailClient({
     [activeSeasonEpisodeIds, activeSeason, selectedSeasonNumber, trackedShowRecord?.watchedEpisodeIds]
   );
 
+  const isStandaloneSeasonWatched = Boolean(
+    (watchedSeasons[show.id] || []).includes(selectedSeasonNumber)
+  );
+  const isSelectedSeasonWatched = isStandaloneSeasonWatched || isEntireSeasonWatched;
+
+  const handleToggleSeasonWatched = () => {
+    cacheMedia(show);
+    const nextWatched = !isSelectedSeasonWatched;
+    toggleSeasonWatchedStandalone(show.id, show.tmdbId, selectedSeasonNumber, nextWatched);
+    // Only sync episode checkboxes if the user has explicitly started tracking in NOIRTRACKER
+    if (isTracked && activeSeasonEpisodeIds.length > 0) {
+      markSeasonWatched(show.id, activeSeasonEpisodeIds, nextWatched);
+    }
+  };
+
   const isAlreadyWatched = Boolean(
-    userRatings[show.id]?.rating || trackedShows[show.id]?.status === "completed"
+    watchedMediaIds[show.id] ||
+      userRatings[show.id]?.rating ||
+      trackedShows[show.id]?.status === "completed"
   );
 
   // Keyboard shortcut: 'W' toggles watchlist when not typing
@@ -281,7 +302,7 @@ export default function TVDetailClient({
 
   const handleStatusChange = async (status: WatchlistStatus) => {
     if (status === "watched") {
-      trackShow(show.id, "completed");
+      cacheMedia(show);
       setWatchlistStatus(show.id, "watched");
       try {
         await fetch("/api/user/watchlist", {
@@ -432,53 +453,82 @@ export default function TVDetailClient({
           <div className="md:col-span-4 lg:col-span-3 space-y-4">
             <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#17171B] border-2 border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.9)]">
               <Image
-                src={show.posterUrl}
-                alt={show.title}
+                src={
+                  selectedScope !== "series" && activeSeason?.posterUrl
+                    ? activeSeason.posterUrl
+                    : show.posterUrl
+                }
+                alt={
+                  selectedScope !== "series" && activeSeason?.title
+                    ? `${show.title} — ${activeSeason.title}`
+                    : show.title
+                }
                 fill
                 priority
                 className="object-cover"
               />
             </div>
 
-            {/* Watchlist Controls */}
+            {/* Watchlist & Watched Controls (independent of NOIRTRACKER) */}
             <div className="p-4 rounded-xl bg-[#17171B]/90 border border-white/8 space-y-2.5">
               <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] block">
-                Watchlist &amp; Status
+                {selectedScope === "series"
+                  ? "Series Library & Status"
+                  : `Season ${selectedScope} Status`}
               </span>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <button
-                  onClick={() => handleStatusChange("want_to_watch")}
-                  disabled={isAlreadyWatched}
-                  title={
-                    isAlreadyWatched
-                      ? "Already watched — cannot be added to future Watchlist"
-                      : "Save to your future Watchlist"
-                  }
-                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    isAlreadyWatched
-                      ? "bg-[#222228]/50 border-white/5 text-[#77777F] cursor-not-allowed opacity-70"
+              {selectedScope === "series" ? (
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    onClick={() => handleStatusChange("want_to_watch")}
+                    disabled={isAlreadyWatched}
+                    title={
+                      isAlreadyWatched
+                        ? "Already watched — cannot be added to future Watchlist"
+                        : "Save to your future Watchlist"
+                    }
+                    className={`py-2 px-3 rounded-lg border font-medium transition-all ${
+                      isAlreadyWatched
+                        ? "bg-[#222228]/50 border-white/5 text-[#77777F] cursor-not-allowed opacity-70"
+                        : currentStatus === "want_to_watch"
+                        ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
+                        : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                    }`}
+                  >
+                    {isAlreadyWatched
+                      ? "Already Watched"
                       : currentStatus === "want_to_watch"
-                      ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D]"
-                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
-                  }`}
-                >
-                  {isAlreadyWatched
-                    ? "Already Watched"
-                    : currentStatus === "want_to_watch"
-                    ? "In Watchlist"
-                    : "Add to Watchlist"}
-                </button>
+                      ? "In Watchlist"
+                      : "Add to Watchlist"}
+                  </button>
+                  <button
+                    onClick={() => handleStatusChange("watched")}
+                    className={`py-2 px-3 rounded-lg border font-medium transition-all cursor-pointer ${
+                      isAlreadyWatched
+                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                        : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                    }`}
+                  >
+                    {isAlreadyWatched ? "Watched" : "Mark as Watched"}
+                  </button>
+                </div>
+              ) : (
                 <button
-                  onClick={() => handleStatusChange("watched")}
-                  className={`py-2 px-3 rounded-lg border font-medium transition-all ${
-                    isAlreadyWatched
+                  type="button"
+                  onClick={handleToggleSeasonWatched}
+                  className={`w-full py-2.5 px-3 rounded-lg border text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                    isSelectedSeasonWatched
                       ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                      : "bg-[#222228] border-white/5 text-[#EDEAE3] hover:border-white/20"
+                      : "bg-[#222228] border-white/10 text-[#EDEAE3] hover:border-white/25"
                   }`}
                 >
-                  {isAlreadyWatched ? "Watched" : "Mark as Watched"}
+                  <Check className="w-3.5 h-3.5" />
+                  <span>
+                    {isSelectedSeasonWatched
+                      ? `Season ${selectedScope} Watched`
+                      : `Mark Season ${selectedScope} Watched`}
+                  </span>
                 </button>
-              </div>
+              )}
               {currentUser && (
                 <button
                   type="button"
@@ -518,13 +568,13 @@ export default function TVDetailClient({
                 }`}
               >
                 <Tv className="w-4 h-4" />
-                <span>{isTracked ? "Tracking in NOIRTRACKER" : "+ Track in NOIRTRACKER"}</span>
+                <span>{isTracked ? "Tracking in NOIRTRACKER" : "Start Tracking"}</span>
               </button>
               <Link
                 href="/noirtracker"
                 className="text-[10px] text-[#77777F] hover:text-[#EDEAE3] flex items-center justify-center gap-1 transition-colors pt-1"
               >
-                <span>Open TV Episode Vault</span>
+                <span>View in NOIRTRACKER</span>
                 <ChevronRight className="w-3 h-3" />
               </Link>
             </div>
@@ -539,9 +589,51 @@ export default function TVDetailClient({
                 </p>
               )}
 
-              <h1 className="font-cinzel text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-[#EDEAE3]">
-                {show.title}
-              </h1>
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <h1 className="font-cinzel text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-[#EDEAE3]">
+                    {show.title}
+                  </h1>
+                  {selectedScope !== "series" && activeSeason && (
+                    <p className="text-sm font-medium text-[#C5A46D] mt-1">
+                      {activeSeason.title || `Season ${selectedScope}`} · {activeSeason.episodeCount || activeSeason.episodes.length} Episodes
+                    </p>
+                  )}
+                </div>
+
+                {/* Primary Season / Scope Selector Dropdown */}
+                {seasons.length > 0 && (
+                  <div className="shrink-0">
+                    <label htmlFor="primary-season-selector" className="sr-only">
+                      Select Series or Season
+                    </label>
+                    <select
+                      id="primary-season-selector"
+                      value={selectedScope === "series" ? "series" : String(selectedScope)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "series") {
+                          setSelectedScope("series");
+                        } else {
+                          const sNum = Number(val);
+                          setSelectedScope(sNum);
+                          setSelectedSeasonNumber(sNum);
+                        }
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-[#17171B] border border-white/15 hover:border-[#C5A46D]/60 text-sm font-medium text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer min-w-[190px]"
+                    >
+                      <option value="series">Entire TV Show</option>
+                      {seasons.map((s) => (
+                        <option key={s.seasonNumber} value={String(s.seasonNumber)}>
+                          {s.title && !/^season\s+\d+$/i.test(s.title)
+                            ? `Season ${s.seasonNumber} — ${s.title}`
+                            : `Season ${s.seasonNumber}`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
 
               {/* Vital Specs */}
               <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs sm:text-sm text-[#77777F] mt-3">
@@ -591,51 +683,69 @@ export default function TVDetailClient({
               </div>
             </div>
 
-            {/* Interactive Rating Area */}
-            <div className="p-5 sm:p-6 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-5">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-                <InteractiveStarRating
-                  value={personalRating}
-                  onChange={(r) => {
-                    cacheMedia(show);
-                    setRating(show.id, r as 1 | 2 | 3 | 4 | 5);
-                  }}
-                  onClear={() => removeRating(show.id)}
-                  size="lg"
-                  label="Your Series Rating (5-Star Scale)"
-                />
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <ExternalRatingsPanel
-                    type="tv"
-                    tmdbId={show.tmdbId}
-                    imdbId={show.imdbId}
-                    tmdbScore={show.communityRating}
-                    title={show.title}
-                    year={show.releaseYear}
+            {/* Interactive Rating Area (switches dynamically between Entire Series and Selected Season) */}
+            {selectedScope === "series" ? (
+              <div className="p-5 sm:p-6 rounded-2xl bg-[#17171B]/80 border border-white/8 space-y-5">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+                  <InteractiveStarRating
+                    value={personalRating}
+                    onChange={(r) => {
+                      cacheMedia(show);
+                      setRating(show.id, r as 1 | 2 | 3 | 4 | 5);
+                    }}
+                    onClear={() => removeRating(show.id)}
+                    size="lg"
+                    label="Your Series Rating (5-Star Scale)"
                   />
 
-                  <button
-                    onClick={() => setShowReviewForm(!showReviewForm)}
-                    className="px-4 py-2 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>{showReviewForm ? "Close Editor" : "Review Series"}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <ExternalRatingsPanel
+                      type="tv"
+                      tmdbId={show.tmdbId}
+                      imdbId={show.imdbId}
+                      tmdbScore={show.communityRating}
+                      title={show.title}
+                      year={show.releaseYear}
+                    />
+
+                    <button
+                      onClick={() => setShowReviewForm(!showReviewForm)}
+                      className="px-4 py-2 rounded-lg bg-[#222228] hover:bg-[#C5A46D] text-[#EDEAE3] hover:text-[#09090B] text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>{showReviewForm ? "Close Editor" : "Write Review"}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {showReviewForm && (
+                  <div className="pt-2 animate-fade-in">
+                    <RichReviewEditor
+                      mediaId={show.id}
+                      initialRating={personalRating || 4}
+                      onSubmit={handleReviewSubmit}
+                      isSubmitting={isPublishingReview}
+                    />
+                  </div>
+                )}
               </div>
-
-              {showReviewForm && (
-                <div className="pt-2 animate-fade-in">
-                  <RichReviewEditor
-                    mediaId={show.id}
-                    initialRating={personalRating || 4}
-                    onSubmit={handleReviewSubmit}
-                    isSubmitting={isPublishingReview}
-                  />
-                </div>
-              )}
-            </div>
+            ) : (
+              show.tmdbId &&
+              activeSeason && (
+                <SeasonRatingReviewPanel
+                  tvTmdbId={show.tmdbId}
+                  showTitle={show.title}
+                  overallSeriesRating={personalRating > 0 ? personalRating : undefined}
+                  activeSeason={activeSeason}
+                  watchedEpisodeCount={
+                    (activeSeason.episodes || []).filter((ep) =>
+                      isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
+                    ).length
+                  }
+                  totalEpisodeCount={(activeSeason.episodes || []).length}
+                />
+              )
+            )}
 
             {/* TVmaze Supplementary Broadcast Schedule Card */}
             {tvmazeInfo && (
@@ -684,13 +794,17 @@ export default function TVDetailClient({
               </div>
             )}
 
-            {/* Synopsis */}
+            {/* Synopsis (updates to season overview when a season is selected) */}
             <div className="space-y-3">
               <h2 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-                SERIES OVERVIEW
+                {selectedScope === "series"
+                  ? "SERIES OVERVIEW"
+                  : `${activeSeason?.title || `SEASON ${selectedScope}`} OVERVIEW`}
               </h2>
               <p className="text-sm sm:text-base text-[#EDEAE3]/80 leading-relaxed font-normal">
-                {show.synopsis}
+                {selectedScope !== "series" && activeSeason?.overview
+                  ? activeSeason.overview
+                  : show.synopsis}
               </p>
             </div>
 
@@ -752,7 +866,10 @@ export default function TVDetailClient({
             {seasons.map((s) => (
               <button
                 key={s.seasonNumber}
-                onClick={() => setSelectedSeasonNumber(s.seasonNumber)}
+                onClick={() => {
+                  setSelectedSeasonNumber(s.seasonNumber);
+                  setSelectedScope(s.seasonNumber);
+                }}
                 className={`px-4 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
                   selectedSeasonNumber === s.seasonNumber
                     ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_15px_rgba(197,164,109,0.3)]"
@@ -762,23 +879,19 @@ export default function TVDetailClient({
                 Season {s.seasonNumber}
               </button>
             ))}
-            {activeSeasonEpisodeIds.length > 0 && (
+            {activeSeason && (
               <button
                 type="button"
-                onClick={() => {
-                  cacheMedia(show);
-                  if (!isTracked) trackShow(show.id, "watching");
-                  markSeasonWatched(show.id, activeSeasonEpisodeIds, !isEntireSeasonWatched);
-                }}
+                onClick={handleToggleSeasonWatched}
                 className={`px-3 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
-                  isEntireSeasonWatched
+                  isSelectedSeasonWatched
                     ? "bg-[#C5A46D]/20 border border-[#C5A46D] text-[#C5A46D]"
                     : "bg-[#17171B] border border-white/10 text-[#77777F] hover:text-[#EDEAE3] hover:border-white/20"
                 }`}
-                title={isEntireSeasonWatched ? "Mark entire season as unwatched" : "Mark entire season as watched"}
+                title={isSelectedSeasonWatched ? "Mark season as unwatched" : "Mark season as watched (does not add to NOIRTRACKER)"}
               >
-                <Check className={`w-3.5 h-3.5 ${isEntireSeasonWatched ? "stroke-[3]" : ""}`} />
-                <span>{isEntireSeasonWatched ? "Season Watched" : "Mark Season Watched"}</span>
+                <Check className={`w-3.5 h-3.5 ${isSelectedSeasonWatched ? "stroke-[3]" : ""}`} />
+                <span>{isSelectedSeasonWatched ? "Season Watched" : "Mark Season Watched"}</span>
               </button>
             )}
           </div>
@@ -787,8 +900,8 @@ export default function TVDetailClient({
         {/* Season Overview */}
         <p className="text-xs text-[#77777F] italic">{activeSeason?.overview || ""}</p>
 
-        {/* Season-Specific Rating & Review Panel */}
-        {show.tmdbId && activeSeason && (
+        {/* Season-Specific Rating & Review Panel (shown here when Entire TV Show is selected above) */}
+        {selectedScope === "series" && show.tmdbId && activeSeason && (
           <SeasonRatingReviewPanel
             tvTmdbId={show.tmdbId}
             showTitle={show.title}

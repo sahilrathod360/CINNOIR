@@ -52,6 +52,7 @@ export default function MovieDetailClient({
     setRating,
     removeRating,
     watchlist,
+    watchedMediaIds,
     setWatchlistStatus,
     reviews,
     addReview,
@@ -59,7 +60,6 @@ export default function MovieDetailClient({
     trackedMovies,
     trackMovie,
     untrackMovie,
-    setMovieWatched,
     cacheMedia,
     showToast,
   } = useCinnoirStore();
@@ -154,7 +154,7 @@ export default function MovieDetailClient({
   }, [reviews, dbReviews, movie.id]);
 
   const isAlreadyWatched = Boolean(
-    userRatings[movie.id]?.rating || trackedMovies[movie.id]?.isWatched
+    watchedMediaIds[movie.id] || userRatings[movie.id]?.rating || trackedMovies[movie.id]?.isWatched
   );
 
   // Keyboard shortcut: 'W' toggles watchlist when not typing
@@ -176,7 +176,7 @@ export default function MovieDetailClient({
 
   const handleStatusChange = async (status: WatchlistStatus) => {
     if (status === "watched") {
-      setMovieWatched(movie.id, true);
+      cacheMedia(movie);
       setWatchlistStatus(movie.id, "watched");
       return;
     }
@@ -409,7 +409,7 @@ export default function MovieDetailClient({
                 }`}
               >
                 <Clock className="w-4 h-4" />
-                <span>{isTracked ? "Tracked in NOIRTRACKER" : "+ Track in NOIRTRACKER"}</span>
+                <span>{isTracked ? "Tracking in NOIRTRACKER" : "Start Tracking"}</span>
               </button>
               <Link
                 href="/noirtracker"
@@ -639,7 +639,7 @@ export default function MovieDetailClient({
                 }`}
               >
                 <Clock className="w-4 h-4" />
-                <span>{isTracked ? "Tracked in NOIRTRACKER" : "+ Track in NOIRTRACKER"}</span>
+                <span>{isTracked ? "Tracking in NOIRTRACKER" : "Start Tracking"}</span>
               </button>
               <Link
                 href="/noirtracker"

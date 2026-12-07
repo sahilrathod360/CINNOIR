@@ -96,33 +96,36 @@ export default function Navbar() {
     };
   }, [mobileMenuOpen]);
 
-  // Close mobile drawer on Escape key
+  // Close mobile drawer or dropdown on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && mobileMenuOpen) {
-        setMobileMenuOpen(false);
+      if (e.key === "Escape") {
+        if (mobileMenuOpen) setMobileMenuOpen(false);
+        if (exploreDropdownOpen) setExploreDropdownOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mobileMenuOpen]);
+  }, [mobileMenuOpen, exploreDropdownOpen]);
 
-  // Center desktop navigation links (core CINNOIR experience)
+  // Center desktop navigation links (focused core CINNOIR experience)
   const centerNavLinks = [
     { href: "/", label: "Home" },
     { href: "/discover", label: "Discover" },
-    { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
     { href: "/find-my-type", label: "Find My Type" },
-    { href: "/news", label: "News" },
-    { href: "/calendar", label: "Calendar" },
+    { href: "/noirtracker", label: "NOIRTRACKER", isLive: true },
   ];
 
   // Compact secondary group inside "More" dropdown
   const ecosystemLinks = [
-    { href: "/taste-analysis", label: "Taste DNA" },
+    { href: "/moods", label: "Explore by Mood" },
+    { href: "/calendar", label: "Release Calendar" },
     { href: "/collections", label: "Collections" },
-    { href: "/friends", label: "Friends" },
-    { href: "/moods", label: "Moods" },
+    { href: "/taste-analysis", label: "Taste DNA" },
+    { href: "/friends", label: "Friends & Community" },
+    { href: "/news", label: "Cinema News" },
+    { href: "/watchlist", label: "Watchlist" },
+    { href: "/this-or-that", label: "This or That" },
     ...(isDoomsdayActive ? [{ href: "/road-to-doomsday", label: "Road to Doomsday" }] : []),
   ];
 
@@ -178,13 +181,13 @@ export default function Navbar() {
               <circle cx="14" cy="14" r="3.75" stroke="currentColor" strokeWidth="1.5" />
               <circle cx="14" cy="14" r="1.25" fill="currentColor" />
             </svg>
-            <span className="font-cinzel text-lg sm:text-xl font-bold tracking-[0.18em] text-[#EDEAE3] group-hover:text-[var(--accent)] transition-colors leading-none">
+            <span className="font-sans text-base sm:text-lg font-extrabold tracking-[0.24em] text-[#F2ECE4] group-hover:text-[var(--accent)] transition-colors leading-none">
               CINNOIR
             </span>
           </Link>
 
-          {/* CENTER: Desktop Navigation (Single-row, fits cleanly at >= 1024px & 1280px) */}
-          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 2xl:gap-1.5 shrink min-w-0" aria-label="Main Navigation">
+          {/* CENTER: Desktop Navigation (Single-row, clean indicator) */}
+          <nav className="hidden lg:flex items-center gap-1 xl:gap-2 shrink min-w-0" aria-label="Main Navigation">
             {centerNavLinks.map((link) => {
               const isActive =
                 link.href === "/"
@@ -196,15 +199,18 @@ export default function Navbar() {
                   key={link.href}
                   href={link.href}
                   prefetch={true}
-                  className={`relative px-2.5 py-1.5 xl:px-3 xl:py-1.5 2xl:px-3.5 2xl:py-2 rounded-lg text-[12px] 2xl:text-[13px] whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                  className={`relative px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                     isActive
-                      ? "text-[var(--accent)] font-semibold bg-[#17171B] border border-[var(--accent)]/35"
-                      : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.05] border border-transparent"
+                      ? "text-[#F2ECE4] font-semibold"
+                      : "text-[#9A8F94] hover:text-[#F2ECE4]"
                   }`}
                 >
                   <span>{link.label}</span>
                   {link.isLive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                  )}
+                  {isActive && (
+                    <span className="absolute inset-x-3 -bottom-0.5 h-[2px] rounded-full bg-[var(--accent)]" />
                   )}
                 </Link>
               );
@@ -217,10 +223,10 @@ export default function Navbar() {
                 onClick={() => setExploreDropdownOpen((prev) => !prev)}
                 aria-expanded={exploreDropdownOpen}
                 aria-label="Explore Cinema Ecosystem"
-                className={`px-2 py-1.5 xl:px-2.5 rounded-lg text-[11.5px] xl:text-[12px] whitespace-nowrap transition-all duration-200 flex items-center gap-1 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-colors flex items-center gap-1 cursor-pointer ${
                   ecosystemLinks.some((e) => pathname.startsWith(e.href.split("?")[0]))
-                    ? "text-[#C5A46D] font-semibold bg-[#17171B]/90 border border-[#C5A46D]/30"
-                    : "text-[#EDEAE3]/75 hover:text-[#EDEAE3] hover:bg-white/[0.04]"
+                    ? "text-[#F2ECE4] font-semibold"
+                    : "text-[#9A8F94] hover:text-[#F2ECE4]"
                 }`}
               >
                 <span>More</span>

@@ -60,9 +60,17 @@ interface CinnoirStoreState {
   setRating: (mediaId: string, rating: StarRatingValue) => void;
   removeRating: (mediaId: string) => void;
 
-  // Watchlist
+  // Watchlist & Standalone Watched State (independent of NOIRTRACKER)
   watchlist: Record<string, StoredWatchlistItem>;
+  watchedMediaIds: Record<string, boolean>;
+  watchedSeasons: Record<string, number[]>;
   setWatchlistStatus: (mediaId: string, status: WatchlistStatus | null) => void;
+  toggleSeasonWatchedStandalone: (
+    mediaId: string,
+    tvTmdbId: number | undefined,
+    seasonNumber: number,
+    watched: boolean
+  ) => void;
   updateWatchlistMeta: (
     mediaId: string,
     meta: Partial<Pick<StoredWatchlistItem, "priority" | "note" | "category" | "mood">>
@@ -541,6 +549,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                       thisOrThatVotes: [],
                       trackedMovies: {},
                       trackedShows: {},
+                      watchedMediaIds: {},
+                      watchedSeasons: {},
                       interviewAnswers: {},
                       letterboxdImport: null,
                       tasteAnchors: [],
@@ -736,6 +746,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               thisOrThatVotes: [],
               trackedMovies: {},
               trackedShows: {},
+              watchedMediaIds: {},
+              watchedSeasons: {},
               isAuthLoading: false,
             });
           } catch {
@@ -762,6 +774,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           thisOrThatVotes: [],
           trackedMovies: {},
           trackedShows: {},
+          watchedMediaIds: {},
+          watchedSeasons: {},
           letterboxdImport: null,
           tasteAnchors: [],
           recommendationFeedback: {},
@@ -887,30 +901,44 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           return;
         }
 
-        // If marked as watched/completed, remove from Watchlist immediately and preserve watched record
+        // If marked as watched/completed, mark in watchedMediaIds, remove from Watchlist, and preserve watched record
+        // Does NOT add to NOIRTRACKER (trackedMovies / trackedShows).
         if (status === "watched" || (status as string) === "completed") {
           set((state) => {
             const next = { ...state.watchlist };
             delete next[mediaId];
-            return { watchlist: next };
+            return {
+              watchlist: next,
+              watchedMediaIds: { ...state.watchedMediaIds, [mediaId]: true },
+            };
           });
           if (get().currentUser) {
             fetch("/api/user/watchlist", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ mediaId, status: "watched" }),
+              body: JSON.stringify({
+                mediaId,
+                status: "watched",
+                ...(media?.tmdbId ? { tmdbId: media.tmdbId } : {}),
+                ...(media?.type ? { mediaType: media.type } : {}),
+                ...(media?.title ? { title: media.title } : {}),
+                ...(media?.releaseYear ? { releaseYear: media.releaseYear } : {}),
+                ...(media?.posterUrl ? { posterPath: media.posterUrl } : {}),
+                ...(media?.backdropUrl ? { backdropPath: media.backdropUrl } : {}),
+              }),
             }).catch(() => {});
           }
-          get().showToast("Marked as watched & removed from Watchlist", media?.title, "gold");
+          get().showToast("Marked as watched", media?.title, "gold");
           return;
         }
 
         // Strict exclusion: prevent adding already-watched titles to Watchlist
         const stateSnapshot = get();
+        const alreadyMarkedWatched = Boolean(stateSnapshot.watchedMediaIds[mediaId]);
         const alreadyRated = Boolean(stateSnapshot.userRatings[mediaId]?.rating);
         const alreadyTrackedMovieWatched = Boolean(stateSnapshot.trackedMovies[mediaId]?.isWatched);
         const alreadyCompletedShow = stateSnapshot.trackedShows[mediaId]?.status === "completed";
-        if (alreadyRated || alreadyTrackedMovieWatched || alreadyCompletedShow) {
+        if (alreadyMarkedWatched || alreadyRated || alreadyTrackedMovieWatched || alreadyCompletedShow) {
           get().showToast(
             "Already Watched",
             `${media?.title || "This title"} is already in your watched history and cannot be added to your Watchlist.`,
@@ -1088,6 +1116,39 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       // ============================================
       // NOIRTRACKER: IMPLEMENTATION
       // ============================================
+
+      watchedMediaIds: {},
+      watchedSeasons: {},
+      toggleSeasonWatchedStandalone: (mediaId, tvTmdbId, seasonNumber, watched) => {
+        set((state) => {
+          const prevList = state.watchedSeasons[mediaId] || [];
+          const nextList = watched
+            ? Array.from(new Set([...prevList, seasonNumber]))
+            : prevList.filter((s) => s !== seasonNumber);
+          return {
+            watchedSeasons: {
+              ...state.watchedSeasons,
+              [mediaId]: nextList,
+            },
+          };
+        });
+        if (get().currentUser && tvTmdbId && tvTmdbId > 0) {
+          fetch("/api/user/season-ratings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              show: tvTmdbId,
+              season: seasonNumber,
+              isWatched: watched,
+            }),
+          }).catch(() => {});
+        }
+        get().showToast(
+          watched ? `Season ${seasonNumber} marked as watched` : `Season ${seasonNumber} unmarked`,
+          undefined,
+          "gold"
+        );
+      },
 
       trackedMovies: {},
 

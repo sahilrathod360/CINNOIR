@@ -9,10 +9,13 @@ CREATE TABLE IF NOT EXISTS public.user_season_ratings (
   season_number INTEGER NOT NULL CHECK (season_number >= 0),
   rating NUMERIC(2,1) CHECK (rating IS NULL OR (rating BETWEEN 0.5 AND 5 AND rating * 2 = trunc(rating * 2))),
   watched_date DATE,
+  is_watched BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, tv_tmdb_id, season_number)
 );
+
+ALTER TABLE public.user_season_ratings ADD COLUMN IF NOT EXISTS is_watched BOOLEAN NOT NULL DEFAULT false;
 
 CREATE INDEX IF NOT EXISTS idx_user_season_ratings_user ON public.user_season_ratings (user_id, tv_tmdb_id);
 

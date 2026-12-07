@@ -16,8 +16,12 @@ function isMissingRelation(err: { code?: string; message?: string } | null) {
   if (!err) return false;
   return (
     err.code === "PGRST205" ||
+    err.code === "PGRST204" ||
     err.code === "42P01" ||
-    Boolean(err.message?.includes("Could not find the table"))
+    err.code === "42703" ||
+    Boolean(err.message?.includes("Could not find the table")) ||
+    Boolean(err.message?.includes("Could not find the")) ||
+    Boolean(err.message?.includes("does not exist"))
   );
 }
 
@@ -31,7 +35,7 @@ export async function GET(req: NextRequest) {
   const showParam = req.nextUrl.searchParams.get("show");
   let query = supabase
     .from("user_season_ratings")
-    .select("tv_tmdb_id,season_number,rating,watched_date,created_at,updated_at")
+    .select("tv_tmdb_id,season_number,rating,watched_date,is_watched,created_at,updated_at")
     .eq("user_id", user.id);
 
   if (showParam !== null) {
@@ -79,31 +83,40 @@ export async function PUT(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const show = Number(body?.show);
   const season = Number(body?.season);
-  const rating = body?.rating ?? null;
-  const date = body?.watchedDate || null;
+  const hasRating = body && Object.prototype.hasOwnProperty.call(body, "rating");
+  const hasDate = body && Object.prototype.hasOwnProperty.call(body, "watchedDate");
+  const hasIsWatched = body && Object.prototype.hasOwnProperty.call(body, "isWatched");
+  const rating = hasRating ? (body.rating ?? null) : undefined;
+  const date = hasDate ? (body.watchedDate || null) : undefined;
+  const isWatched = hasIsWatched ? Boolean(body.isWatched) : undefined;
 
   if (
     !validIdentity(show, season) ||
-    (rating !== null &&
+    (rating !== undefined &&
+      rating !== null &&
       (typeof rating !== "number" || rating < 0.5 || rating > 5 || !Number.isInteger(rating * 2))) ||
-    (date !== null && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)))
+    (date !== undefined &&
+      date !== null &&
+      (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)))
   ) {
     return NextResponse.json({ error: "Invalid season rating" }, { status: 400 });
   }
 
   await ensureUserProfile(supabase, user);
 
-  const { error } = await supabase.from("user_season_ratings").upsert(
-    {
-      user_id: user.id,
-      tv_tmdb_id: show,
-      season_number: season,
-      rating,
-      watched_date: date,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id,tv_tmdb_id,season_number" }
-  );
+  const upsertPayload: Record<string, unknown> = {
+    user_id: user.id,
+    tv_tmdb_id: show,
+    season_number: season,
+    updated_at: new Date().toISOString(),
+  };
+  if (rating !== undefined) upsertPayload.rating = rating;
+  if (date !== undefined) upsertPayload.watched_date = date;
+  if (isWatched !== undefined) upsertPayload.is_watched = isWatched;
+
+  const { error } = await supabase
+    .from("user_season_ratings")
+    .upsert(upsertPayload, { onConflict: "user_id,tv_tmdb_id,season_number" });
 
   if (error) {
     if (isMissingRelation(error)) {
