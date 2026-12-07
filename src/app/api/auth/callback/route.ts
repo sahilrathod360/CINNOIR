@@ -2,10 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
+function sanitizeRedirectPath(rawNext: string | null): string {
+  if (!rawNext) return "/";
+  const trimmed = rawNext.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("://") ||
+    trimmed.includes("@")
+  ) {
+    return "/";
+  }
+  return trimmed;
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams, origin } = new URL(req.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/";
+  const safeNext = sanitizeRedirectPath(searchParams.get("next"));
 
   if (!isSupabaseConfigured()) {
     return NextResponse.redirect(`${origin}/?auth_error=unconfigured`);
@@ -15,10 +30,9 @@ export async function GET(req: NextRequest) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${next}`);
+      return NextResponse.redirect(`${origin}${safeNext}`);
     }
   }
 
-  // Return the user to an error page or home with an alert
   return NextResponse.redirect(`${origin}/?auth_error=verification_failed`);
 }

@@ -39,6 +39,19 @@ function generateSlug(title: string, year?: number): string {
 
 export async function POST(req: NextRequest) {
   try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "Authentication required to import Letterboxd archives." },
+        { status: 401 }
+      );
+    }
+
     const contentType = req.headers.get("content-type") || "";
 
     // A. Parse archive upload (multipart/form-data)

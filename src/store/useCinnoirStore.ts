@@ -771,8 +771,33 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         } catch {
           // Continue local cleanup
         }
+        if (typeof window !== "undefined") {
+          try {
+            Object.keys(window.localStorage).forEach((k) => {
+              if (k.startsWith("cinnoir_profile_cover_")) {
+                window.localStorage.removeItem(k);
+              }
+            });
+          } catch {
+            // Ignore storage cleanup errors
+          }
+        }
         set({
           currentUser: null,
+          userProfile: {
+            username: "guest",
+            displayName: "Cinema Curator",
+            bio: "",
+            avatarUrl: "",
+            joinedDate: new Date().getFullYear().toString(),
+            favoriteGenres: [],
+            favoriteMediaIds: [],
+            favoriteMovieIds: [],
+            favoriteTVIds: [],
+            location: "",
+            isPrivate: false,
+          },
+          notifications: [],
           userRatings: {},
           watchlist: {},
           reviews: [],

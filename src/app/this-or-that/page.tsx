@@ -252,6 +252,18 @@ export default function ThisOrThatPage() {
 
   const currentMatchup = matchups[currentIndex];
 
+  // Preload the next matchup's posters for instantaneous transition
+  useEffect(() => {
+    const nextMatchup = matchups[currentIndex + 1];
+    if (!nextMatchup || typeof window === "undefined") return;
+    [nextMatchup.itemA.posterUrl, nextMatchup.itemB.posterUrl].forEach((url) => {
+      if (url && url.startsWith("http")) {
+        const img = new window.Image();
+        img.src = url;
+      }
+    });
+  }, [matchups, currentIndex]);
+
   const advanceMatchup = useCallback(() => {
     if (currentIndex < matchups.length - 1) {
       setCurrentIndex((prev) => prev + 1);

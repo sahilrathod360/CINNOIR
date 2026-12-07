@@ -109,12 +109,19 @@ export async function GET(req: NextRequest) {
     const cacheKey = `${region}:${monthKey}`;
     const cached = REGION_MONTH_CACHE.get(cacheKey);
     if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
-      return NextResponse.json({
-        region,
-        month: monthKey,
-        cached: true,
-        events: cached.events,
-      });
+      return NextResponse.json(
+        {
+          region,
+          month: monthKey,
+          cached: true,
+          events: cached.events,
+        },
+        {
+          headers: {
+            "Cache-Control": "public, s-maxage=900, stale-while-revalidate=3600",
+          },
+        }
+      );
     }
 
     // Fetch monthly Theatrical releases, monthly OTT/Digital movie releases, and TV streaming/airing releases in parallel
@@ -312,12 +319,19 @@ export async function GET(req: NextRequest) {
     events.sort((a, b) => a.date.localeCompare(b.date));
     REGION_MONTH_CACHE.set(cacheKey, { events, fetchedAt: Date.now() });
 
-    return NextResponse.json({
-      region,
-      month: monthKey,
-      cached: false,
-      events,
-    });
+    return NextResponse.json(
+      {
+        region,
+        month: monthKey,
+        cached: false,
+        events,
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=900, stale-while-revalidate=3600",
+        },
+      }
+    );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to load calendar";
     return NextResponse.json({ error: message }, { status: 500 });

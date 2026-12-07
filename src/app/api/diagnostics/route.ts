@@ -25,8 +25,8 @@ export async function GET() {
     status: hasTmdbAuth ? "pass" : "fail",
     latencyMs: 0,
     details: hasTmdbAuth
-      ? `Configured via ${token ? "TMDB_READ_ACCESS_TOKEN (Bearer)" : "TMDB_API_KEY"}`
-      : "MISSING: Neither TMDB_READ_ACCESS_TOKEN nor TMDB_API_KEY is configured in server environment.",
+      ? "TMDB server credentials configured."
+      : "TMDB server credentials missing.",
   });
 
   // 2. TMDB Trending Movies

@@ -1,94 +1,110 @@
 import Link from "next/link";
-import { ShieldCheck, ArrowLeft, Lock, Database, EyeOff, Trash2 } from "lucide-react";
+import { ShieldCheck, ArrowLeft, Lock, Database, EyeOff, Trash2, Cpu } from "lucide-react";
 
 export const metadata = {
   title: "Privacy Policy — CINNOIR",
-  description: "Learn how CINNOIR protects your cinematic data, privacy, and local vault preferences.",
+  description:
+    "How CINNOIR handles your account, cinema library, cookies, third-party metadata providers, AI features, data export, and account deletion.",
 };
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen bg-transparent text-[#EDEAE3] pt-28 pb-20 px-4 sm:px-6 lg:px-8 relative z-1">
-      <div className="max-w-4xl mx-auto space-y-12">
-        {/* Back Link */}
+    <div className="min-h-screen bg-[#08090A] text-[#E4E5E7] py-10 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-4xl mx-auto space-y-8">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#77777F] hover:text-[#C5A46D] transition-colors"
+          className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#92979E] hover:text-[#E4E5E7] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Return to Cinema Sanctuary</span>
+          <span>Return to CINNOIR</span>
         </Link>
 
-        {/* Header */}
-        <div className="space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#17171B] border border-[#C5A46D]/30 text-xs font-mono text-[#C5A46D]">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>DATA PRIVACY & LOCAL VAULT PROTOCOL</span>
+        <header className="space-y-3 pb-6 border-b border-white/[0.08]">
+          <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.22em] text-[#92979E]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#A62633]" />
+            <span>Privacy &amp; Data Practices</span>
           </div>
-          <h1 className="font-cinzel text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#EDEAE3]">
+          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-[#E4E5E7]">
             Privacy Policy
           </h1>
-          <p className="text-xs font-mono text-[#77777F]">
-            Effective Date: November 2026 • Platform Version: Phase 4
+          <p className="text-xs font-mono text-[#92979E]">
+            Last Updated: December 2026
           </p>
-        </div>
+        </header>
 
-        {/* Content Cards */}
-        <div className="space-y-8 text-sm text-[#77777F] leading-relaxed">
-          <section className="p-8 rounded-3xl bg-[#17171B] border border-white/8 space-y-4">
-            <h2 className="font-cinzel text-xl font-bold text-[#EDEAE3] flex items-center gap-2.5">
-              <Lock className="w-5 h-5 text-[#C5A46D]" />
-              1. Our Foundational Stance
+        <div className="space-y-5 text-sm text-[#92979E] leading-relaxed">
+          <section className="p-6 rounded-xl bg-[#111214] border border-white/[0.08] space-y-3">
+            <h2 className="text-base font-semibold text-[#E4E5E7] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#A62633]" />
+              <span>1. Information We Collect</span>
             </h2>
             <p>
-              At CINNOIR, we believe your movie watching habits, taste explorations, and personal reviews belong to you. We do not sell your personal data, track your browsing across the wider web, or monetize your taste profile with predatory third-party advertising networks.
+              When you create an account on CINNOIR, we store your authentication credentials via Supabase Auth (email address and hashed password) and the cinema data you choose to log: watched movies and TV shows, episode progress, ratings, reviews, season ratings, watchlists, custom collections, friend connections, and profile preferences.
+            </p>
+            <p className="text-xs">
+              We do not sell your personal information, serve third-party advertising trackers, or build cross-site behavioral profiles.
             </p>
           </section>
 
-          <section className="p-8 rounded-3xl bg-[#17171B] border border-white/8 space-y-4">
-            <h2 className="font-cinzel text-xl font-bold text-[#EDEAE3] flex items-center gap-2.5">
-              <Database className="w-5 h-5 text-[#C5A46D]" />
-              2. Local Vault Architecture
+          <section className="p-6 rounded-xl bg-[#111214] border border-white/[0.08] space-y-3">
+            <h2 className="text-base font-semibold text-[#E4E5E7] flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#A62633]" />
+              <span>2. Cookies &amp; Browser Storage</span>
             </h2>
-            <p>
-              CINNOIR operates on a client-first local vault architecture. When you rate films, build custom watchlists, log tracked TV show progress in NOIRTRACKER, or adjust notification preferences, this data is saved to your browser&apos;s secured local storage (<code className="text-[#C5A46D] font-mono">cinnoir-user-store-v3</code>).
-            </p>
-            <ul className="list-disc pl-5 space-y-1 text-xs">
-              <li>Your profile username, display name, and bio remain within your local environment until shared.</li>
-              <li>Rating distributions and taste analysis vectors are calculated locally in your browser.</li>
-              <li>You may wipe all local data instantly at any time via Platform Settings.</li>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs">
+              <li>
+                <strong className="text-[#E4E5E7]">Essential Session Cookies:</strong> Supabase authentication cookies (<code className="text-[#E4E5E7] font-mono">sb-*</code>) keep you signed in securely across page loads.
+              </li>
+              <li>
+                <strong className="text-[#E4E5E7]">Local Preferences &amp; Cache:</strong> Client state and optional profile cover selections are stored in browser <code className="text-[#E4E5E7] font-mono">localStorage</code> and cleared when you sign out.
+              </li>
+              <li>
+                <strong className="text-[#E4E5E7]">PWA Cache:</strong> The service worker caches only static application bundles and icons—never private API or account responses.
+              </li>
             </ul>
           </section>
 
-          <section className="p-8 rounded-3xl bg-[#17171B] border border-white/8 space-y-4">
-            <h2 className="font-cinzel text-xl font-bold text-[#EDEAE3] flex items-center gap-2.5">
-              <EyeOff className="w-5 h-5 text-[#C5A46D]" />
-              3. TMDB API & Third-Party Interaction
+          <section className="p-6 rounded-xl bg-[#111214] border border-white/[0.08] space-y-3">
+            <h2 className="text-base font-semibold text-[#E4E5E7] flex items-center gap-2">
+              <EyeOff className="w-4 h-4 text-[#A62633]" />
+              <span>3. Third-Party Metadata Providers</span>
             </h2>
             <p>
-              CINNOIR retrieves movie and television catalog metadata, release dates, and posters via The Movie Database (TMDB) API. All TMDB API calls are routed through secure server-side proxies in Next.js. Your client-side IP address is never paired with TMDB user accounts.
+              Catalog titles, posters, release dates, cast, and streaming availability are retrieved server-side from TMDB, OMDb, TVmaze, and Watchmode. Client API keys are never exposed in browser bundles.
             </p>
             <p className="text-xs">
               This product uses the TMDB API but is not endorsed or certified by TMDB.
             </p>
           </section>
 
-          <section className="p-8 rounded-3xl bg-[#17171B] border border-white/8 space-y-4">
-            <h2 className="font-cinzel text-xl font-bold text-[#EDEAE3] flex items-center gap-2.5">
-              <Trash2 className="w-5 h-5 text-[#C5A46D]" />
-              4. Complete User Control
+          <section className="p-6 rounded-xl bg-[#111214] border border-white/[0.08] space-y-3">
+            <h2 className="text-base font-semibold text-[#E4E5E7] flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-[#A62633]" />
+              <span>4. AI Recommendations &amp; Chat</span>
             </h2>
             <p>
-              You maintain sovereign control over your data. You can export your review history, switch profile visibility to private, or purge all cached watchlists without asking for permission.
+              When you use AI Chat or Find My Type, CINNOIR sends only minimal taste context (genre affinities, high-level title preferences, and your current prompt) to Gemini or Groq via server-side API routes. Passwords, session tokens, email addresses, and private notes are never sent to AI providers.
             </p>
           </section>
 
-          <section className="pt-4 border-t border-white/8 text-xs text-[#77777F]">
-            For questions regarding privacy practices, contact us at{" "}
-            <Link href="/contact" className="text-[#C5A46D] hover:underline">
-              curator@cinnoir.film
-            </Link>.
+          <section className="p-6 rounded-xl bg-[#111214] border border-white/[0.08] space-y-3">
+            <h2 className="text-base font-semibold text-[#E4E5E7] flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-[#A62633]" />
+              <span>5. Visibility Controls, Data Export &amp; Account Deletion</span>
+            </h2>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs">
+              <li>You can switch your profile between Public and Private in Settings at any time.</li>
+              <li>You can export your watched history, ratings, watchlist, and reviews as CSV or JSON from your Profile Statistics tab.</li>
+              <li>You can permanently delete your account and associated records from Settings (with password verification).</li>
+            </ul>
           </section>
+
+          <div className="pt-4 border-t border-white/[0.08] flex items-center justify-between text-xs">
+            <span>Questions regarding privacy practices:</span>
+            <Link href="/contact" className="text-[#E4E5E7] hover:underline font-mono">
+              Contact CINNOIR
+            </Link>
+          </div>
         </div>
       </div>
     </div>
