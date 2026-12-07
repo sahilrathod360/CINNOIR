@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -12,7 +12,6 @@ import {
   Tv,
   Film,
   Sparkles,
-  ArrowRight,
   Inbox,
   Heart,
   MessageSquare,
@@ -68,6 +67,17 @@ function mapDbNotification(n: DbNotificationRow): NotificationItem {
   };
 }
 
+function isToday(iso: string): boolean {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
 export default function NotificationDrawer() {
   const {
     currentUser,
@@ -86,6 +96,7 @@ export default function NotificationDrawer() {
   const drawerRef = useRef<HTMLDivElement>(null);
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [filterTab, setFilterTab] = useState<"all" | "unread">("all");
 
   const fetchNotifications = useCallback(
     async (offset = 0, append = false) => {
@@ -115,10 +126,8 @@ export default function NotificationDrawer() {
     [currentUser, setNotifications]
   );
 
-  // Initial fetch + Supabase Realtime subscription + controlled visible-tab fallback polling
   useEffect(() => {
     if (!currentUser?.id) return;
-
     void fetchNotifications(0, false);
 
     let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
@@ -145,7 +154,7 @@ export default function NotificationDrawer() {
         )
         .subscribe();
     } catch {
-      // Realtime unavailable; controlled polling fallback handles sync
+      // Realtime unavailable
     }
 
     const pollInterval = setInterval(() => {
@@ -161,29 +170,46 @@ export default function NotificationDrawer() {
           const supabase = createClient();
           void supabase.removeChannel(channel);
         } catch {
-          // Ignore cleanup error
+          // Ignore cleanup
         }
       }
     };
   }, [currentUser?.id, fetchNotifications, upsertNotification, showToast]);
 
-  // Refresh when drawer opens
   useEffect(() => {
     if (isNotificationsOpen && currentUser?.id) {
       void fetchNotifications(0, false);
     }
   }, [isNotificationsOpen, currentUser?.id, fetchNotifications]);
 
-  // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isNotificationsOpen) {
-        closeNotifications();
-      }
+      if (e.key === "Escape" && isNotificationsOpen) closeNotifications();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isNotificationsOpen, closeNotifications]);
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const visibleNotifications = useMemo(
+    () => (filterTab === "unread" ? notifications.filter((n) => !n.read) : notifications),
+    [notifications, filterTab]
+  );
+
+  const todayList = useMemo(
+    () => visibleNotifications.filter((n) => isToday(n.timestamp)),
+    [visibleNotifications]
+  );
+  const earlierList = useMemo(
+    () => visibleNotifications.filter((n) => !isToday(n.timestamp)),
+    [visibleNotifications]
+  );
+
+  if (!isNotificationsOpen) return null;
 
   const handleMarkOneRead = async (id: string) => {
     markNotificationRead(id);
@@ -195,11 +221,7 @@ export default function NotificationDrawer() {
   const handleMarkAllRead = async () => {
     markAllNotificationsRead();
     if (currentUser) {
-      try {
-        await fetch("/api/notifications/mark-all-read", { method: "POST" });
-      } catch {
-        // Local store already updated
-      }
+      fetch("/api/notifications/mark-all-read", { method: "POST" }).catch(() => {});
     }
   };
 
@@ -210,201 +232,228 @@ export default function NotificationDrawer() {
     setIsLoadingMore(false);
   };
 
-  if (!isNotificationsOpen) return null;
-
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
   const getIcon = (type: string) => {
     switch (type) {
       case "release":
-        return <Film className="w-4 h-4 text-[#C5A46D]" />;
+        return <Film className="w-4 h-4 text-[#A62633]" />;
       case "episode":
-        return <Tv className="w-4 h-4 text-[#C5A46D]" />;
+        return <Tv className="w-4 h-4 text-[#A62633]" />;
       case "review_like":
-        return <Heart className="w-4 h-4 text-[#C5A46D]" />;
+        return <Heart className="w-4 h-4 text-[#A62633]" />;
       case "comment":
       case "reply":
-        return <MessageSquare className="w-4 h-4 text-[#C5A46D]" />;
+        return <MessageSquare className="w-4 h-4 text-[#A62633]" />;
       case "social":
       case "follow":
-        return <UserPlus className="w-4 h-4 text-[#C5A46D]" />;
+        return <UserPlus className="w-4 h-4 text-[#A62633]" />;
       default:
-        return <Sparkles className="w-4 h-4 text-[#C5A46D]" />;
+        return <Sparkles className="w-4 h-4 text-[#A62633]" />;
     }
   };
 
-  const formatTime = (isoString: string) => {
-    try {
-      const diffMs = Date.now() - new Date(isoString).getTime();
-      const diffMins = Math.floor(diffMs / 60_000);
-      if (diffMins < 1) return "Just now";
-      if (diffMins < 60) return `${diffMins}m ago`;
-      const diffHours = Math.floor(diffMins / 60);
-      if (diffHours < 24) return `${diffHours}h ago`;
-      const diffDays = Math.floor(diffHours / 24);
-      return `${diffDays}d ago`;
-    } catch {
-      return "Recent";
-    }
-  };
+  const renderItem = (notif: NotificationItem) => (
+    <div
+      key={notif.id}
+      className={`p-3.5 rounded-xl border transition-colors ${
+        notif.read
+          ? "bg-[#0C0D0F] border-white/[0.05]"
+          : "bg-[#151619] border-[#A62633]/35"
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-lg bg-[#181A1E] border border-white/[0.08] overflow-hidden shrink-0 flex items-center justify-center">
+          {notif.actorAvatar ? (
+            <Image
+              src={notif.actorAvatar}
+              alt={notif.actorUsername || "User"}
+              width={36}
+              height={36}
+              className="object-cover w-full h-full"
+            />
+          ) : (
+            getIcon(notif.type)
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-semibold text-[#E4E5E7] leading-snug">{notif.title}</p>
+            {!notif.read && (
+              <span className="w-2 h-2 rounded-full bg-[#A62633] shrink-0 mt-1" />
+            )}
+          </div>
+          <p className="text-xs text-[#92979E] leading-relaxed">{notif.message}</p>
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-[11px] font-mono text-[#92979E]/80">
+              {new Date(notif.timestamp).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+            <div className="flex items-center gap-2">
+              {notif.link && (
+                <Link
+                  href={notif.link}
+                  onClick={() => {
+                    void handleMarkOneRead(notif.id);
+                    closeNotifications();
+                  }}
+                  className="text-[11px] font-medium text-[#E4E5E7] hover:underline"
+                >
+                  View →
+                </Link>
+              )}
+              {!notif.read && (
+                <button
+                  type="button"
+                  onClick={() => handleMarkOneRead(notif.id)}
+                  title="Mark as read"
+                  className="p-1 rounded text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => deleteNotification(notif.id)}
+                title="Dismiss"
+                className="p-1 rounded text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-end bg-black/70 backdrop-blur-md animate-fade-in">
-      <div className="absolute inset-0" onClick={closeNotifications} aria-hidden="true" />
-
+    <div
+      className="fixed inset-0 z-[120] flex justify-end bg-black/75 backdrop-blur-sm"
+      onClick={closeNotifications}
+    >
       <div
         ref={drawerRef}
-        className="relative w-full max-w-md h-full bg-[#121215] border-l border-white/10 shadow-2xl flex flex-col z-10 animate-slide-in-right"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Notifications"
+        className="w-full max-w-md h-full bg-[#111214] border-l border-white/10 flex flex-col text-[#E4E5E7]"
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-white/8 flex items-center justify-between bg-[#17171B]/50">
+        <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#09090B] border border-[#C5A46D]/30 flex items-center justify-center">
-              <Bell className="w-4 h-4 text-[#C5A46D]" />
-            </div>
-            <div>
-              <h3 className="font-cinzel text-base font-bold text-[#EDEAE3]">NOTIFICATIONS</h3>
-              <p className="text-[11px] text-[#77777F]">
-                {unreadCount > 0 ? `${unreadCount} unread alerts` : "All notifications caught up"}
-              </p>
-            </div>
+            <Bell className="w-4 h-4 text-[#A62633]" />
+            <h2 className="text-base font-semibold">Activity Inbox</h2>
+            {unreadCount > 0 && (
+              <span className="px-2 py-0.5 rounded bg-[#791B24] text-[11px] font-mono text-white">
+                {unreadCount}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={closeNotifications}
+            aria-label="Close notifications"
+            className="p-1.5 rounded-lg text-[#92979E] hover:text-[#E4E5E7] hover:bg-[#181A1E] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Controls */}
+        <div className="px-5 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2 bg-[#0C0D0F]">
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-[#111214] border border-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => setFilterTab("all")}
+              className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                filterTab === "all" ? "bg-[#24272B] text-[#E4E5E7]" : "text-[#92979E]"
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTab("unread")}
+              className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                filterTab === "unread" ? "bg-[#24272B] text-[#E4E5E7]" : "text-[#92979E]"
+              }`}
+            >
+              Unread ({unreadCount})
+            </button>
           </div>
 
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
               <button
+                type="button"
                 onClick={handleMarkAllRead}
-                className="text-[11px] px-2.5 py-1 rounded-lg bg-white/5 hover:bg-[#C5A46D]/20 text-[#C5A46D] transition-colors flex items-center gap-1 font-mono cursor-pointer"
-                title="Mark all as read"
+                className="text-xs text-[#92979E] hover:text-[#E4E5E7] inline-flex items-center gap-1 cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Mark read</span>
+                <span>Mark all read</span>
               </button>
             )}
-            <button
-              onClick={closeNotifications}
-              className="p-1.5 rounded-lg text-[#77777F] hover:text-[#EDEAE3] hover:bg-white/5 transition-colors cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {notifications.length > 0 && (
+              <button
+                type="button"
+                onClick={clearAllNotifications}
+                className="text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Notification List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-          {notifications.length > 0 ? (
+        {/* List */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {visibleNotifications.length === 0 ? (
+            <div className="py-20 text-center space-y-2.5">
+              <Inbox className="w-8 h-8 text-[#92979E]/40 mx-auto" />
+              <p className="text-sm font-medium text-[#E4E5E7]">
+                {filterTab === "unread" ? "No unread notifications" : "No activity yet"}
+              </p>
+              <p className="text-xs text-[#92979E] max-w-xs mx-auto">
+                Friend requests, review likes, replies, and tracked release alerts will appear here.
+              </p>
+            </div>
+          ) : (
             <>
-              {notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className={`p-4 rounded-xl border transition-all ${
-                    n.read
-                      ? "bg-[#17171B]/30 border-white/5 text-[#77777F]"
-                      : "bg-[#17171B] border-[#C5A46D]/25 text-[#EDEAE3] shadow-md"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-[#09090B] border border-white/10 flex items-center justify-center shrink-0 mt-0.5 overflow-hidden relative">
-                        {n.actorAvatar ? (
-                          <Image src={n.actorAvatar} alt={n.actorUsername || "User"} fill className="object-cover" />
-                        ) : (
-                          getIcon(n.type)
-                        )}
-                      </div>
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h4
-                            className={`text-xs font-semibold truncate ${
-                              n.read ? "text-[#EDEAE3]/80" : "text-[#EDEAE3]"
-                            }`}
-                          >
-                            {n.title}
-                          </h4>
-                          {!n.read && <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] shrink-0" />}
-                        </div>
-                        <p className="text-[11px] text-[#77777F] leading-relaxed break-words">
-                          {n.message}
-                        </p>
-                        <div className="flex items-center gap-3 pt-1 text-[10px] text-[#77777F] font-mono">
-                          <span>{formatTime(n.timestamp)}</span>
-                          {n.link && (
-                            <Link
-                              href={n.link}
-                              onClick={() => {
-                                void handleMarkOneRead(n.id);
-                                closeNotifications();
-                              }}
-                              className="text-[#C5A46D] hover:underline flex items-center gap-0.5"
-                            >
-                              <span>View</span>
-                              <ArrowRight className="w-2.5 h-2.5" />
-                            </Link>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+              {todayList.length > 0 && (
+                <section className="space-y-2">
+                  <h3 className="text-[11px] font-mono uppercase tracking-widest text-[#92979E]">
+                    Today
+                  </h3>
+                  <div className="space-y-2">{todayList.map(renderItem)}</div>
+                </section>
+              )}
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      {!n.read && (
-                        <button
-                          onClick={() => void handleMarkOneRead(n.id)}
-                          className="p-1 rounded text-[#77777F] hover:text-[#C5A46D] hover:bg-white/5 transition-colors cursor-pointer"
-                          title="Mark as read"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => deleteNotification(n.id)}
-                        className="p-1 rounded text-[#77777F] hover:text-[#9C323D] hover:bg-white/5 transition-colors cursor-pointer"
-                        title="Delete notification"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
+              {earlierList.length > 0 && (
+                <section className="space-y-2">
+                  <h3 className="text-[11px] font-mono uppercase tracking-widest text-[#92979E]">
+                    Earlier
+                  </h3>
+                  <div className="space-y-2">{earlierList.map(renderItem)}</div>
+                </section>
+              )}
 
               {hasMore && (
                 <button
                   type="button"
                   onClick={handleLoadMore}
                   disabled={isLoadingMore}
-                  className="w-full py-2.5 rounded-xl bg-[#17171B] border border-white/10 hover:border-[#C5A46D]/40 text-xs text-[#C5A46D] font-mono flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 rounded-lg bg-[#181A1E] hover:bg-[#24272B] text-xs font-medium text-[#E4E5E7] flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{isLoadingMore ? "Loading..." : "Load older notifications"}</span>
+                  <span>{isLoadingMore ? "Loading..." : "Load Earlier"}</span>
                 </button>
               )}
             </>
-          ) : (
-            <div className="h-full flex flex-col items-center justify-center text-center p-8 space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-[#17171B] border border-white/10 flex items-center justify-center text-[#77777F]">
-                <Inbox className="w-6 h-6" />
-              </div>
-              <h4 className="font-cinzel text-sm font-semibold text-[#EDEAE3]">NO NOTIFICATIONS</h4>
-              <p className="text-xs text-[#77777F] max-w-xs leading-relaxed">
-                Likes on your reviews, comments, friend requests, and release alerts will appear here in real time.
-              </p>
-            </div>
           )}
         </div>
-
-        {/* Footer */}
-        {notifications.length > 0 && (
-          <div className="p-4 border-t border-white/8 bg-[#17171B]/30 flex items-center justify-between text-xs text-[#77777F]">
-            <span>{notifications.length} total entries</span>
-            <button
-              onClick={clearAllNotifications}
-              className="text-[#77777F] hover:text-[#9C323D] transition-colors cursor-pointer"
-            >
-              Clear all history
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

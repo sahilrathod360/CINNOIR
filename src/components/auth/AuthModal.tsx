@@ -1,9 +1,26 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Lock, Mail, User, Sparkles, Loader2, AlertCircle, ArrowLeft, CheckCircle2, Clock } from "lucide-react";
+import Link from "next/link";
+import {
+  X,
+  Lock,
+  Mail,
+  User,
+  Eye,
+  EyeOff,
+  Loader2,
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Search,
+  Check,
+  Upload,
+} from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import CinnoirWordmark from "@/components/brand/CinnoirWordmark";
+import MediaImage from "@/components/media/MediaImage";
+import { MediaItem } from "@/types";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -11,14 +28,27 @@ interface AuthModalProps {
   defaultMode?: "login" | "signup";
 }
 
+const ONBOARDING_GENRES = [
+  "Thriller",
+  "Crime",
+  "Drama",
+  "Mystery",
+  "Science Fiction",
+  "Horror",
+  "Action",
+  "Romance",
+  "Comedy",
+];
+
 export default function AuthModal({
   isOpen,
   onClose,
   defaultMode = "login",
 }: AuthModalProps) {
-  const [mode, setMode] = useState<"login" | "signup" | "recover">(defaultMode);
+  const [mode, setMode] = useState<"login" | "signup" | "recover" | "onboarding">(defaultMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [loading, setLoading] = useState(false);
@@ -28,13 +58,82 @@ export default function AuthModal({
   const [resending, setResending] = useState(false);
   const [recoverSent, setRecoverSent] = useState(false);
 
-  const { showToast, userRatings, watchlist, setCurrentUser, checkAuth } = useCinnoirStore();
+  // New-user optional onboarding state (Steps 1-4)
+  const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4>(1);
+  const [usernameAvailable, setUsernameAvailable] = useState<boolean | null>(null);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+  const [preferredLang, setPreferredLang] = useState("en");
+  const [preferredFormat, setPreferredFormat] = useState<"all" | "movie" | "tv">("all");
+  const [favSearchQuery, setFavSearchQuery] = useState("");
+  const [favSearchResults, setFavSearchResults] = useState<MediaItem[]>([]);
+  const [favSearching, setFavSearching] = useState(false);
+  const [selectedFavMovies, setSelectedFavMovies] = useState<MediaItem[]>([]);
+  const [selectedFavTv, setSelectedFavTv] = useState<MediaItem[]>([]);
+  const [savingOnboarding, setSavingOnboarding] = useState(false);
+
+  const { showToast, checkAuth, updateProfile, updateSettings } = useCinnoirStore();
+
+  useEffect(() => {
+    if (isOpen && mode === "onboarding") return;
+    if (isOpen) {
+      setMode(defaultMode);
+      setErrorMessage(null);
+      setRecoverSent(false);
+    }
+  }, [isOpen, defaultMode]);
+
+  useEffect(() => {
+    if (mode !== "onboarding" || onboardingStep !== 1) return;
+    const clean = username.trim().toLowerCase();
+    if (clean.length < 3) {
+      setUsernameAvailable(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetch(`/api/profiles/check-username?username=${encodeURIComponent(clean)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (typeof d?.available === "boolean") setUsernameAvailable(d.available);
+        })
+        .catch(() => {});
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [username, mode, onboardingStep]);
+
+  useEffect(() => {
+    if (mode !== "onboarding" || onboardingStep !== 3) return;
+    const q = favSearchQuery.trim();
+    if (q.length < 2) {
+      setFavSearchResults([]);
+      return;
+    }
+    const controller = new AbortController();
+    setFavSearching(true);
+    const timer = setTimeout(() => {
+      fetch(`/api/media/search?query=${encodeURIComponent(q)}&type=all`, {
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const list = Array.isArray(d?.results) ? d.results.slice(0, 8) : [];
+          setFavSearchResults(list);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) setFavSearching(false);
+        });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [favSearchQuery, mode, onboardingStep]);
 
   if (!isOpen) return null;
 
   const handleResendConfirmation = async () => {
     if (!email) {
-      setErrorMessage("Please enter your email address to resend confirmation.");
+      setErrorMessage("Enter your email address to resend confirmation.");
       return;
     }
     setResending(true);
@@ -47,16 +146,13 @@ export default function AuthModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        if (res.status === 429 || data.isRateLimit) {
-          setIsRateLimit(true);
-        }
+        if (res.status === 429 || data.isRateLimit) setIsRateLimit(true);
         throw new Error(data.error || "Failed to resend confirmation.");
       }
-      showToast("Email Dispatched", "A fresh verification link has been sent to your inbox.", "gold");
+      showToast("Verification Sent", "Check your inbox for the verification link.", "gold");
       setShowResend(false);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to resend confirmation.";
-      setErrorMessage(message);
+      setErrorMessage(err instanceof Error ? err.message : "Failed to resend confirmation.");
     } finally {
       setResending(false);
     }
@@ -77,7 +173,7 @@ export default function AuthModal({
           body: JSON.stringify({ email }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Recovery request failed");
+        if (!res.ok) throw new Error(data.error || "Recovery request failed.");
         setRecoverSent(true);
         return;
       }
@@ -93,329 +189,600 @@ export default function AuthModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-
       const data = await res.json();
 
       if (!res.ok) {
         const isRate =
           res.status === 429 ||
           data.isRateLimit === true ||
-          data.error?.toLowerCase().includes("rate limit") ||
-          data.error?.toLowerCase().includes("over_email_send_rate_limit");
-        if (isRate) {
-          setIsRateLimit(true);
-        }
+          data.error?.toLowerCase().includes("rate limit");
+        if (isRate) setIsRateLimit(true);
         if (data.needsEmailConfirmation || data.code === "email_not_confirmed") {
           setShowResend(true);
         }
-        throw new Error(data.error || "Authentication request failed");
+        throw new Error(data.error || "Authentication failed.");
       }
 
       if (mode === "signup" && (!data.session || data.needsEmailConfirmation)) {
         showToast(
-          "Confirmation Required",
-          "Passport registered! Please check your email to verify before signing in.",
+          "Check Your Email",
+          "Account created. Verify your email address before signing in.",
           "gold"
         );
         setMode("login");
         setShowResend(true);
-        setErrorMessage("Verification email dispatched to your inbox. Please click the link to activate your passport, then sign in.");
+        setErrorMessage("Verification email sent. Confirm your email, then sign in.");
         return;
       }
 
-      const resolvedUsername =
-        data.profile?.username ||
-        data.user?.user_metadata?.username ||
-        data.user?.email?.split("@")[0] ||
-        "curator";
-      const resolvedDisplayName =
-        data.profile?.displayName ||
-        data.profile?.display_name ||
-        data.user?.user_metadata?.display_name ||
-        resolvedUsername;
-      const resolvedAvatarUrl =
-        data.profile?.avatarUrl ||
-        data.profile?.avatar_url ||
-        data.user?.user_metadata?.avatar_url ||
-        "";
-
       await checkAuth();
 
-      showToast(
-        mode === "signup" ? "Welcome to CINNOIR" : "Welcome Back",
-        mode === "signup"
-          ? "Your cinephile passport has been created."
-          : "Logged in successfully to your cinema vault.",
-        "gold"
-      );
+      if (mode === "signup") {
+        setOnboardingStep(1);
+        setMode("onboarding");
+        return;
+      }
 
+      showToast("Welcome Back", "Signed in to your CINNOIR account.", "gold");
       onClose();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Authentication error occurred";
-      const isRate =
-        message.toLowerCase().includes("rate limit") ||
-        message.toLowerCase().includes("over_email_send_rate_limit");
-      if (isRate) {
-        setIsRateLimit(true);
-      }
-      setErrorMessage(message);
+      const msg = err instanceof Error ? err.message : "Authentication error.";
+      if (msg.toLowerCase().includes("rate limit")) setIsRateLimit(true);
+      setErrorMessage(msg);
     } finally {
       setLoading(false);
     }
   };
 
+  const handleFinishOnboarding = async () => {
+    setSavingOnboarding(true);
+    try {
+      const favMovieIds = selectedFavMovies.map((m) => m.id).slice(0, 4);
+      const favTvIds = selectedFavTv.map((t) => t.id).slice(0, 4);
+
+      updateProfile({
+        username: username.trim() || undefined,
+        displayName: displayName.trim() || undefined,
+        favoriteGenres: selectedGenres,
+        favoriteMovieIds: favMovieIds,
+        favoriteTVIds: favTvIds,
+      });
+      updateSettings("playback", {
+        preferredLanguage: preferredLang,
+        defaultContentType: preferredFormat,
+      });
+
+      await Promise.all([
+        fetch("/api/profiles/me", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: username.trim() || undefined,
+            displayName: displayName.trim() || undefined,
+            favoriteGenres: selectedGenres,
+            favoriteMovieIds: favMovieIds,
+            favoriteTVIds: favTvIds,
+          }),
+        }),
+        fetch("/api/user/settings", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            preferredLanguage: preferredLang,
+            defaultContentType: preferredFormat,
+          }),
+        }),
+      ]);
+
+      showToast("Setup Complete", "Your CINNOIR taste profile is ready.", "gold");
+      onClose();
+    } catch {
+      onClose();
+    } finally {
+      setSavingOnboarding(false);
+    }
+  };
+
+  const toggleFavSelection = (item: MediaItem) => {
+    if (item.type === "tv") {
+      const exists = selectedFavTv.some((x) => x.id === item.id);
+      if (exists) {
+        setSelectedFavTv((p) => p.filter((x) => x.id !== item.id));
+      } else if (selectedFavTv.length < 4) {
+        setSelectedFavTv((p) => [...p, item]);
+      }
+    } else {
+      const exists = selectedFavMovies.some((x) => x.id === item.id);
+      if (exists) {
+        setSelectedFavMovies((p) => p.filter((x) => x.id !== item.id));
+      } else if (selectedFavMovies.length < 4) {
+        setSelectedFavMovies((p) => [...p, item]);
+      }
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4 bg-black/85 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
+      aria-label="CINNOIR Authentication"
+      onClick={onClose}
     >
-      <div className="relative w-full max-w-md rounded-2xl bg-[#111114] border border-[#C5A46D]/30 shadow-[0_20px_60px_rgba(0,0,0,0.9)] overflow-hidden">
-        {/* Top ambient aura */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-1 bg-[#C5A46D] shadow-[0_0_30px_#C5A46D]" />
-
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 rounded-lg text-[#77777F] hover:text-[#EDEAE3] hover:bg-white/5 transition-colors cursor-pointer"
-          aria-label="Close authentication modal"
-        >
-          <X className="w-5 h-5" />
-        </button>
-
-        <div className="p-6 sm:p-8 space-y-6">
-          {/* Header */}
-          <div className="text-center space-y-2">
-            <div className="flex justify-center pb-1">
-              <CinnoirWordmark size="md" />
-            </div>
-            <h2 className="font-sans text-2xl font-bold tracking-tight text-[#E4E5E7]">
-              {mode === "recover"
-                ? "Recover Password"
-                : mode === "signup"
-                ? "Join the Society"
-                : "Welcome Back"}
-            </h2>
-            <p className="text-xs text-[#77777F] max-w-xs mx-auto">
-              {mode === "recover"
-                ? "Enter your email address to receive password reset instructions."
-                : mode === "signup"
-                ? "Create your personal cinema journal and join an intimate circle of film curators."
-                : "Enter your credentials to unlock your private cinema archive."}
+      <div
+        className="relative w-full sm:max-w-3xl max-h-[92vh] rounded-t-2xl sm:rounded-xl bg-[#111214] border border-white/10 overflow-hidden grid grid-cols-1 md:grid-cols-12 text-[#E4E5E7]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Left Cinematic Brand Panel (Desktop) */}
+        <div className="hidden md:flex md:col-span-5 relative flex-col justify-between p-7 bg-gradient-to-br from-[#08090A] via-[#120A0D] to-[#230B10] border-r border-white/[0.08]">
+          <div>
+            <CinnoirWordmark size="md" />
+          </div>
+          <div className="space-y-2">
+            <p className="text-lg font-semibold text-[#E4E5E7] leading-snug">
+              Your private cinema archive and taste sanctuary.
+            </p>
+            <p className="text-xs text-[#92979E] leading-relaxed">
+              Log films, rate individual seasons, discover hidden gems, and keep your viewing history under your control.
             </p>
           </div>
+          <p className="text-[11px] font-mono text-[#92979E]/70">
+            Obsidian · Carbon · Blood Red
+          </p>
+        </div>
 
-          {/* Mode Switcher Tabs */}
-          {mode !== "recover" ? (
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-[#09090B] border border-white/6 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setErrorMessage(null);
-                }}
-                className={`py-2 rounded-lg font-medium transition-all ${
-                  mode === "login"
-                    ? "bg-[#17171B] text-[#C5A46D] shadow-sm"
-                    : "text-[#77777F] hover:text-[#EDEAE3]"
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("signup");
-                  setErrorMessage(null);
-                }}
-                className={`py-2 rounded-lg font-medium transition-all ${
-                  mode === "signup"
-                    ? "bg-[#17171B] text-[#C5A46D] shadow-sm"
-                    : "text-[#77777F] hover:text-[#EDEAE3]"
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setMode("login");
-                setErrorMessage(null);
-                setRecoverSent(false);
-              }}
-              className="inline-flex items-center gap-1.5 text-xs text-[#C5A46D] hover:underline"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Sign In</span>
-            </button>
-          )}
+        {/* Right Form / Onboarding Panel */}
+        <div className="md:col-span-7 p-6 sm:p-8 overflow-y-auto max-h-[92vh] relative">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="absolute top-4 right-4 p-1.5 rounded-lg text-[#92979E] hover:text-[#E4E5E7] hover:bg-[#181A1E] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
 
-          {/* Rate Limit Notice */}
-          {errorMessage && isRateLimit && (
-            <div className="p-4 rounded-xl bg-[#1A1410] border border-[#C5A46D]/40 text-xs space-y-2.5 text-[#DFCA9F] animate-fade-in">
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 text-[#C5A46D] mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-semibold text-[#DFCA9F] uppercase tracking-wider text-[11px]">
-                    Built-In Email Quota Reached (2 emails/hr)
+          {mode === "onboarding" ? (
+            /* 4-Step Optional New-User Onboarding */
+            <div className="space-y-5 pt-1">
+              <div className="flex items-center justify-between pr-8">
+                <div>
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-[#92979E]">
+                    Step {onboardingStep} of 4 · Optional Setup
                   </p>
-                  <p className="text-[11px] leading-relaxed text-[#DFCA9F]/80">
-                    Supabase built-in mailer allows 2 emails per hour project-wide. Until custom SMTP (e.g. Brevo or Gmail App Password) is configured by the admin, verification emails cannot be dispatched.
-                  </p>
+                  <h2 className="text-lg font-semibold text-[#E4E5E7]">
+                    {onboardingStep === 1 && "Personalise your profile"}
+                    {onboardingStep === 2 && "Pick your core tastes"}
+                    {onboardingStep === 3 && "Select favourite films & shows"}
+                    {onboardingStep === 4 && "Optional Letterboxd import"}
+                  </h2>
                 </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                >
+                  Skip all
+                </button>
               </div>
-              <p className="pt-2 border-t border-[#C5A46D]/20 text-[10px] text-[#DFCA9F]/60">
-                You can sign in immediately using an existing confirmed curator account.
-              </p>
-            </div>
-          )}
 
-          {/* Standard Error Message */}
-          {errorMessage && !isRateLimit && (
-            <div className="p-3.5 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-200 animate-fade-in space-y-2">
-              <div className="flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-                <span>{errorMessage}</span>
-              </div>
-              {showResend && (
-                <div className="pt-1.5 border-t border-red-500/20 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={handleResendConfirmation}
-                    disabled={resending}
-                    className="text-[11px] text-[#C5A46D] hover:underline cursor-pointer font-medium disabled:opacity-50"
-                  >
-                    {resending ? "Dispatching..." : "Resend Verification Link"}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Recovery Success */}
-          {mode === "recover" && recoverSent ? (
-            <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/40 text-center space-y-2">
-              <CheckCircle2 className="w-8 h-8 text-[#C5A46D] mx-auto" />
-              <p className="font-cinzel text-xs font-semibold text-[#EDEAE3]">
-                Check Your Inbox
-              </p>
-              <p className="text-[11px] text-[#77777F]">
-                If an account matches {email}, a recovery link has been dispatched.
-              </p>
-            </div>
-          ) : (
-            /* Form */
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {mode === "signup" && (
-                <>
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
+              {onboardingStep === 1 && (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label htmlFor="onb-username" className="text-xs text-[#92979E] block">
                       Username
                     </label>
-                    <div className="relative">
-                      <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. tarkovsky99"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
-                      Curator Display Name
-                    </label>
-                    <div className="relative">
-                      <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
-                      <input
-                        type="text"
-                        placeholder="e.g. Andrei Tarkovsky"
-                        value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
-                  <input
-                    type="email"
-                    required
-                    placeholder="cinephile@domain.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
-                  />
-                </div>
-              </div>
-
-              {mode !== "recover" && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[11px] uppercase tracking-wider font-semibold text-[#77777F]">
-                      Password
-                    </label>
-                    {mode === "login" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode("recover");
-                          setErrorMessage(null);
-                        }}
-                        className="text-[11px] text-[#C5A46D] hover:underline cursor-pointer"
-                      >
-                        Forgot password?
-                      </button>
+                    <input
+                      id="onb-username"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7]"
+                    />
+                    {usernameAvailable === false && (
+                      <p className="text-[11px] text-[#A62633]">Username is already taken.</p>
+                    )}
+                    {usernameAvailable === true && (
+                      <p className="text-[11px] text-emerald-400">Username is available.</p>
                     )}
                   </div>
-                  <div className="relative">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+                  <div className="space-y-1">
+                    <label htmlFor="onb-display" className="text-xs text-[#92979E] block">
+                      Display Name
+                    </label>
                     <input
-                      type="password"
-                      required
-                      placeholder="••••••••••••"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/8 text-sm text-[#EDEAE3] placeholder:text-[#55555B] focus:outline-none focus:border-[#C5A46D]/60 transition-colors"
+                      id="onb-display"
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7]"
                     />
                   </div>
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#9E804E] text-[#09090B] font-semibold text-xs uppercase tracking-widest hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(197,164,109,0.25)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>
-                  {mode === "recover"
-                    ? "Send Reset Link"
-                    : mode === "login"
-                    ? "Enter the Archive"
-                    : "Create Account"}
-                </span>
-              </button>
-            </form>
-          )}
+              {onboardingStep === 2 && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <span className="text-xs text-[#92979E] block">Favourite Genres</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ONBOARDING_GENRES.map((g) => {
+                        const active = selectedGenres.includes(g);
+                        return (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() =>
+                              setSelectedGenres((p) =>
+                                active ? p.filter((x) => x !== g) : [...p, g]
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-md text-xs border cursor-pointer ${
+                              active
+                                ? "bg-[#791B24] border-[#A62633] text-white"
+                                : "bg-[#08090A] border-white/[0.08] text-[#92979E]"
+                            }`}
+                          >
+                            {g}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs text-[#92979E] block">Preferred Language</label>
+                      <select
+                        value={preferredLang}
+                        onChange={(e) => setPreferredLang(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
+                      >
+                        <option value="en">English</option>
+                        <option value="hi">Hindi</option>
+                        <option value="ta">Tamil</option>
+                        <option value="ko">Korean</option>
+                        <option value="ja">Japanese</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-[#92979E] block">Primary Interest</label>
+                      <select
+                        value={preferredFormat}
+                        onChange={(e) => setPreferredFormat(e.target.value as any)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
+                      >
+                        <option value="all">Movies &amp; TV</option>
+                        <option value="movie">Movies First</option>
+                        <option value="tv">TV Shows First</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
 
-          {/* Privacy Note */}
-          <p className="text-[10px] text-center text-[#55555B] leading-relaxed">
-            By accessing CINNOIR you agree to the community guidelines and client vault privacy protocol. Zero advertising trackers.
-          </p>
+              {onboardingStep === 3 && (
+                <div className="space-y-3">
+                  <p className="text-xs text-[#92979E]">
+                    Selected favourites improve recommendations without marking titles as watched.
+                  </p>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[#92979E] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={favSearchQuery}
+                      onChange={(e) => setFavSearchQuery(e.target.value)}
+                      placeholder="Search movies or TV shows..."
+                      className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
+                    />
+                  </div>
+                  {favSearching && (
+                    <p className="text-xs text-[#92979E]">Searching TMDB catalogue...</p>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto">
+                    {favSearchResults.map((item) => {
+                      const picked =
+                        selectedFavMovies.some((x) => x.id === item.id) ||
+                        selectedFavTv.some((x) => x.id === item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => toggleFavSelection(item)}
+                          className={`flex items-center gap-2 p-2 rounded-lg border text-left cursor-pointer ${
+                            picked
+                              ? "bg-[#1A0E11] border-[#A62633]"
+                              : "bg-[#08090A] border-white/[0.06]"
+                          }`}
+                        >
+                          <div className="relative w-8 aspect-[2/3] rounded overflow-hidden shrink-0 bg-[#181A1E]">
+                            <MediaImage src={item.posterUrl} alt={item.title} fill sizes="32px" className="object-cover" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium text-[#E4E5E7] truncate">{item.title}</p>
+                            <p className="text-[10px] text-[#92979E] uppercase">{item.type}</p>
+                          </div>
+                          {picked && <Check className="w-3.5 h-3.5 text-[#A62633] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {onboardingStep === 4 && (
+                <div className="space-y-4">
+                  <p className="text-xs text-[#92979E] leading-relaxed">
+                    Already track films on Letterboxd? You can import your CSV/ZIP archive from your Profile Library anytime.
+                  </p>
+                  <Link
+                    href="/profile?tab=library&import=true"
+                    onClick={handleFinishOnboarding}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#181A1E] border border-white/[0.08] text-xs font-medium text-[#E4E5E7]"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#A62633]" />
+                    <span>Open Letterboxd Importer</span>
+                  </Link>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
+                {onboardingStep > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setOnboardingStep((s) => (s - 1) as any)}
+                    className="px-3 py-2 text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                  >
+                    Back
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {onboardingStep < 4 ? (
+                  <button
+                    type="button"
+                    onClick={() => setOnboardingStep((s) => (s + 1) as any)}
+                    className="px-4 py-2 rounded-lg bg-[#791B24] hover:bg-[#8E202B] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Continue
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={savingOnboarding}
+                    onClick={handleFinishOnboarding}
+                    className="px-4 py-2 rounded-lg bg-[#791B24] hover:bg-[#8E202B] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {savingOnboarding ? "Finishing..." : "Enter CINNOIR"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* Login / Signup / Forgot Password */
+            <div className="space-y-5">
+              <div className="md:hidden pb-1">
+                <CinnoirWordmark size="sm" />
+              </div>
+
+              <div>
+                <h2 className="text-xl font-semibold text-[#E4E5E7]">
+                  {mode === "login" && "Sign in to CINNOIR"}
+                  {mode === "signup" && "Create your CINNOIR account"}
+                  {mode === "recover" && "Reset your password"}
+                </h2>
+                <p className="text-xs text-[#92979E] mt-1">
+                  {mode === "login" && "Access your watched library, ratings, and personalised picks."}
+                  {mode === "signup" && "Start tracking films, TV seasons, and your taste profile."}
+                  {mode === "recover" && "Enter your account email to receive a reset link."}
+                </p>
+              </div>
+
+              {errorMessage && (
+                <div className="p-3 rounded-lg bg-[#241114] border border-[#A62633]/40 text-xs text-[#E4E5E7] flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-[#A62633] shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <p>{errorMessage}</p>
+                    {showResend && (
+                      <button
+                        type="button"
+                        onClick={handleResendConfirmation}
+                        disabled={resending}
+                        className="underline text-[#E4E5E7] font-medium cursor-pointer"
+                      >
+                        {resending ? "Sending..." : "Resend verification email"}
+                      </button>
+                    )}
+                    {isRateLimit && (
+                      <p className="text-[11px] text-[#92979E]">
+                        Please wait a few minutes before retrying.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {recoverSent ? (
+                <div className="p-4 rounded-lg bg-[#142019] border border-emerald-500/30 space-y-2 text-xs">
+                  <div className="flex items-center gap-2 text-emerald-300 font-medium">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Reset instructions dispatched</span>
+                  </div>
+                  <p className="text-[#92979E]">
+                    If an account exists for {email}, a password reset link has been sent.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecoverSent(false);
+                      setMode("login");
+                    }}
+                    className="text-[#E4E5E7] underline cursor-pointer"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-3.5">
+                  {mode === "signup" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label htmlFor="auth-username" className="text-xs text-[#92979E] block">
+                          Username
+                        </label>
+                        <div className="relative">
+                          <User className="w-4 h-4 text-[#92979E] absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            id="auth-username"
+                            type="text"
+                            required
+                            autoComplete="username"
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            placeholder="cinephile"
+                            className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7] focus:outline-none focus:border-white/25"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="auth-displayname" className="text-xs text-[#92979E] block">
+                          Display Name
+                        </label>
+                        <input
+                          id="auth-displayname"
+                          type="text"
+                          autoComplete="name"
+                          value={displayName}
+                          onChange={(e) => setDisplayName(e.target.value)}
+                          placeholder="Your Name"
+                          className="w-full px-3 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7] focus:outline-none focus:border-white/25"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <label htmlFor="auth-email" className="text-xs text-[#92979E] block">
+                      Email Address
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-[#92979E] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        id="auth-email"
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7] focus:outline-none focus:border-white/25"
+                      />
+                    </div>
+                  </div>
+
+                  {mode !== "recover" && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <label htmlFor="auth-password" className="text-xs text-[#92979E] block">
+                          Password
+                        </label>
+                        {mode === "login" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorMessage(null);
+                              setMode("recover");
+                            }}
+                            className="text-[11px] text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                          >
+                            Forgot password?
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#92979E] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="auth-password"
+                          type={showPassword ? "text" : "password"}
+                          required
+                          minLength={6}
+                          autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full pl-9 pr-10 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7] focus:outline-none focus:border-white/25"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((p) => !p)}
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-2.5 rounded-lg bg-[#791B24] hover:bg-[#8E202B] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {mode === "login" && (loading ? "Signing in..." : "Sign In")}
+                      {mode === "signup" && (loading ? "Creating account..." : "Create Account")}
+                      {mode === "recover" && (loading ? "Sending..." : "Send Reset Link")}
+                    </span>
+                  </button>
+                </form>
+              )}
+
+              <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between text-xs text-[#92979E]">
+                {mode === "recover" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setMode("login");
+                    }}
+                    className="inline-flex items-center gap-1 text-[#E4E5E7] hover:underline cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Sign In</span>
+                  </button>
+                ) : mode === "login" ? (
+                  <>
+                    <span>New to CINNOIR?</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null);
+                        setMode("signup");
+                      }}
+                      className="text-[#E4E5E7] font-medium hover:underline cursor-pointer"
+                    >
+                      Create an account
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span>Already have an account?</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null);
+                        setMode("login");
+                      }}
+                      className="text-[#E4E5E7] font-medium hover:underline cursor-pointer"
+                    >
+                      Sign in
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

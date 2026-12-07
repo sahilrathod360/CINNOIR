@@ -452,7 +452,7 @@ export class FindMyTypeEngine {
           (tasteIntelligence?.primaryGenres || []).includes(g)
         );
         if (matchedGenres.length > 0) {
-          evidenceBasis.push(`Genres: ${matchedGenres.slice(0, 2).join(", ")}`);
+          evidenceBasis.push(matchedGenres.slice(0, 2).join(" & "));
         }
         if (
           item.country &&
@@ -460,7 +460,7 @@ export class FindMyTypeEngine {
             (c) => c.toLowerCase() === item.country.toLowerCase()
           )
         ) {
-          evidenceBasis.push(`Origin: ${item.country}`);
+          evidenceBasis.push(`${item.country} cinema`);
         }
         if (
           item.director &&
@@ -468,7 +468,29 @@ export class FindMyTypeEngine {
             (d) => d.toLowerCase() === item.director!.toLowerCase()
           )
         ) {
-          evidenceBasis.push(`Director: ${item.director}`);
+          evidenceBasis.push(`Directed by ${item.director}`);
+        }
+        if (matchedThemes.length > 0) {
+          evidenceBasis.push(matchedThemes.slice(0, 2).join(", "));
+        }
+
+        const anchorTitles = (tasteIntelligence?.tasteAnchors || [])
+          .map((a) => a.title)
+          .filter(Boolean);
+        const evidenceSample = (tasteIntelligence?.evidenceTitles || [])
+          .filter(Boolean)
+          .slice(0, 2);
+
+        let whyItMatches =
+          "Acclaimed catalogue pick — rate a few favourites to personalize your matches.";
+        if (evidenceBasis.length > 0 && anchorTitles.length > 0) {
+          whyItMatches = `Pairs ${evidenceBasis.slice(0, 2).join(" · ")} with your anchor ${anchorTitles[0]}.`;
+        } else if (evidenceBasis.length > 0 && evidenceSample.length > 0) {
+          whyItMatches = `${evidenceBasis.slice(0, 2).join(" · ")} — aligned with your ratings for ${evidenceSample.join(" & ")}.`;
+        } else if (evidenceBasis.length > 0) {
+          whyItMatches = `Matches your ${evidenceBasis.slice(0, 2).join(" · ")} taste profile.`;
+        } else if (filters.naturalQuery?.trim()) {
+          whyItMatches = `Matched to your request (${item.genres.slice(0, 2).join(", ") || mediaType.toUpperCase()}).`;
         }
 
         const alignmentLabel: RecommendationResult["alignmentLabel"] =
@@ -483,9 +505,7 @@ export class FindMyTypeEngine {
           matchScore: score,
           alignmentLabel,
           evidenceBasis,
-          whyItMatches: evidenceBasis.length
-            ? `Shares attributes with your recorded preferences: ${evidenceBasis.join("; ")}.`
-            : "A catalogue discovery. Add ratings or favourites to help personalize suggestions.",
+          whyItMatches,
           matchedThemes,
           matchedTraits,
           isRewatch: Boolean(filters.rewatchMode),

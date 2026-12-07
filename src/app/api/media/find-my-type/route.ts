@@ -60,7 +60,9 @@ export async function POST(req: NextRequest) {
           new Set([
             ...(viewingHistory.watchedMediaIds || []),
             ...watchedItems.map((i) => i.mediaId),
-            ...Array.from(ctx.watchedTmdbIds).map(String),
+            ...watchedItems
+              .filter((i) => i.mediaType === filters.mediaType && i.tmdbId)
+              .map((i) => `tmdb-${i.mediaType}-${i.tmdbId}`),
           ])
         );
         viewingHistory.letterboxdWatched = [
