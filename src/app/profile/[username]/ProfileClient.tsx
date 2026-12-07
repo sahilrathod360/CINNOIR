@@ -254,6 +254,45 @@ function OwnProfileView({
   const [isFollowing, setIsFollowing] = useState(false);
   const [friendStatus, setFriendStatus] = useState<"none" | "pending" | "friends">("none");
 
+  const [seasonRatingsList, setSeasonRatingsList] = useState<
+    Array<{ tv_tmdb_id: number; season_number: number; rating: number | null; watched_date: string | null }>
+  >([]);
+  const [seasonReviewsList, setSeasonReviewsList] = useState<
+    Array<{
+      id: string;
+      tv_tmdb_id: number;
+      season_number: number;
+      rating: number | null;
+      review_text: string;
+      created_at: string;
+    }>
+  >([]);
+
+  useEffect(() => {
+    if (!isOwnProfile && !externalProfile?.id) return;
+    if (isOwnProfile) {
+      fetch("/api/user/season-ratings")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (Array.isArray(data?.seasonRatings)) {
+            setSeasonRatingsList(data.seasonRatings);
+          }
+        })
+        .catch(() => {});
+    }
+    const reviewUrl = externalProfile?.id
+      ? `/api/user/season-reviews?userId=${encodeURIComponent(externalProfile.id)}`
+      : "/api/user/season-reviews";
+    fetch(reviewUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.reviews)) {
+          setSeasonReviewsList(data.reviews);
+        }
+      })
+      .catch(() => {});
+  }, [isOwnProfile, externalProfile?.id]);
+
   useEffect(() => {
     if (isOwnProfile) {
       fetch("/api/profiles/me")
@@ -1122,6 +1161,74 @@ function OwnProfileView({
           ) : (
             <div className="p-8 rounded-xl bg-[#141418] border border-white/8 text-center text-xs text-[#77777F]">
               No reviews written yet. Write a review from any movie or television detail page.
+            </div>
+          )}
+
+          {/* Season-Specific Ratings & Reviews (separate from completed series counts) */}
+          {(seasonRatingsList.length > 0 || seasonReviewsList.length > 0) && (
+            <div className="pt-6 border-t border-white/8 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-cinzel text-base font-bold text-[#EDEAE3]">
+                  Season Ratings & Reviews ({seasonReviewsList.length + seasonRatingsList.filter((r) => r.rating != null).length})
+                </h3>
+                <span className="text-[11px] font-mono text-[#77777F]">
+                  Per-season entries do not mark full series completed
+                </span>
+              </div>
+
+              {seasonRatingsList.filter((r) => r.rating != null).length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {seasonRatingsList
+                    .filter((r) => r.rating != null)
+                    .map((sr) => (
+                      <Link
+                        key={`${sr.tv_tmdb_id}-${sr.season_number}`}
+                        href={`/tv/tmdb-${sr.tv_tmdb_id}`}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#141418] border border-white/10 hover:border-[#C5A46D]/40 text-xs transition-colors"
+                      >
+                        <span className="text-[#EDEAE3] font-medium">
+                          Series #{sr.tv_tmdb_id} · S{sr.season_number}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[#C5A46D] font-mono">
+                          <Star className="w-3 h-3 fill-[#C5A46D]" />
+                          {Number(sr.rating).toFixed(1)}
+                        </span>
+                      </Link>
+                    ))}
+                </div>
+              )}
+
+              {seasonReviewsList.length > 0 && (
+                <div className="space-y-3">
+                  {seasonReviewsList.map((sr) => (
+                    <Link
+                      key={sr.id}
+                      href={`/tv/tmdb-${sr.tv_tmdb_id}`}
+                      className="block p-4 rounded-xl bg-[#141418] border border-white/8 hover:border-white/20 space-y-2 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="font-cinzel text-sm font-bold text-[#EDEAE3] truncate">
+                            Series #{sr.tv_tmdb_id} · Season {sr.season_number}
+                          </h4>
+                          <span className="text-[11px] text-[#77777F] font-mono">
+                            {new Date(sr.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
+                        {typeof sr.rating === "number" && (
+                          <div className="flex items-center gap-1 text-[#C5A46D] font-mono text-xs shrink-0">
+                            <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
+                            <span>{sr.rating.toFixed(1)}</span>
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-xs text-[#EDEAE3]/85 leading-relaxed line-clamp-3">
+                        {sr.review_text}
+                      </p>
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

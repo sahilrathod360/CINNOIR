@@ -52,7 +52,7 @@ export async function GET() {
         .eq("user_id", user.id),
       supabase
         .from("profiles")
-        .select("id, username, display_name, avatar_url, bio, is_private, is_banned")
+        .select("id, username, display_name, avatar_url, bio, is_private, is_banned, favorite_movie_ids, favorite_tv_ids")
         .eq("is_banned", false)
         .eq("is_private", false)
         .neq("id", user.id)
@@ -186,11 +186,33 @@ export async function GET() {
 
       const sharedTitles: string[] = [];
       const seenTitles = new Set<string>();
+
+      // Weight shared public favorites (movie_ids / tv_ids)
+      const candFavs = new Set<string>([
+        ...(Array.isArray(prof.favorite_movie_ids) ? (prof.favorite_movie_ids as string[]) : []),
+        ...(Array.isArray(prof.favorite_tv_ids) ? (prof.favorite_tv_ids as string[]) : []),
+      ]);
+      for (const favId of candFavs) {
+        const myMatch = myTitleMap.get(favId);
+        if (myMatch && !seenTitles.has(favId)) {
+          seenTitles.add(favId);
+          sharedTitles.push(myMatch.title);
+        }
+      }
+
+      // Weight shared high ratings AND shared low ratings (aligned taste)
+      let alignedOpinionCount = 0;
       for (const cr of candRevs) {
         const myMatch = myTitleMap.get(cr.media_id);
-        if (myMatch && Number(cr.rating || 0) >= 3.5 && !seenTitles.has(cr.media_id)) {
-          seenTitles.add(cr.media_id);
-          sharedTitles.push(myMatch.title || cr.media_title || cr.media_id);
+        const candRating = Number(cr.rating || 0);
+        if (myMatch && !seenTitles.has(cr.media_id)) {
+          const bothPositive = myMatch.rating >= 3.5 && candRating >= 3.5;
+          const bothCritical = myMatch.rating <= 2.5 && candRating > 0 && candRating <= 2.5;
+          if (bothPositive || bothCritical) {
+            seenTitles.add(cr.media_id);
+            sharedTitles.push(myMatch.title || cr.media_title || cr.media_id);
+            alignedOpinionCount += 1;
+          }
         }
       }
 
@@ -198,7 +220,7 @@ export async function GET() {
         Array.from(myTopGenres).some((mg) => mg.toLowerCase() === g.toLowerCase())
       );
 
-      // Require real shared evidence before suggesting
+      // Require real shared evidence (never match merely on 1-2 broad genres)
       const hasEnoughEvidence =
         sharedTitles.length >= 2 ||
         (sharedTitles.length >= 1 && sharedGenres.length >= 2) ||
@@ -208,13 +230,13 @@ export async function GET() {
 
       const reasonParts: string[] = [];
       if (sharedTitles.length > 0) {
-        reasonParts.push(`Shared favorites: ${sharedTitles.slice(0, 2).join(", ")}`);
+        reasonParts.push(`Shared titles: ${sharedTitles.slice(0, 2).join(", ")}`);
       }
       if (sharedGenres.length > 0) {
-        reasonParts.push(`Overlapping genres: ${sharedGenres.slice(0, 3).join(", ")}`);
+        reasonParts.push(`Genres: ${sharedGenres.slice(0, 3).join(", ")}`);
       }
 
-      const rank = sharedTitles.length * 10 + sharedGenres.length * 3;
+      const rank = sharedTitles.length * 12 + alignedOpinionCount * 6 + sharedGenres.length * 3;
       suggestions.push({
         id: prof.id,
         username: prof.username,

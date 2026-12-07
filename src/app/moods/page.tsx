@@ -7,7 +7,7 @@ import { useCinnoirStore } from "@/store/useCinnoirStore";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 import { MediaItem } from "@/types";
 
-export const REQUIRED_MOODS = [
+const REQUIRED_MOODS = [
   { id: "mind-bending", label: "Mind-bending", description: "Reality-bending narratives, non-linear timelines, and existential puzzles." },
   { id: "dark-and-disturbing", label: "Dark and disturbing", description: "Visceral dread, moral corruption, and unflinching psychological darkness." },
   { id: "suspenseful", label: "Suspenseful", description: "Edge-of-your-seat tension, high stakes, and relentless pacing." },
@@ -24,7 +24,13 @@ export const REQUIRED_MOODS = [
 
 export default function MoodDiscoveryPage() {
   const { userRatings, watchlist, cacheMultipleMedia } = useCinnoirStore();
-  const [selectedMoodId, setSelectedMoodId] = useState("mind-bending");
+  const [selectedMoodId, setSelectedMoodId] = useState(() => {
+    if (typeof window !== "undefined") {
+      const m = new URLSearchParams(window.location.search).get("mood");
+      if (m && REQUIRED_MOODS.some((x) => x.id === m)) return m;
+    }
+    return "mind-bending";
+  });
   const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
   const [excludeWatched, setExcludeWatched] = useState(true);
   const [items, setItems] = useState<MediaItem[]>([]);

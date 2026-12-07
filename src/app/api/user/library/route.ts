@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { UserLibraryItem } from "@/services/centralTasteEngine";
 import { MediaDataService } from "@/services/tmdb";
-import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 import { resolveBestMediaMatch } from "@/lib/supabase/libraryReconciler";
 import { isMediaWatchedForUser, removeMediaFromWatchlist } from "@/lib/supabase/watchlistRules";
 
@@ -249,9 +248,6 @@ export async function GET(req: NextRequest) {
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const pageSize = Math.min(1000, Math.max(1, parseInt(searchParams.get("pageSize") || "30", 10)));
 
-    // Ensure profile row exists for authenticated user to guarantee valid relationships
-    await ensureUserProfile(supabase, user);
-
     // 1. Attempt query on public.user_library_items
     let libraryQuery = supabase
       .from("user_library_items")
@@ -387,18 +383,6 @@ export async function GET(req: NextRequest) {
                 if ((!item.genres || item.genres.length === 0) && resolved.genres.length > 0) item.genres = resolved.genres;
                 if (!item.overview && resolved.overview) item.overview = resolved.overview;
 
-                // Persist enrichment permanently in user_library_items
-                await supabase
-                  .from("user_library_items")
-                  .update({
-                    poster_path: item.posterPath,
-                    backdrop_path: item.backdropPath,
-                    tmdb_id: item.tmdbId,
-                    genres: item.genres,
-                    overview: item.overview,
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq("id", item.id);
               }
             } catch {
               // Gracefully continue

@@ -12,6 +12,7 @@ import {
 import { MOCK_GENRES } from "@/data/mockData";
 import { MediaType, MediaItem } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
+import MultiGenrePicker from "@/components/discovery/MultiGenrePicker";
 
 const DISCOVERY_PRESETS = [
   { id: "all", label: "All Cinema" },
@@ -35,9 +36,26 @@ const SORT_OPTIONS = [
 function DiscoverContent() {
   const searchParams = useSearchParams();
   const initialGenre = searchParams.get("genre") || "all";
+  const initialGenresParam = searchParams.get("genres") || "";
   const rawFilter = searchParams.get("filter") || "all";
   const initialFilter = rawFilter === "top_rated" ? "all" : rawFilter;
   const initialType = (searchParams.get("type") as MediaType) || "all";
+
+  const GENRE_NAME_TO_ID: Record<string, number> = {
+    Action: 28, Adventure: 12, Animation: 16, Comedy: 35, Crime: 80,
+    Documentary: 99, Drama: 18, Family: 10751, Fantasy: 14, History: 36,
+    Horror: 27, Music: 10402, Mystery: 9648, Romance: 10749,
+    "Science Fiction": 878, "TV Movie": 10770, Thriller: 53, War: 10752,
+    Western: 37, "Psychological Thriller": 53, "Neo-Noir": 80,
+  };
+  const parsedInitialGenreIds = initialGenresParam
+    ? initialGenresParam
+        .split(",")
+        .map((s) => parseInt(s.trim(), 10))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    : initialGenre !== "all" && GENRE_NAME_TO_ID[initialGenre]
+    ? [GENRE_NAME_TO_ID[initialGenre]]
+    : [];
 
   // State
   const [searchQuery, setSearchQuery] = useState("");
@@ -46,6 +64,7 @@ function DiscoverContent() {
   );
   const [presetCategory, setPresetCategory] = useState<string>(initialFilter);
   const [selectedGenre, setSelectedGenre] = useState<string>(initialGenre);
+  const [selectedGenreIds, setSelectedGenreIds] = useState<number[]>(parsedInitialGenreIds);
   const [selectedSubgenre, setSelectedSubgenre] = useState<string>("all");
   const [selectedLanguage, setSelectedLanguage] = useState<string>("All Languages");
   const [selectedCountry, setSelectedCountry] = useState<string>("All Countries");
@@ -69,6 +88,7 @@ function DiscoverContent() {
       typeFilter,
       presetCategory,
       selectedGenre,
+      selectedGenreIds.join(","),
       selectedLanguage,
       selectedCountry,
       sortBy,
@@ -123,12 +143,17 @@ function DiscoverContent() {
               : presetCategory === "popular_movies"
                 ? "movie"
                 : typeFilter;
-          const res = await fetch(
-            `/api/media/category?category=${encodeURIComponent(presetCategory)}&type=${typeParam}&page=${requestPage}` +
-              `&sortBy=${encodeURIComponent(sortMap[sortBy] || "popularity.desc")}` +
-              `&genreId=${genreMap[selectedGenre] || ""}&minRating=${minRating}&maxRuntime=${maxRuntime}` +
-              `&language=${encodeURIComponent(selectedLanguage)}&originCountry=${encodeURIComponent(selectedCountry)}`
-          );
+          const discoverUrl =
+            selectedGenreIds.length > 0
+              ? `/api/media/discover?type=${typeParam === "tv" ? "tv" : "movie"}&page=${requestPage}` +
+                `&sortBy=${encodeURIComponent(sortMap[sortBy] || "popularity.desc")}` +
+                `&genreIds=${selectedGenreIds.join(",")}&minRating=${minRating}&maxRuntime=${maxRuntime}` +
+                `&language=${encodeURIComponent(selectedLanguage)}&originCountry=${encodeURIComponent(selectedCountry)}`
+              : `/api/media/category?category=${encodeURIComponent(presetCategory)}&type=${typeParam}&page=${requestPage}` +
+                `&sortBy=${encodeURIComponent(sortMap[sortBy] || "popularity.desc")}` +
+                `&genreId=${genreMap[selectedGenre] || ""}&minRating=${minRating}&maxRuntime=${maxRuntime}` +
+                `&language=${encodeURIComponent(selectedLanguage)}&originCountry=${encodeURIComponent(selectedCountry)}`;
+          const res = await fetch(discoverUrl);
 
           if (res.ok) {
             const data = await res.json();
@@ -165,6 +190,7 @@ function DiscoverContent() {
     typeFilter,
     presetCategory,
     selectedGenre,
+    selectedGenreIds,
     selectedLanguage,
     selectedCountry,
     sortBy,
@@ -329,6 +355,18 @@ function DiscoverContent() {
               ))}
             </select>
           </div>
+        </div>
+
+        {/* Multi-Genre Intersection Picker */}
+        <div className="pt-2 border-t border-white/5">
+          <MultiGenrePicker
+            mediaType={typeFilter}
+            selectedGenreIds={selectedGenreIds}
+            onChange={(nextIds) => {
+              setSelectedGenreIds(nextIds);
+              setSelectedGenre("all");
+            }}
+          />
         </div>
 
         {/* Advanced Filters Expand Toggle */}

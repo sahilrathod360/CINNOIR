@@ -36,10 +36,17 @@ export async function GET(
   if (endpoint === "discover") {
     const type = (searchParams.get("type") as "movie" | "tv") || "movie";
     const genreId = searchParams.get("genreId") ? parseInt(searchParams.get("genreId")!, 10) : undefined;
+    const genreIdsParam = searchParams.get("genreIds") || "";
+    const genreIds = genreIdsParam
+      .split(",")
+      .map((s) => parseInt(s.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
     const sortBy = searchParams.get("sortBy") || "popularity.desc";
     const language = searchParams.get("language") || undefined;
     const originCountry = searchParams.get("originCountry") || undefined;
     const year = searchParams.get("year") ? parseInt(searchParams.get("year")!, 10) : undefined;
+    const yearMin = searchParams.get("yearMin") ? parseInt(searchParams.get("yearMin")!, 10) : undefined;
+    const yearMax = searchParams.get("yearMax") ? parseInt(searchParams.get("yearMax")!, 10) : undefined;
     const minRating = searchParams.get("minRating")
       ? parseFloat(searchParams.get("minRating")!)
       : undefined;
@@ -54,10 +61,13 @@ export async function GET(
     const results = await MediaDataService.discover({
       type,
       genreId,
+      genreIds: genreIds.length > 0 ? genreIds : undefined,
       sortBy,
       language,
       originCountry,
       year,
+      yearMin,
+      yearMax,
       minRating,
       maxRating,
       maxRuntime,

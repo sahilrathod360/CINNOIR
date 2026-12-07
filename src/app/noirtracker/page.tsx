@@ -78,6 +78,9 @@ export default function NoirTrackerPage() {
   const [upcomingSuggestions, setUpcomingSuggestions] = useState<MediaItem[]>([]);
   const [isLoadingUpcomingSuggestions, setIsLoadingUpcomingSuggestions] = useState<boolean>(false);
   const [onlyUpcomingMovies, setOnlyUpcomingMovies] = useState<boolean>(true);
+  const [seasonRatingsByShow, setSeasonRatingsByShow] = useState<
+    Record<number, Array<{ season_number: number; rating: number | null }>>
+  >({});
 
   // Check if an item is pending release (strictly in the future)
   const isItemUpcoming = (item: MediaItem) => {
@@ -110,6 +113,23 @@ export default function NoirTrackerPage() {
 
   // Sync tracked shows and movies from Supabase on mount
   useEffect(() => {
+    fetch("/api/user/season-ratings")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data?.seasonRatings || !Array.isArray(data.seasonRatings)) return;
+        const grouped: Record<number, Array<{ season_number: number; rating: number | null }>> = {};
+        for (const row of data.seasonRatings) {
+          if (typeof row.tv_tmdb_id !== "number") continue;
+          if (!grouped[row.tv_tmdb_id]) grouped[row.tv_tmdb_id] = [];
+          grouped[row.tv_tmdb_id].push({
+            season_number: row.season_number,
+            rating: row.rating,
+          });
+        }
+        setSeasonRatingsByShow(grouped);
+      })
+      .catch(() => {});
+
     fetch("/api/user/tracker")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -733,10 +753,13 @@ export default function NoirTrackerPage() {
                     </div>
 
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-cinzel text-xl font-bold text-[#EDEAE3]">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Link
+                          href={`/tv/${media.slug || (media.tmdbId ? `tmdb-${media.tmdbId}` : media.id)}`}
+                          className="font-cinzel text-xl font-bold text-[#EDEAE3] hover:text-[#C5A46D] transition-colors"
+                        >
                           {media.title}
-                        </h4>
+                        </Link>
                         <span className="text-xs font-mono px-2 py-0.5 rounded bg-white/5 text-[#77777F]">
                           {media.network || "TV"}
                         </span>
@@ -744,6 +767,26 @@ export default function NoirTrackerPage() {
                       <div className="text-xs text-[#77777F]">
                         {media.seasonsCount || 1} Seasons • {progress.watchedCount}/{progress.totalCount} Episodes Watched
                       </div>
+
+                      {media.tmdbId && seasonRatingsByShow[media.tmdbId]?.some((sr) => sr.rating != null) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {seasonRatingsByShow[media.tmdbId]
+                            .filter((sr) => sr.rating != null)
+                            .sort((a, b) => a.season_number - b.season_number)
+                            .map((sr) => (
+                              <Link
+                                key={sr.season_number}
+                                href={`/tv/${media.slug || `tmdb-${media.tmdbId}`}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#C5A46D]/10 border border-[#C5A46D]/25 text-[10px] font-mono text-[#C5A46D] hover:border-[#C5A46D]/60 transition-colors"
+                                title={`Season ${sr.season_number} personal rating`}
+                              >
+                                <span>S{sr.season_number}</span>
+                                <Star className="w-2.5 h-2.5 fill-[#C5A46D]" />
+                                <span>{Number(sr.rating).toFixed(1)}</span>
+                              </Link>
+                            ))}
+                        </div>
+                      )}
 
                       {progress.nextEpisode && (
                         <div className="text-xs text-[#C5A46D] font-medium pt-1">

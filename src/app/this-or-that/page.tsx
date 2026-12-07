@@ -32,13 +32,13 @@ export default function ThisOrThatPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedInCurrent, setSelectedInCurrent] = useState<string | null>(null);
-  const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
+  const [filterType, setFilterType] = useState<"movie" | "tv">("movie");
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [page, setPage] = useState(1);
 
   // Fetch real matchups with user watched library prioritization
   const loadMatchups = useCallback(
-    async (type: "all" | "movie" | "tv", pageNum: number) => {
+    async (type: "movie" | "tv", pageNum: number) => {
       setLoading(true);
       setLoadError(null);
       const controller = new AbortController();
@@ -181,10 +181,10 @@ export default function ThisOrThatPage() {
           </p>
         </div>
 
-        {/* Format Selector */}
+        {/* Format Selector (Strict Movie vs Movie / TV vs TV) */}
         <div className="flex items-center gap-3">
-          <div className="p-1 rounded-xl bg-[#17171B] border border-white/8 flex items-center">
-            {(["all", "movie", "tv"] as const).map((t) => (
+          <div className="p-1 rounded-xl bg-[var(--bg-surface)] border border-white/8 flex items-center">
+            {(["movie", "tv"] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => {
@@ -193,11 +193,11 @@ export default function ThisOrThatPage() {
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
                   filterType === t
-                    ? "bg-[#C5A46D] text-[#09090B]"
+                    ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                     : "text-[#77777F] hover:text-[#EDEAE3]"
                 }`}
               >
-                {t === "all" ? "All Matchups" : t === "movie" ? "Movies Only" : "TV Series"}
+                {t === "movie" ? "Movie vs Movie" : "TV Show vs TV Show"}
               </button>
             ))}
           </div>
@@ -441,14 +441,12 @@ export default function ThisOrThatPage() {
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Retry Contender Calibration</span>
             </button>
-            {filterType !== "all" && (
-              <button
-                onClick={() => setFilterType("all")}
-                className="px-5 py-2.5 rounded-xl border border-white/10 bg-[#222228] text-xs font-semibold text-[#EDEAE3] uppercase tracking-wider hover:bg-[#303038] transition-all"
-              >
-                Switch to All Contenders
-              </button>
-            )}
+            <button
+              onClick={() => setFilterType(filterType === "tv" ? "movie" : "tv")}
+              className="px-5 py-2.5 rounded-xl border border-white/10 bg-[#222228] text-xs font-semibold text-[#EDEAE3] uppercase tracking-wider hover:bg-[#303038] transition-all cursor-pointer"
+            >
+              {filterType === "tv" ? "Switch to Movie vs Movie" : "Switch to TV vs TV"}
+            </button>
           </div>
         </div>
       )}

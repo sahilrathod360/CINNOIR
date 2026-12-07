@@ -37,6 +37,7 @@ import ExternalRatingsPanel from "@/components/media/ExternalRatingsPanel";
 import ReactionPicker from "@/components/community/ReactionPicker";
 import ReportModal from "@/components/community/ReportModal";
 import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
+import SeasonRatingReviewPanel from "@/components/media/SeasonRatingReviewPanel";
 
 interface TVDetailClientProps {
   show: MediaItem;
@@ -786,6 +787,22 @@ export default function TVDetailClient({
         {/* Season Overview */}
         <p className="text-xs text-[#77777F] italic">{activeSeason?.overview || ""}</p>
 
+        {/* Season-Specific Rating & Review Panel */}
+        {show.tmdbId && activeSeason && (
+          <SeasonRatingReviewPanel
+            tvTmdbId={show.tmdbId}
+            showTitle={show.title}
+            overallSeriesRating={personalRating > 0 ? personalRating : undefined}
+            activeSeason={activeSeason}
+            watchedEpisodeCount={
+              (activeSeason.episodes || []).filter((ep) =>
+                isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
+              ).length
+            }
+            totalEpisodeCount={(activeSeason.episodes || []).length}
+          />
+        )}
+
         {/* Episodes List Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {(activeSeason?.episodes || []).map((ep) => {
@@ -793,7 +810,7 @@ export default function TVDetailClient({
             const tvmazeEp = currentSeasonEpisodes.find((t) => t.number === ep.episodeNumber);
             const airTime = tvmazeEp?.airtime;
             const episodeSynopsis = ep.synopsis || tvmazeEp?.summary;
-            const runtime = ep.runtimeMinutes || tvmazeEp?.runtime || 50;
+            const runtime = ep.runtimeMinutes || tvmazeEp?.runtime;
 
             return (
               <div
@@ -844,7 +861,7 @@ export default function TVDetailClient({
 
                   <div className="flex items-center justify-between text-[10px] text-[#77777F] mt-2 pt-1 border-t border-white/5">
                     <div className="flex items-center gap-2">
-                      <span>{runtime} min</span>
+                      <span>{runtime ? `${runtime} min` : "Runtime unavailable"}</span>
                       {ep.airDate && (
                         <>
                           <span>•</span>

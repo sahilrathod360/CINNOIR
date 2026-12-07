@@ -2,7 +2,7 @@ import { MediaItem, MediaType } from "@/types";
 import { fetchFromTMDB, normalizeTMDBMovie, normalizeTMDBTV, TMDBMovieDTO, TMDBTVShowDTO } from "./tmdb";
 import { FindMyTypeFilters, buildTMDBDiscoverParams } from "./mediaFilters";
 import { WatchedExclusionEngine, UserViewingHistory } from "./watchedExclusion";
-import { aiService, ParsedDiscoveryIntent, RecommendationExplanation } from "./aiProvider";
+import { aiService, ParsedDiscoveryIntent } from "./aiProvider";
 
 export interface TasteAnchor {
   id?: string;
@@ -236,7 +236,7 @@ export class FindMyTypeEngine {
       }
       if (activeGenreIds.size > 0) {
         const rawGenreIds = raw.genre_ids || [];
-        if (!Array.from(activeGenreIds).some((gid) => rawGenreIds.includes(gid))) return false;
+        if (!Array.from(activeGenreIds).every((gid) => rawGenreIds.includes(gid))) return false;
       }
       if (mergedFilters.yearMin && item.releaseYear && item.releaseYear < mergedFilters.yearMin) return false;
       if (mergedFilters.yearMax && item.releaseYear && item.releaseYear > mergedFilters.yearMax) return false;
@@ -319,13 +319,14 @@ export class FindMyTypeEngine {
       ...(tasteIntelligence?.avoidedGenres || []),
       ...(tasteIntelligence?.avoidedTropes || []),
     ];
-    const notMyTypeSet = new Set(tasteIntelligence?.feedbackNotMyTypeIds || []);
-    const lovedSet = new Set(tasteIntelligence?.feedbackLovedIds || []);
+    const normalizeFeedbackId = (id: string) => id.replace(/^tmdb:(movie|tv):/, "");
+    const notMyTypeSet = new Set((tasteIntelligence?.feedbackNotMyTypeIds || []).map(normalizeFeedbackId));
+    const lovedSet = new Set((tasteIntelligence?.feedbackLovedIds || []).map(normalizeFeedbackId));
 
     const activeGenreNames = new Set<string>();
     for (const gid of activeGenreIds) {
       for (const [gName, gIdVal] of Object.entries(GENRE_NAME_TO_ID)) {
-        if (gIdVal === gid) activeGenreNames.add(gName);
+        if (gIdVal === gid && gName !== "sci-fi") activeGenreNames.add(gName);
       }
     }
 
@@ -336,10 +337,10 @@ export class FindMyTypeEngine {
       }
       if (activeGenreNames.size > 0) {
         const itemGenreLowers = item.genres.map((g) => g.toLowerCase());
-        const hasAnyGenre = Array.from(activeGenreNames).some((g) =>
+        const hasAllGenres = Array.from(activeGenreNames).every((g) =>
           itemGenreLowers.some((ig) => ig === g || ig.includes(g))
         );
-        if (!hasAnyGenre) continue;
+        if (!hasAllGenres) continue;
       }
       if (mergedFilters.yearMin && item.releaseYear && item.releaseYear < mergedFilters.yearMin) continue;
       if (mergedFilters.yearMax && item.releaseYear && item.releaseYear > mergedFilters.yearMax) continue;
@@ -441,18 +442,11 @@ export class FindMyTypeEngine {
     const qualityFiltered = hasStrongEvidence
       ? scoredCandidates.filter((c) => c.score >= 48)
       : scoredCandidates;
-    const topBatch = (qualityFiltered.length > 0 ? qualityFiltered : scoredCandidates).slice(0, 20);
+    const topBatch = qualityFiltered.slice(0, 20);
 
     // 5. Generate Grounded Explanations (Dual AI with fallback)
     const results: RecommendationResult[] = await Promise.all(
       topBatch.map(async ({ item, score, matchedThemes, matchedTraits }) => {
-        const explanation = await aiService.explainRecommendation(
-          item,
-          userThemes,
-          userTraits,
-          detectedIntent?.explanation
-        );
-
         const evidenceBasis: string[] = [];
         const matchedGenres = item.genres.filter((g) =>
           (tasteIntelligence?.primaryGenres || []).includes(g)
@@ -476,9 +470,6 @@ export class FindMyTypeEngine {
         ) {
           evidenceBasis.push(`Director: ${item.director}`);
         }
-        if (tasteIntelligence?.evidenceTitles && tasteIntelligence.evidenceTitles.length > 0) {
-          evidenceBasis.push(`Ref: ${tasteIntelligence.evidenceTitles.slice(0, 2).join(", ")}`);
-        }
 
         const alignmentLabel: RecommendationResult["alignmentLabel"] =
           hasStrongEvidence && score >= 76 && evidenceBasis.length >= 2
@@ -492,8 +483,9 @@ export class FindMyTypeEngine {
           matchScore: score,
           alignmentLabel,
           evidenceBasis,
-          whyItMatches: explanation.whyItMatches,
-          potentialMismatch: explanation.potentialMismatch,
+          whyItMatches: evidenceBasis.length
+            ? `Shares attributes with your recorded preferences: ${evidenceBasis.join("; ")}.`
+            : "A catalogue discovery. Add ratings or favourites to help personalize suggestions.",
           matchedThemes,
           matchedTraits,
           isRewatch: Boolean(filters.rewatchMode),

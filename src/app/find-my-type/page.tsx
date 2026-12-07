@@ -31,6 +31,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import MultiGenrePicker from "@/components/discovery/MultiGenrePicker";
 import {
   CATALOG_LANGUAGES,
   CATALOG_COUNTRIES,
@@ -83,7 +84,7 @@ export default function FindMyTypePage() {
   const [naturalQuery, setNaturalQuery] = useState("");
   const [selectedLanguage, setSelectedLanguage] = useState("all");
   const [selectedCountry, setSelectedCountry] = useState("all");
-  const [selectedGenreId, setSelectedGenreId] = useState<number | undefined>(undefined);
+  const [selectedGenreIds, setSelectedGenreIds] = useState<number[]>([]);
   const [minRating, setMinRating] = useState<number | undefined>(undefined);
   const [maxRating, setMaxRating] = useState<number | undefined>(undefined);
   const [runtimeCategory, setRuntimeCategory] = useState<"any" | "short" | "standard" | "epic">("any");
@@ -246,7 +247,7 @@ export default function FindMyTypePage() {
             tmdbId: a.tmdbId,
             title: a.title,
             year: a.year,
-            mediaType: a.mediaType,
+            type: a.mediaType,
             weight: a.weight,
             notes: a.notes,
           })),
@@ -275,7 +276,7 @@ export default function FindMyTypePage() {
             mediaType,
             language: selectedLanguage !== "all" ? selectedLanguage : undefined,
             country: selectedCountry !== "all" ? selectedCountry : undefined,
-            genreId: selectedGenreId,
+            genreIds: selectedGenreIds.length > 0 ? selectedGenreIds : undefined,
             yearMin: yearMin ? Number(yearMin) : undefined,
             yearMax: yearMax ? Number(yearMax) : undefined,
             minRating: minRating ? Number(minRating) : undefined,
@@ -329,7 +330,7 @@ export default function FindMyTypePage() {
       mediaType,
       selectedLanguage,
       selectedCountry,
-      selectedGenreId,
+      selectedGenreIds,
       yearMin,
       yearMax,
       minRating,
@@ -351,7 +352,7 @@ export default function FindMyTypePage() {
     mediaType,
     selectedLanguage,
     selectedCountry,
-    selectedGenreId,
+    selectedGenreIds,
     minRating,
     maxRating,
     runtimeCategory,
@@ -478,7 +479,7 @@ export default function FindMyTypePage() {
 
   // Handle Feedback
   const handleFeedback = (item: MediaItem, type: RecommendationFeedbackType) => {
-    const key = `tmdb:${item.type}:${item.id}`;
+    const key = item.id;
     recordRecommendationFeedback(key, type);
 
     if (type === "interested") {
@@ -527,41 +528,33 @@ export default function FindMyTypePage() {
         {/* ========================================================= */}
         {/* HEADER & RADAR STATUS                                     */}
         {/* ========================================================= */}
-        <div className="relative rounded-3xl bg-gradient-to-b from-[#17171B]/90 via-[#0E0E11]/90 to-[#09090B] border border-[#C5A46D]/20 p-6 sm:p-8 overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.7)]">
-          <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 bg-[#C5A46D]/5 rounded-full blur-3xl pointer-events-none" />
+        <div className="relative border-t border-white/25 pt-8 sm:pt-12 overflow-hidden">
 
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 relative z-10">
             <div className="space-y-2 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/10 border border-[#C5A46D]/30 text-[#C5A46D] text-xs font-mono tracking-wider uppercase">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Deterministic Narrative Engine & Gemini / Groq</span>
+              <div className="text-xs tracking-[0.2em] uppercase text-[#A1A1AA]">
+                <span>CINNOIR / Personal discovery</span>
               </div>
-              <h1 className="font-cinzel text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#EDEAE3]">
-                FIND MY TYPE
+              <h1 className="font-cinzel text-4xl sm:text-5xl lg:text-6xl tracking-tight text-[#EDEAE3]">
+                Find My Type
               </h1>
               <p className="text-sm text-[#77777F] leading-relaxed">
-                Zero fabricated mock titles. Every recommendation originates from verified TMDB catalogue records,
-                calibrated against your personal taste anchors and strictly excluding your watched history.
+                Find your next film or series, shaped by the stories you have watched and rated.
               </p>
             </div>
 
             {/* Radar Stats Pill & Actions */}
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#17171B] border border-white/8 text-xs font-mono">
+              <div className="flex items-center gap-3 text-xs">
                 <div className="flex items-center gap-1.5 text-[#C5A46D]">
                   <Eye className="w-4 h-4" />
-                  <span>{totalExcludedCount} Watched Excluded</span>
-                </div>
-                <div className="w-[1px] h-4 bg-white/10" />
-                <div className="flex items-center gap-1.5 text-[#EDEAE3]">
-                  <Sparkles className="w-4 h-4 text-[#C5A46D]" />
-                  <span>Natural Taste AI</span>
+                  <span>{totalExcludedCount} titles in your viewing history</span>
                 </div>
               </div>
 
               <Link
                 href="/profile?tab=library&import=true"
-                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] hover:brightness-110 text-[#09090B] text-xs font-bold uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(197,164,109,0.3)] cursor-pointer"
+                className="flex items-center gap-2 border-b border-current py-2 text-xs font-semibold transition-opacity hover:opacity-70"
               >
                 <Upload className="w-4 h-4" />
                 <span>Import Letterboxd</span>
@@ -569,18 +562,19 @@ export default function FindMyTypePage() {
 
               <Link
                 href="/profile?tab=library"
-                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#17171B] hover:bg-[#202026] text-[#EDEAE3] border border-white/10 hover:border-[#C5A46D]/40 text-xs font-medium tracking-wide transition-all cursor-pointer shadow-sm"
+                className="flex items-center gap-2 border-b border-current py-2 text-xs font-semibold transition-opacity hover:opacity-70"
               >
                 <Film className="w-4 h-4 text-[#C5A46D]" />
                 <span>My Film Library</span>
               </Link>
+              <Link href="/ai-chat" className="border-b border-current py-2 text-xs font-semibold transition-opacity hover:opacity-70">Ask for a recommendation <span aria-hidden="true">↗</span></Link>
             </div>
           </div>
 
           {/* ========================================================= */}
           {/* LETTERBOXD IMPORT & PERSONAL VAULT CALLOUT               */}
           {/* ========================================================= */}
-          <div className="mt-6 pt-6 border-t border-white/8 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="hidden">
             <div className="flex items-start sm:items-center gap-3.5">
               <div className="w-10 h-10 rounded-2xl bg-[#C5A46D]/15 border border-[#C5A46D]/30 flex items-center justify-center text-[#C5A46D] shrink-0 mt-0.5 sm:mt-0">
                 <Upload className="w-5 h-5" />
@@ -628,7 +622,7 @@ export default function FindMyTypePage() {
           {/* ========================================================= */}
           {/* COMPACT ASK AI LAUNCHER -> DEDICATED /ai-chat PAGE        */}
           {/* ========================================================= */}
-          <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-[#17171B]/90 border border-[#C5A46D]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="hidden">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-[#C5A46D]/15 border border-[#C5A46D]/40 flex items-center justify-center text-[#C5A46D] shrink-0">
                 <Sparkles className="w-5 h-5" />
@@ -791,20 +785,22 @@ export default function FindMyTypePage() {
               </div>
             </div>
 
-            {/* Genre Selector */}
+            {/* Primary Genre Quick Select */}
             <div className="space-y-1.5">
               <label className="text-xs font-mono text-[#77777F] flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[#C5A46D]" />
+                <Layers className="w-3.5 h-3.5 text-[var(--accent)]" />
                 <span>Genre ({mediaType === "movie" ? "Cinema" : "TV"})</span>
               </label>
               <div className="relative">
                 <select
-                  value={selectedGenreId ?? ""}
-                  onChange={(e) => setSelectedGenreId(e.target.value ? Number(e.target.value) : undefined)}
-                  className="w-full appearance-none pl-3.5 pr-8 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]/50 cursor-pointer"
+                  value={selectedGenreIds.length === 1 ? selectedGenreIds[0] : ""}
+                  onChange={(e) => setSelectedGenreIds(e.target.value ? [Number(e.target.value)] : [])}
+                  className="w-full appearance-none pl-3.5 pr-8 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[var(--accent)]/50 cursor-pointer"
                 >
                   <option value="" className="bg-[#17171B] text-[#EDEAE3]">
-                    All {mediaType === "movie" ? "Cinema" : "TV"} Genres
+                    {selectedGenreIds.length > 1
+                      ? `${selectedGenreIds.length} Genres Selected`
+                      : `All ${mediaType === "movie" ? "Cinema" : "TV"} Genres`}
                   </option>
                   {currentGenres.map((g) => (
                     <option key={g.id} value={g.id} className="bg-[#17171B] text-[#EDEAE3]">
@@ -849,6 +845,15 @@ export default function FindMyTypePage() {
             </div>
           </div>
 
+          {/* Multi-Genre Intersection Picker */}
+          <div className="pt-3 border-t border-white/5">
+            <MultiGenrePicker
+              mediaType={mediaType}
+              selectedGenreIds={selectedGenreIds}
+              onChange={setSelectedGenreIds}
+            />
+          </div>
+
           {/* Secondary Controls Bar: Hidden Gems, Rewatch Mode, Advanced Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
             <div className="flex flex-wrap items-center gap-4">
@@ -890,7 +895,7 @@ export default function FindMyTypePage() {
                 onClick={() => {
                   setSelectedLanguage("all");
                   setSelectedCountry("all");
-                  setSelectedGenreId(undefined);
+                  setSelectedGenreIds([]);
                   setMinRating(undefined);
                   setMaxRating(undefined);
                   setRuntimeCategory("any");

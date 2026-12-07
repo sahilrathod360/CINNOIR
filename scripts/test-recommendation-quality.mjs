@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import nextEnv from "@next/env";
 import { FindMyTypeEngine } from "../src/services/findMyTypeEngine";
+
+nextEnv.loadEnvConfig(process.cwd());
 
 async function runEvaluation() {
   console.log("=== CINNOIR RECOMMENDATION QUALITY EVALUATION ===");

@@ -354,12 +354,9 @@ export default function SettingsModal() {
                     }}
                   >
                     {[
-                      { id: "midnight-teal", name: "Midnight Teal", desc: "Deep charcoal with restrained teal", bg: "#0B0C0E", accent: "#2DD4BF" },
                       { id: "cinema-burgundy", name: "Cinema Burgundy", desc: "Dark charcoal with muted burgundy", bg: "#0B090A", accent: "#C84B5B" },
                       { id: "arctic-blue", name: "Arctic Blue", desc: "Neutral black with subtle icy blue", bg: "#090A0D", accent: "#60A5FA" },
                       { id: "graphite-mono", name: "Graphite Monochrome", desc: "Black, grey and crisp white", bg: "#09090B", accent: "#E4E4E7" },
-                      { id: "deep-violet", name: "Deep Violet", desc: "Charcoal with muted violet", bg: "#0B0A0F", accent: "#A78BFA" },
-                      { id: "cinnoir-light", name: "Daylight Paper", desc: "Warm paper with slate ink", bg: "#F7F4EC", accent: "#334155" },
                     ].map((theme) => {
                       const active =
                         selectedTheme === theme.id ||

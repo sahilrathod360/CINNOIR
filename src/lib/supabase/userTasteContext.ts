@@ -64,6 +64,7 @@ export async function loadUserTasteContext(
     settingsRes,
     tasteProfileRes,
     profileRes,
+    seasonRatingsRes,
   ] = await Promise.all([
     supabase.from("user_library_items").select("*").eq("user_id", userId),
     supabase.from("user_ratings").select("media_id, rating, rated_at").eq("user_id", userId),
@@ -76,6 +77,7 @@ export async function loadUserTasteContext(
     supabase.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("user_taste_profiles").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("profiles").select("favorite_movie_ids, favorite_tv_ids").eq("id", userId).maybeSingle(),
+    supabase.from("user_season_ratings").select("tv_tmdb_id, season_number, rating, watched_date").eq("user_id", userId),
   ]);
 
   const byKey = new Map<string, EnrichedTasteLibraryItem>();
@@ -184,6 +186,27 @@ export async function loadUserTasteContext(
       if (ep.media_id) {
         const it = ensureItem(ep.media_id, "tv");
         it.isWatched = true;
+      }
+    }
+  }
+
+  // Season-specific ratings inform taste DNA without marking the series completed or watched
+  if (!seasonRatingsRes.error && Array.isArray(seasonRatingsRes.data) && seasonRatingsRes.data.length > 0) {
+    const byShow = new Map<number, number[]>();
+    for (const sr of seasonRatingsRes.data) {
+      if (typeof sr.tv_tmdb_id === "number" && typeof sr.rating === "number" && sr.rating > 0) {
+        const list = byShow.get(sr.tv_tmdb_id) || [];
+        list.push(sr.rating);
+        byShow.set(sr.tv_tmdb_id, list);
+      }
+    }
+    for (const [tvTmdbId, ratings] of byShow.entries()) {
+      const avg = Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10;
+      const existingByNumeric =
+        Array.from(byKey.values()).find((item) => item.mediaType === "tv" && item.tmdbId === tvTmdbId) ||
+        ensureItem(`tv-${tvTmdbId}`, "tv");
+      if (!existingByNumeric.rating) {
+        existingByNumeric.rating = avg;
       }
     }
   }

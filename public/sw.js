@@ -1,4 +1,4 @@
-const STATIC_CACHE = "cinnoir-static-v1";
+const STATIC_CACHE = "cinnoir-static-v2";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",
@@ -7,6 +7,29 @@ const STATIC_ASSETS = [
   "/icons/apple-touch-icon.png",
   "/favicon.ico"
 ];
+
+const OFFLINE_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CINNOIR — Offline</title>
+  <style>
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:#0B0C0E; color:#EDEAE3; font-family:system-ui,-apple-system,sans-serif; padding:24px; text-align:center; }
+    .box { max-width:420px; border:1px solid rgba(255,255,255,0.1); background:#131519; border-radius:12px; padding:28px; }
+    h1 { margin:0 0 8px; font-size:20px; letter-spacing:0.12em; color:#2DD4BF; }
+    p { margin:0 0 18px; font-size:14px; color:#8E8E98; line-height:1.5; }
+    button { background:#2DD4BF; color:#041514; border:0; border-radius:8px; padding:10px 18px; font-weight:600; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>CINNOIR</h1>
+    <p>You are currently offline. Reconnect to browse live cinema catalogues and sync your personal vault.</p>
+    <button onclick="location.reload()">Retry Connection</button>
+  </div>
+</body>
+</html>`;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -31,8 +54,21 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // NEVER cache API routes, auth callbacks, or dynamic HTML documents
-  if (url.pathname.startsWith("/api/") || request.mode === "navigate") {
+  // NEVER cache API routes or private user HTML; provide safe offline fallback on navigation failure
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
+    return;
+  }
+
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request).catch(
+        () =>
+          new Response(OFFLINE_HTML, {
+            status: 503,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          })
+      )
+    );
     return;
   }
 

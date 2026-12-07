@@ -390,12 +390,9 @@ export default function Navbar() {
                       Theme Switcher
                     </div>
                     {[
-                      { id: "midnight-teal", label: "Midnight Teal", dot: "#2DD4BF" },
                       { id: "cinema-burgundy", label: "Cinema Burgundy", dot: "#C84B5B" },
                       { id: "arctic-blue", label: "Arctic Blue", dot: "#60A5FA" },
                       { id: "graphite-mono", label: "Graphite Mono", dot: "#E4E4E7" },
-                      { id: "deep-violet", label: "Deep Violet", dot: "#A78BFA" },
-                      { id: "cinnoir-light", label: "Daylight Paper", dot: "#334155" },
                     ].map((t) => (
                       <button
                         key={t.id}
@@ -616,12 +613,9 @@ export default function Navbar() {
               </span>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: "midnight-teal", label: "Teal" },
                   { id: "cinema-burgundy", label: "Burgundy" },
                   { id: "arctic-blue", label: "Arctic" },
                   { id: "graphite-mono", label: "Graphite" },
-                  { id: "deep-violet", label: "Violet" },
-                  { id: "cinnoir-light", label: "Light" },
                 ].map((t) => (
                   <button
                     key={t.id}

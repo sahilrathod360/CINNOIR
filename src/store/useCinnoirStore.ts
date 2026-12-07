@@ -382,21 +382,11 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       },
 
       setTheme: (theme: CinnoirTheme) => {
-        let activeTheme = theme;
-        if (theme === "system" && typeof window !== "undefined") {
-          activeTheme = window.matchMedia("(prefers-color-scheme: light)").matches
-            ? "cinnoir-light"
-            : "midnight-teal";
-        }
+        const activeTheme = ["system", "cinnoir-light", "midnight-teal", "deep-violet"].includes(theme) ? "cinema-burgundy" : theme;
         if (typeof document !== "undefined") {
           document.documentElement.setAttribute("data-theme", activeTheme);
-          if (activeTheme === "cinnoir-light") {
-            document.documentElement.classList.remove("dark");
-            document.documentElement.classList.add("light");
-          } else {
-            document.documentElement.classList.add("dark");
-            document.documentElement.classList.remove("light");
-          }
+          document.documentElement.classList.add("dark");
+          document.documentElement.classList.remove("light");
         }
         if (typeof window !== "undefined") {
           localStorage.setItem("cinnoir_theme", theme);
@@ -1945,32 +1935,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         get().showToast("Import Cleared", "Letterboxd archive cleared from recommendation exclusions.", "default");
       },
 
-      tasteAnchors: [
-        {
-          title: "Blade Runner 2049",
-          year: 2017,
-          tmdbId: 335984,
-          mediaType: "movie",
-          weight: 1.0,
-          notes: "Atmospheric existential sci-fi neo-noir",
-        },
-        {
-          title: "Parasite",
-          year: 2019,
-          tmdbId: 496243,
-          mediaType: "movie",
-          weight: 0.95,
-          notes: "Masterful tension, dark class critique, razor-sharp pacing",
-        },
-        {
-          title: "Severance",
-          year: 2022,
-          tmdbId: 114472,
-          mediaType: "tv",
-          weight: 1.0,
-          notes: "Psychological corporate mystery, pristine framing, slow-burn dread",
-        },
-      ],
+      tasteAnchors: [],
       setTasteAnchors: (anchors) => {
         set({ tasteAnchors: anchors });
       },

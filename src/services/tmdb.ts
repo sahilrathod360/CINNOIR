@@ -1319,10 +1319,13 @@ export const MediaDataService = {
   async discover(options: {
     type?: "movie" | "tv";
     genreId?: number;
+    genreIds?: number[];
     sortBy?: string;
     language?: string;
     originCountry?: string;
     year?: number;
+    yearMin?: number;
+    yearMax?: number;
     minRating?: number;
     maxRating?: number;
     maxRuntime?: number;
@@ -1341,8 +1344,17 @@ export const MediaDataService = {
       sort_by: options.sortBy || "popularity.desc",
     };
 
-    if (options.genreId) {
+    if (options.genreIds && options.genreIds.length > 0) {
+      params.with_genres = options.genreIds.join(",");
+    } else if (options.genreId) {
       params.with_genres = options.genreId;
+    }
+
+    if (options.yearMin) {
+      params[isTV ? "first_air_date.gte" : "primary_release_date.gte"] = `${options.yearMin}-01-01`;
+    }
+    if (options.yearMax) {
+      params[isTV ? "first_air_date.lte" : "primary_release_date.lte"] = `${options.yearMax}-12-31`;
     }
 
     if (options.language && options.language !== "All Languages") {
@@ -1997,61 +2009,53 @@ export const MediaDataService = {
       .map((t) => normalizeTMDBTV(t))
       .filter((t) => Boolean(t.posterUrl && t.backdropUrl));
 
-    const pool: MediaItem[] = [];
-    if (type === "movie") {
-      pool.push(...normalizedMovies);
-    } else if (type === "tv") {
-      pool.push(...normalizedTVs);
-    } else {
-      const maxLen = Math.max(normalizedMovies.length, normalizedTVs.length);
-      for (let i = 0; i < maxLen; i++) {
-        if (i < normalizedMovies.length) pool.push(normalizedMovies[i]);
-        if (i < normalizedTVs.length) pool.push(normalizedTVs[i]);
+    const pairSameType = (list: MediaItem[]) => {
+      // Group by primary genre so contenders are meaningfully comparable
+      const sorted = [...list].sort((a, b) => (a.genres[0] || "").localeCompare(b.genres[0] || ""));
+      const out: any[] = [];
+      for (let i = 0; i < sorted.length - 1; i += 2) {
+        const a = sorted[i];
+        const b = sorted[i + 1];
+        if (!a || !b || a.type !== b.type) continue;
+        const sharedGenre = a.genres.find((g) => b.genres.includes(g)) || a.genres[0] || "Cinema";
+        out.push({
+          id: `matchup-${a.id}-vs-${b.id}`,
+          category: `${sharedGenre} · ${a.type === "tv" ? "TV Series" : "Feature Film"}`,
+          itemA: {
+            id: a.id,
+            title: a.title,
+            type: a.type,
+            year: a.releaseYear,
+            posterUrl: a.posterUrl,
+            backdropUrl: a.backdropUrl || a.posterUrl,
+            genres: a.genres,
+            communityRating: a.communityRating,
+            tagline: a.tagline || "",
+            synopsis: a.synopsis,
+            highlights: [...a.themes, ...a.storytellingPreferences].slice(0, 3),
+          },
+          itemB: {
+            id: b.id,
+            title: b.title,
+            type: b.type,
+            year: b.releaseYear,
+            posterUrl: b.posterUrl,
+            backdropUrl: b.backdropUrl || b.posterUrl,
+            genres: b.genres,
+            communityRating: b.communityRating,
+            tagline: b.tagline || "",
+            synopsis: b.synopsis,
+            highlights: [...b.themes, ...b.storytellingPreferences].slice(0, 3),
+          },
+        });
       }
-    }
+      return out;
+    };
 
-    const matchups: any[] = [];
-    for (let i = 0; i < pool.length - 1; i += 2) {
-      const a = pool[i];
-      const b = pool[i + 1];
-      if (!a || !b) break;
-
-      const sharedGenre = a.genres.find((g) => b.genres.includes(g)) || "Cinematic Masterpieces";
-      const category = `${sharedGenre} Arena`;
-
-      matchups.push({
-        id: `matchup-${a.id}-vs-${b.id}`,
-        category,
-        itemA: {
-          id: a.id,
-          title: a.title,
-          type: a.type,
-          year: a.releaseYear,
-          posterUrl: a.posterUrl,
-          backdropUrl: a.backdropUrl || a.posterUrl,
-          genres: a.genres,
-          communityRating: a.communityRating,
-          tagline: a.tagline || "",
-          synopsis: a.synopsis,
-          highlights: [...a.themes, ...a.storytellingPreferences].slice(0, 3),
-        },
-        itemB: {
-          id: b.id,
-          title: b.title,
-          type: b.type,
-          year: b.releaseYear,
-          posterUrl: b.posterUrl,
-          backdropUrl: b.backdropUrl || b.posterUrl,
-          genres: b.genres,
-          communityRating: b.communityRating,
-          tagline: b.tagline || "",
-          synopsis: b.synopsis,
-          highlights: [...b.themes, ...b.storytellingPreferences].slice(0, 3),
-        },
-      });
-    }
-
-    return matchups;
+    const movieMatchups = type === "tv" ? [] : pairSameType(normalizedMovies);
+    const tvMatchups = type === "movie" ? [] : pairSameType(normalizedTVs);
+    const matchups: any[] = [...movieMatchups, ...tvMatchups];
+    return matchups.slice(0, 10);
   },
 
   /**

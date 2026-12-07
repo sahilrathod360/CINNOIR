@@ -2,12 +2,14 @@
   "name": "CINNOIR",
   "short_name": "CINNOIR",
   "description": "Private Cinema Vault, AI Taste Intelligence, NOIRTRACKER, and Film & Television Discovery",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "prefer_related_applications": false,
   "orientation": "portrait-primary",
-  "background_color": "#09090B",
-  "theme_color": "#09090B",
+  "background_color": "#0B0C0E",
+  "theme_color": "#0B0C0E",
   "categories": ["entertainment", "lifestyle"],
   "icons": [
     {
