@@ -136,8 +136,27 @@ export interface MediaItem {
   crew: CrewMember[];
   posterUrl: string;
   backdropUrl: string;
+  titleLogoUrl?: string;
   trailerUrl?: string; // YouTube embed or video link
   certification?: string;
+  budget?: number;
+  revenue?: number;
+  productionCompanies?: string[];
+  collection?: {
+    id: number;
+    name: string;
+    posterUrl?: string;
+    backdropUrl?: string;
+    parts: Array<{
+      id: string;
+      tmdbId: number;
+      slug: string;
+      title: string;
+      releaseYear: number;
+      releaseDate: string;
+      posterUrl: string;
+    }>;
+  };
   videos?: Array<{
     key: string;
     name: string;
@@ -377,6 +396,9 @@ export interface NotificationItem {
 }
 
 export type CinnoirTheme =
+  | "obsidian"
+  | "gunmetal"
+  | "darkroom"
   | "midnight-teal"
   | "cinema-burgundy"
   | "arctic-blue"

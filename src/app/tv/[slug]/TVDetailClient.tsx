@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { MediaItem, WatchlistStatus, TVSeason, TVmazeShowInfo, TVmazeEpisode, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 import InteractiveStarRating from "@/components/media/InteractiveStarRating";
 import RichReviewEditor, { SafeReviewMarkdown } from "@/components/media/RichReviewEditor";
 import FriendsTitleActivity from "@/components/media/FriendsTitleActivity";
@@ -35,9 +36,8 @@ import SeasonRatingReviewPanel from "@/components/media/SeasonRatingReviewPanel"
 import CastAndCrewSection from "@/components/media/CastAndCrewSection";
 import VideosAndGallerySection from "@/components/media/VideosAndGallerySection";
 import AddToCollectionModal from "@/components/media/AddToCollectionModal";
-import ReactionPicker from "@/components/community/ReactionPicker";
+import CommunityReviewsSection from "@/components/media/CommunityReviewsSection";
 import ReportModal from "@/components/community/ReportModal";
-import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
 
 interface TVDetailClientProps {
   show: MediaItem;
@@ -78,11 +78,15 @@ export default function TVDetailClient({
   const [reportingTarget, setReportingTarget] = useState<{ id: string; type: "review" } | null>(null);
   const [privateNoteOpen, setPrivateNoteOpen] = useState(false);
   const [collectionModalOpen, setCollectionModalOpen] = useState(false);
+  const [hideEpisodeSpoilers, setHideEpisodeSpoilers] = useState(false);
+  const [revealedEpisodeSpoilers, setRevealedEpisodeSpoilers] = useState<Record<string, boolean>>({});
 
-  const personalRating =
-    userRatings[show.id]?.rating ??
-    (show.tmdbId ? userRatings[String(show.tmdbId)]?.rating : undefined) ??
-    0;
+  const isHydrated = useHydrated();
+  const personalRating = isHydrated
+    ? userRatings[show.id]?.rating ??
+      (show.tmdbId ? userRatings[String(show.tmdbId)]?.rating : undefined) ??
+      0
+    : 0;
 
   const [tvmazeInfo, setTvmazeInfo] = useState<TVmazeShowInfo | null>(null);
   const [tvmazeEpisodes, setTvmazeEpisodes] = useState<Record<number, TVmazeEpisode[]>>({});
@@ -313,11 +317,13 @@ export default function TVDetailClient({
     toggleEpisodeWatched(show.id, episodeId);
   };
 
-  const isAlreadyWatched = Boolean(
-    watchedMediaIds[show.id] ||
-      userRatings[show.id]?.rating ||
-      trackedShows[show.id]?.status === "completed"
-  );
+  const isAlreadyWatched = isHydrated
+    ? Boolean(
+        watchedMediaIds[show.id] ||
+          userRatings[show.id]?.rating ||
+          trackedShows[show.id]?.status === "completed"
+      )
+    : false;
 
   // Keyboard shortcut: 'W' toggles watchlist
   useEffect(() => {
@@ -510,9 +516,25 @@ export default function TVDetailClient({
                     {show.tagline}
                   </p>
                 )}
-                <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#E4E5E7] leading-[1.08]">
-                  {show.title}
-                </h1>
+                {show.titleLogoUrl ? (
+                  <div className="py-1">
+                    <h1 className="sr-only">{show.title}</h1>
+                    <div className="relative h-12 sm:h-16 w-60 sm:w-80">
+                      <Image
+                        src={show.titleLogoUrl}
+                        alt={show.title}
+                        fill
+                        priority
+                        sizes="320px"
+                        className="object-contain object-left drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#E4E5E7] leading-[1.08]">
+                    {show.title}
+                  </h1>
+                )}
                 {show.originalTitle && show.originalTitle !== show.title && (
                   <p className="text-sm text-[#92979E]">{show.originalTitle}</p>
                 )}
@@ -710,7 +732,7 @@ export default function TVDetailClient({
                 <span>Add to Collection</span>
               </button>
 
-              {currentUser && (
+              {isHydrated && currentUser && (
                 <button
                   type="button"
                   onClick={() => setPrivateNoteOpen(true)}
@@ -723,6 +745,23 @@ export default function TVDetailClient({
             </div>
           </div>
         </div>
+
+        {/* Sticky Section Navigation */}
+        <nav
+          aria-label="Series Sections"
+          className="sticky top-14 sm:top-16 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2.5 bg-[#08090A]/92 backdrop-blur-md border-y border-[#24272B] flex items-center gap-5 overflow-x-auto no-scrollbar text-xs font-medium text-[#92979E]"
+        >
+          <a href="#overview" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Overview</a>
+          <a href="#episodes" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Episodes</a>
+          <a href="#cast" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Cast &amp; Crew</a>
+          {(show.videos?.length || show.gallery?.backdrops?.length) && (
+            <a href="#media" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Media</a>
+          )}
+          <a href="#reviews" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Reviews</a>
+          {(relatedShows.length > 0 || recommendationsList.length > 0) && (
+            <a href="#related" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Related</a>
+          )}
+        </nav>
 
         {/* 3. PERSONAL RATING / SEASON RATING & EXTERNAL RATINGS */}
         <section className="pt-8 border-t border-[#24272B] space-y-5">
@@ -781,7 +820,7 @@ export default function TVDetailClient({
         </section>
 
         {/* 4. OVERVIEW (dynamically reflects Series or Selected Season) */}
-        <section className="pt-8 border-t border-[#24272B] grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <section id="overview" className="pt-8 border-t border-[#24272B] grid grid-cols-1 lg:grid-cols-12 gap-8 scroll-mt-28">
           <div className="lg:col-span-8 space-y-3">
             <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
               {selectedScope === "series"
@@ -815,12 +854,25 @@ export default function TVDetailClient({
         </section>
 
         {/* 5. SEASONS & EPISODES */}
-        <section className="pt-8 border-t border-[#24272B] space-y-5">
+        <section id="episodes" className="pt-8 border-t border-[#24272B] space-y-5 scroll-mt-28">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
-                Seasons &amp; Episodes
-              </h2>
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
+                  Seasons &amp; Episodes
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setHideEpisodeSpoilers((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer ${
+                    hideEpisodeSpoilers
+                      ? "bg-[#791B24]/25 border-[#791B24] text-[#E4E5E7]"
+                      : "bg-[#111214] border-[#24272B] text-[#92979E] hover:text-[#E4E5E7]"
+                  }`}
+                >
+                  {hideEpisodeSpoilers ? "Spoilers Hidden" : "Hide Episode Spoilers"}
+                </button>
+              </div>
               <p className="text-xs text-[#92979E] mt-0.5">
                 {activeSeason?.title || `Season ${selectedSeasonNumber}`} ·{" "}
                 {activeSeason?.episodeCount || activeSeason?.episodes.length || 0} episodes
@@ -870,6 +922,9 @@ export default function TVDetailClient({
               const episodeSynopsis = ep.synopsis || tvmazeEp?.summary;
               const runtime = ep.runtimeMinutes || tvmazeEp?.runtime;
               const airDate = ep.airDate || tvmazeEp?.airdate;
+              const isEpWatched = isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber);
+              const isEpSpoilerMasked =
+                hideEpisodeSpoilers && !isEpWatched && !revealedEpisodeSpoilers[ep.id];
 
               return (
                 <div
@@ -883,7 +938,7 @@ export default function TVDetailClient({
                       fill
                       loading="lazy"
                       sizes="112px"
-                      className="object-cover"
+                      className={`object-cover transition-all ${isEpSpoilerMasked ? "blur-md scale-105 opacity-50" : ""}`}
                     />
                     <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#E4E5E7]">
                       E{String(ep.episodeNumber).padStart(2, "0")}
@@ -900,14 +955,12 @@ export default function TVDetailClient({
                           type="button"
                           onClick={() => handleToggleEpisode(ep.id)}
                           className={`px-2 py-0.5 rounded border text-[10px] font-mono shrink-0 cursor-pointer ${
-                            isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
+                            isEpWatched
                               ? "bg-[#791B24] border-[#791B24] text-[#E4E5E7]"
                               : "bg-[#08090A] border-[#24272B] text-[#92979E] hover:text-[#E4E5E7]"
                           }`}
                         >
-                          {isEpisodeWatched(ep.id, selectedSeasonNumber, ep.episodeNumber)
-                            ? "Watched"
-                            : "Watch"}
+                          {isEpWatched ? "Watched" : "Watch"}
                         </button>
                       )}
                     </div>
@@ -930,10 +983,22 @@ export default function TVDetailClient({
                       )}
                     </div>
 
-                    {episodeSynopsis && (
-                      <p className="text-[11px] text-[#92979E] line-clamp-2 leading-relaxed">
-                        {episodeSynopsis.replace(/<[^>]+>/g, "")}
-                      </p>
+                    {isEpSpoilerMasked ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRevealedEpisodeSpoilers((prev) => ({ ...prev, [ep.id]: true }))
+                        }
+                        className="text-[11px] font-medium text-[#E4E5E7] underline underline-offset-4 cursor-pointer"
+                      >
+                        Reveal episode description &amp; thumbnail
+                      </button>
+                    ) : (
+                      episodeSynopsis && (
+                        <p className="text-[11px] text-[#92979E] line-clamp-2 leading-relaxed">
+                          {episodeSynopsis.replace(/<[^>]+>/g, "")}
+                        </p>
+                      )
                     )}
                   </div>
                 </div>
@@ -943,13 +1008,13 @@ export default function TVDetailClient({
         </section>
 
         {/* 6. CAST & CREW WITH REAL PHOTOGRAPHS */}
-        <div className="pt-8 border-t border-[#24272B]">
+        <div id="cast" className="pt-8 border-t border-[#24272B] scroll-mt-28">
           <CastAndCrewSection cast={show.cast} crew={show.crew} />
         </div>
 
         {/* 7. TRAILERS & VIDEOS + IMAGE GALLERY */}
         {(show.videos?.length || show.gallery?.backdrops?.length) && (
-          <div className="pt-8 border-t border-[#24272B]">
+          <div id="media" className="pt-8 border-t border-[#24272B] scroll-mt-28">
             <VideosAndGallerySection
               title={show.title}
               videos={show.videos}
@@ -973,127 +1038,39 @@ export default function TVDetailClient({
         {show.tmdbId && <AwardsSection entityType="tv" tmdbId={show.tmdbId} />}
 
         {/* 10. COMMUNITY REVIEWS */}
-        <section className="pt-8 border-t border-[#24272B] space-y-5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
-              Community Reviews ({allShowReviews.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedScope("series");
-                setShowReviewForm(true);
-              }}
-              className="text-xs font-semibold text-[#E4E5E7] hover:text-white underline underline-offset-4 cursor-pointer"
-            >
-              Write Review
-            </button>
-          </div>
+        <CommunityReviewsSection
+          title={show.title}
+          reviews={allShowReviews}
+          onWriteReview={() => {
+            setSelectedScope("series");
+            setShowReviewForm(true);
+          }}
+          onToggleLike={(id) => toggleLikeReview(id)}
+          onReport={(id) => setReportingTarget({ id, type: "review" })}
+        />
 
-          {allShowReviews.length === 0 ? (
-            <p className="text-xs text-[#92979E] py-4">
-              No series reviews yet for {show.title}.
-            </p>
-          ) : (
-            <div className="divide-y divide-[#24272B]">
-              {allShowReviews.map((review) => {
-                const isSpoilerRevealed = revealedSpoilers[review.id];
-                return (
-                  <article key={review.id} className="py-5 space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-[#111214] border border-[#24272B] flex items-center justify-center text-xs font-bold text-[#E4E5E7] shrink-0">
-                          {review.authorName.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <Link
-                            href={`/profile/${review.authorUsername}`}
-                            className="text-sm font-semibold text-[#E4E5E7] hover:underline truncate block"
-                          >
-                            {review.authorName}
-                          </Link>
-                          <div className="text-[11px] text-[#92979E]">
-                            @{review.authorUsername} · {new Date(review.createdAt).toLocaleDateString()}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="inline-flex items-center gap-1 text-xs font-mono text-[#E4E5E7] shrink-0">
-                        <Star className="w-3.5 h-3.5 fill-[#E4E5E7]" />
-                        <span>{review.rating}.0</span>
-                      </div>
-                    </div>
-
-                    {review.containsSpoilers && !isSpoilerRevealed ? (
-                      <div className="p-3 rounded-lg bg-[#111214] border border-[#24272B] flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-xs text-[#92979E]">
-                          <AlertTriangle className="w-3.5 h-3.5 text-[#791B24]" />
-                          Contains plot spoilers
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleRevealSpoiler(review.id)}
-                          className="text-xs font-semibold text-[#E4E5E7] hover:underline cursor-pointer"
-                        >
-                          Reveal
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="text-sm text-[#E4E5E7]/85 leading-relaxed">
-                        <SafeReviewMarkdown content={review.reviewText} />
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => toggleLikeReview(review.id)}
-                          className="inline-flex items-center gap-1.5 text-xs text-[#92979E] hover:text-[#E4E5E7] transition-colors cursor-pointer"
-                        >
-                          <Heart className="w-3.5 h-3.5" />
-                          <span>{review.likesCount}</span>
-                        </button>
-                        <ReactionPicker targetType="review" targetId={review.id} />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setReportingTarget({ id: review.id, type: "review" })}
-                        className="inline-flex items-center gap-1 text-[11px] text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
-                      >
-                        <Flag className="w-3 h-3" />
-                        <span>Report</span>
-                      </button>
-                    </div>
-                    <ReviewCommentsSection reviewId={review.id} />
-                  </article>
-                );
-              })}
+        {/* 11. SIMILAR SERIES & 12. RELATED RECOMMENDATIONS */}
+        <div id="related" className="space-y-10 scroll-mt-28">
+          {relatedShows.length > 0 && (
+            <div className="pt-8 border-t border-[#24272B]">
+              <MediaHorizontalRow
+                title="Similar Television"
+                subtitle={`Closely aligned with ${show.title} (${show.genres.slice(0, 2).join(" / ")})`}
+                items={relatedShows}
+              />
             </div>
           )}
-        </section>
 
-        {/* 11. SIMILAR SERIES */}
-        {relatedShows.length > 0 && (
-          <div className="pt-8 border-t border-[#24272B]">
-            <MediaHorizontalRow
-              title="Similar Television"
-              subtitle={`Closely aligned with ${show.title}`}
-              items={relatedShows}
-            />
-          </div>
-        )}
-
-        {/* 12. RELATED RECOMMENDATIONS */}
-        {recommendationsList.length > 0 && (
-          <div className="pt-8 border-t border-[#24272B]">
-            <MediaHorizontalRow
-              title="Recommended Next"
-              subtitle="Based on genre, tone, and viewer overlap"
-              items={recommendationsList}
-            />
-          </div>
-        )}
+          {recommendationsList.length > 0 && (
+            <div className="pt-8 border-t border-[#24272B]">
+              <MediaHorizontalRow
+                title="Recommended Next"
+                subtitle="Based on genre, tone, and viewer overlap"
+                items={recommendationsList}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Modals */}

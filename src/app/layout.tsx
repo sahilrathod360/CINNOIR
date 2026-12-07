@@ -83,17 +83,17 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${cinzel.variable} ${plusJakarta.variable} dark antialiased overflow-x-clip max-w-full`}
-      data-theme="cinema-burgundy"
+      data-theme="obsidian"
       suppressHydrationWarning
     >
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=(localStorage.getItem('cinnoir_theme')||'cinema-burgundy').replace(/"/g,'');if(['system','cinnoir-light','cinnoir-dark','midnight','cinema','midnight-teal','deep-violet'].includes(t)){t='cinema-burgundy';}document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.add('dark');document.documentElement.classList.remove('light');}catch(e){}})();`,
+            __html: `(function(){try{var t=(localStorage.getItem('cinnoir_theme')||'obsidian').replace(/"/g,'');if(['arctic-blue','graphite-mono','oled-black'].includes(t)){t='gunmetal';}else if(['cinema-burgundy','cinema','midnight'].includes(t)){t='darkroom';}else if(!['obsidian','gunmetal','darkroom'].includes(t)){t='obsidian';}document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.add('dark');document.documentElement.classList.remove('light');}catch(e){}})();`,
           }}
         />
       </head>
-      <body className="min-h-screen w-full max-w-full overflow-x-clip bg-[#09090B] text-[#EDEAE3] flex flex-col font-jakarta selection:bg-[#C5A46D]/20 selection:text-[#EDEAE3] relative pb-16 lg:pb-0">
+      <body className="min-h-screen w-full max-w-full overflow-x-clip bg-[#08090A] text-[#E4E5E7] flex flex-col font-jakarta selection:bg-[#791B24]/30 selection:text-[#E4E5E7] relative pb-16 lg:pb-0">
         {/* Lightweight Ambient Cinema Background */}
         <LazyLivingBackground />
 

@@ -13,13 +13,19 @@ import {
   ChevronDown,
   Bookmark,
   LogOut,
-  Sun,
-  Moon,
   Palette,
   Home,
   Compass,
   Sparkles,
   User,
+  Tv,
+  Flame,
+  Calendar,
+  FolderKanban,
+  Users,
+  Newspaper,
+  Dna,
+  Swords,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
@@ -357,15 +363,7 @@ export default function Navbar() {
                 title={`Application Theme (${currentTheme.replace('-', ' ')})`}
                 aria-label="Change Application Theme"
               >
-                {currentTheme === "cinnoir-light" ? (
-                  <Sun className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#8B6B32]" />
-                ) : currentTheme === "cinema" || currentTheme === "midnight" ? (
-                  <Moon className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#D6A85C]" />
-                ) : currentTheme === "oled-black" ? (
-                  <Palette className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#D4AF37]" />
-                ) : (
-                  <Palette className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#C5A46D]" />
-                )}
+                <Palette className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-[#92979E]" />
               </button>
 
               {themeDropdownOpen && (
@@ -380,9 +378,9 @@ export default function Navbar() {
                       Theme Switcher
                     </div>
                     {[
-                      { id: "cinema-burgundy", label: "Cinema Burgundy", dot: "#C84B5B" },
-                      { id: "arctic-blue", label: "Arctic Blue", dot: "#60A5FA" },
-                      { id: "graphite-mono", label: "Graphite Mono", dot: "#E4E4E7" },
+                      { id: "obsidian", label: "Obsidian", dot: "#A62633" },
+                      { id: "gunmetal", label: "Gunmetal", dot: "#6E7785" },
+                      { id: "darkroom", label: "Darkroom", dot: "#8A2430" },
                     ].map((t) => (
                       <button
                         key={t.id}
@@ -424,253 +422,293 @@ export default function Navbar() {
             </button>
           </div>
 
-          {/* MOBILE RIGHT CONTROLS (<1024px): Search, Notifications, Hamburger */}
-          <div className="flex lg:hidden items-center gap-1.5 sm:gap-2">
+          {/* MOBILE RIGHT CONTROLS (<1024px): Clean native header actions (no boxed borders) */}
+          <div className="flex lg:hidden items-center gap-1">
             <button
               onClick={openSearch}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-white/8 bg-[#17171B] text-[#C5A46D] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+              className="w-9 h-9 rounded-lg text-[#92979E] hover:text-[#E4E5E7] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
               aria-label="Search cinema"
             >
-              <Search className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <Search className="w-[18px] h-[18px]" />
             </button>
 
             <button
               onClick={openNotifications}
-              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-white/8 bg-[#17171B] text-[#EDEAE3] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+              className="relative w-9 h-9 rounded-lg text-[#92979E] hover:text-[#E4E5E7] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
               aria-label="Notifications"
             >
-              <Bell className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+              <Bell className="w-[18px] h-[18px]" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[15px] h-3.5 px-1 rounded-full bg-[#C5A46D] text-[#09090B] font-mono text-[8px] font-bold flex items-center justify-center">
-                  {unreadNotificationsCount}
-                </span>
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#A62633]" />
               )}
             </button>
 
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-white/8 bg-[#17171B] text-[#EDEAE3] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+              className="w-9 h-9 rounded-lg text-[#E4E5E7] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileMenuOpen}
             >
-              {mobileMenuOpen ? <X className="w-5 h-5 text-[#C5A46D]" /> : <Menu className="w-5 h-5" />}
+              {mobileMenuOpen ? <X className="w-5 h-5 text-[#E4E5E7]" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* MOBILE SLIDE-OUT DRAWER MENU (Compact 2-Column Hub) */}
+        {/* MOBILE FULL-SCREEN GROUPED NAVIGATION SHEET */}
         {mobileMenuOpen && (
           <div
-            className="lg:hidden border-t border-white/10 bg-[#09090B] px-4 py-4 space-y-4 max-h-[82vh] overflow-y-auto z-40 relative shadow-2xl"
+            className="lg:hidden fixed inset-x-0 top-14 sm:top-16 bottom-0 bg-[#08090A]/98 backdrop-blur-md px-5 pt-4 pb-28 overflow-y-auto z-50 space-y-6 animate-fade-in"
             role="dialog"
             aria-modal="true"
             aria-label="Mobile Navigation Menu"
           >
-            {/* Mobile Auth / Profile Card */}
-            {currentUser ? (
-              <div className="flex items-center gap-2">
-                <Link
-                  href="/profile"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex-1 min-w-0 p-3 rounded-xl bg-[#17171B] border border-[#C5A46D]/30 hover:border-[#C5A46D] flex items-center justify-between transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="relative w-9 h-9 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center font-cinzel text-sm font-bold text-[#C5A46D] shrink-0">
-                      {currentUser.username
-                        ? currentUser.username.charAt(0).toUpperCase()
-                        : "C"}
-                      <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 border border-[#09090B]" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="font-semibold text-sm text-[#EDEAE3] block truncate">
-                        {currentUser.displayName || currentUser.username || "Curator"}
-                      </span>
-                      <span className="text-[11px] text-[#C5A46D] font-mono block truncate">
-                        @{currentUser.username || "curator"}
-                      </span>
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-[#C5A46D] shrink-0" />
-                </Link>
-                <button
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    logout();
-                  }}
-                  aria-label="Sign Out"
-                  className="p-3 rounded-xl bg-[#722D35]/20 hover:bg-[#722D35]/40 border border-[#722D35]/40 text-[#DFCA9F] flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
+            {/* Group 1: Discover */}
+            <div className="space-y-1.5">
+              <div className="px-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#92979E]">
+                Discover
               </div>
-            ) : (
-              <div className="p-3 rounded-xl bg-[#17171B] border border-[#C5A46D]/40 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="font-cinzel text-sm font-bold text-[#EDEAE3] block">
-                    Cinema Curator
-                  </span>
-                  <span className="text-[11px] text-[#77777F] block truncate">
-                    Sign in to sync ratings & watchlist
-                  </span>
-                </div>
-                <button
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    openAuth("signin");
-                  }}
-                  className="px-3.5 py-2 rounded-lg bg-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wide cursor-pointer shrink-0"
-                >
-                  Sign In
-                </button>
-              </div>
-            )}
-
-            {/* Compact 2-Column Mobile Links */}
-            <nav className="grid grid-cols-2 gap-2" aria-label="Mobile Menu Links">
-              {mobileNavLinks.map((link) => {
-                const isActive =
-                  link.href === "/"
-                    ? pathname === "/"
-                    : pathname.startsWith(link.href);
-
-                return (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors border ${
-                      isActive
-                        ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] font-semibold"
-                        : "bg-[#17171B]/80 border-white/8 text-[#EDEAE3]/85 hover:text-[#EDEAE3]"
-                    }`}
-                  >
-                    <span className="truncate flex items-center gap-1.5">
-                      {link.isVs && (
-                        <span className="px-1 py-0.5 rounded bg-[#C5A46D]/20 text-[#C5A46D] font-cinzel font-bold text-[9px]">
-                          VS
-                        </span>
-                      )}
-                      <span className="truncate">{link.label}</span>
-                    </span>
-                    {link.isLive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#C5A46D] shrink-0" />
-                    )}
-                    {typeof link.count === "number" && link.count > 0 && (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono shrink-0 ${
-                          isActive
-                            ? "bg-[#09090B] text-[#C5A46D]"
-                            : "bg-[#09090B] text-[#C5A46D] border border-[#C5A46D]/30"
-                        }`}
-                      >
-                        {link.count}
+              <div className="divide-y divide-[#24272B]/60 border-y border-[#24272B]/60">
+                {[
+                  { href: "/discover", label: "Discover", icon: Compass },
+                  { href: "/find-my-type", label: "Find My Type", icon: Sparkles },
+                  { href: "/moods", label: "Moods", icon: Flame },
+                  { href: "/this-or-that", label: "This or That", icon: Swords },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex items-center justify-between py-3 px-2 text-sm transition-colors ${
+                        active ? "text-[#E4E5E7] font-semibold" : "text-[#92979E] hover:text-[#E4E5E7]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Icon className={`w-4 h-4 ${active ? "text-[#A62633]" : "text-[#92979E]"}`} />
+                        <span>{item.label}</span>
                       </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
-
-            {/* Preferences & Quick Actions */}
-            <div className="pt-2 border-t border-white/8 grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  openSettings();
-                }}
-                className="p-2.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Settings className="w-4 h-4 text-[#C5A46D]" />
-                <span>Preferences</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  openNotifications();
-                }}
-                className="p-2.5 rounded-xl bg-[#17171B] border border-white/8 text-xs text-[#EDEAE3] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Bell className="w-4 h-4 text-[#C5A46D]" />
-                <span>Alerts ({unreadNotificationsCount})</span>
-              </button>
+                      <ChevronRight className="w-4 h-4 opacity-40" />
+                    </Link>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Mobile Theme Selection Row */}
-            <div>
-              <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] mb-1.5 block">
-                Theme
-              </span>
-              <div className="grid grid-cols-3 gap-1.5">
+            {/* Group 2: Your Cinema */}
+            <div className="space-y-1.5">
+              <div className="px-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#92979E]">
+                Your Cinema
+              </div>
+              <div className="divide-y divide-[#24272B]/60 border-y border-[#24272B]/60">
                 {[
-                  { id: "cinema-burgundy", label: "Burgundy" },
-                  { id: "arctic-blue", label: "Arctic" },
-                  { id: "graphite-mono", label: "Graphite" },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => setTheme(t.id as CinnoirTheme)}
-                    className={`py-2 px-1 rounded-lg border text-center text-[11px] font-medium transition-colors cursor-pointer ${
-                      currentTheme === t.id
-                        ? "bg-[#C5A46D] text-[#09090B] border-[#C5A46D] font-bold"
-                        : "bg-[#17171B] border-white/8 text-[#77777F]"
-                    }`}
+                  { href: "/noirtracker", label: "NOIRTRACKER", icon: Tv },
+                  { href: "/taste-analysis", label: "Taste DNA", icon: Dna },
+                  { href: "/collections", label: "Collections", icon: FolderKanban },
+                  { href: "/calendar", label: "Release Calendar", icon: Calendar },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex items-center justify-between py-3 px-2 text-sm transition-colors ${
+                        active ? "text-[#E4E5E7] font-semibold" : "text-[#92979E] hover:text-[#E4E5E7]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Icon className={`w-4 h-4 ${active ? "text-[#A62633]" : "text-[#92979E]"}`} />
+                        <span>{item.label}</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 opacity-40" />
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Group 3: Community */}
+            <div className="space-y-1.5">
+              <div className="px-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#92979E]">
+                Community
+              </div>
+              <div className="divide-y divide-[#24272B]/60 border-y border-[#24272B]/60">
+                {[
+                  { href: "/friends", label: "Friends", icon: Users },
+                  { href: "/news", label: "Cinema News", icon: Newspaper },
+                  ...(isDoomsdayActive
+                    ? [{ href: "/road-to-doomsday", label: "Road to Doomsday", icon: Sparkles }]
+                    : []),
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex items-center justify-between py-3 px-2 text-sm transition-colors ${
+                        active ? "text-[#E4E5E7] font-semibold" : "text-[#92979E] hover:text-[#E4E5E7]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Icon className={`w-4 h-4 ${active ? "text-[#A62633]" : "text-[#92979E]"}`} />
+                        <span>{item.label}</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 opacity-40" />
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Group 4: Account */}
+            <div className="space-y-1.5">
+              <div className="px-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#92979E]">
+                Account
+              </div>
+              <div className="divide-y divide-[#24272B]/60 border-y border-[#24272B]/60">
+                {currentUser ? (
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-between py-3 px-2 text-sm text-[#E4E5E7]"
                   >
-                    {t.label}
+                    <span className="flex items-center gap-3">
+                      <User className="w-4 h-4 text-[#92979E]" />
+                      <span>Profile (@{currentUser.username || "curator"})</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 opacity-40" />
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      openAuth("signin");
+                    }}
+                    className="w-full flex items-center justify-between py-3 px-2 text-sm text-[#E4E5E7] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3">
+                      <User className="w-4 h-4 text-[#A62633]" />
+                      <span className="font-semibold">Sign In</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 opacity-40" />
                   </button>
-                ))}
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openSettings();
+                  }}
+                  className="w-full flex items-center justify-between py-3 px-2 text-sm text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <Settings className="w-4 h-4" />
+                    <span>Settings</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 opacity-40" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openNotifications();
+                  }}
+                  className="w-full flex items-center justify-between py-3 px-2 text-sm text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <Bell className="w-4 h-4" />
+                    <span>Notifications {unreadNotificationsCount > 0 ? `(${unreadNotificationsCount})` : ""}</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 opacity-40" />
+                </button>
+
+                {currentUser && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      logout();
+                    }}
+                    className="w-full flex items-center justify-between py-3 px-2 text-sm text-[#A62633] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3">
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
         )}
       </header>
 
-      {/* STICKY MOBILE BOTTOM NAVIGATION BAR (<1024px) */}
+      {/* STICKY MOBILE BOTTOM NAVIGATION BAR (<1024px): Home, Discover, NOIRTRACKER, Watchlist, Profile */}
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#09090B]/96 border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#08090A]/96 backdrop-blur-md border-t border-[#24272B] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-5 h-15 max-w-lg mx-auto">
+        <div className="grid grid-cols-5 h-14 max-w-lg mx-auto">
           <Link
             href="/"
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              pathname === "/" ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+              pathname === "/" ? "text-[#E4E5E7]" : "text-[#92979E] hover:text-[#E4E5E7]"
             }`}
           >
-            <Home className="w-4.5 h-4.5" />
+            {pathname === "/" && (
+              <span className="absolute top-0 inset-x-4 h-[2px] bg-[#A62633]" />
+            )}
+            <Home className="w-4 h-4" />
             <span>Home</span>
           </Link>
 
           <Link
             href="/discover"
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              pathname.startsWith("/discover") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+              pathname.startsWith("/discover") ? "text-[#E4E5E7]" : "text-[#92979E] hover:text-[#E4E5E7]"
             }`}
           >
-            <Compass className="w-4.5 h-4.5" />
+            {pathname.startsWith("/discover") && (
+              <span className="absolute top-0 inset-x-4 h-[2px] bg-[#A62633]" />
+            )}
+            <Compass className="w-4 h-4" />
             <span>Discover</span>
           </Link>
 
           <Link
-            href="/find-my-type"
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              pathname.startsWith("/find-my-type") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            href="/noirtracker"
+            className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+              pathname.startsWith("/noirtracker") ? "text-[#E4E5E7]" : "text-[#92979E] hover:text-[#E4E5E7]"
             }`}
           >
-            <Sparkles className="w-4.5 h-4.5" />
-            <span>For You</span>
+            {pathname.startsWith("/noirtracker") && (
+              <span className="absolute top-0 inset-x-4 h-[2px] bg-[#A62633]" />
+            )}
+            <Tv className="w-4 h-4" />
+            <span>Tracker</span>
           </Link>
 
           <Link
             href="/watchlist"
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              pathname.startsWith("/watchlist") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+            className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+              pathname.startsWith("/watchlist") ? "text-[#E4E5E7]" : "text-[#92979E] hover:text-[#E4E5E7]"
             }`}
           >
+            {pathname.startsWith("/watchlist") && (
+              <span className="absolute top-0 inset-x-4 h-[2px] bg-[#A62633]" />
+            )}
             <div className="relative">
-              <Bookmark className="w-4.5 h-4.5" />
+              <Bookmark className="w-4 h-4" />
               {watchlistCount > 0 && (
-                <span className="absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-[#C5A46D] text-[#09090B] font-mono text-[8px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-[#791B24] text-[#E4E5E7] font-mono text-[8px] font-bold flex items-center justify-center">
                   {watchlistCount > 99 ? "99+" : watchlistCount}
                 </span>
               )}
@@ -681,11 +719,14 @@ export default function Navbar() {
           {isHydrated && currentUser ? (
             <Link
               href="/profile"
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                pathname.startsWith("/profile") ? "text-[#C5A46D]" : "text-[#77777F] hover:text-[#EDEAE3]"
+              className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+                pathname.startsWith("/profile") ? "text-[#E4E5E7]" : "text-[#92979E] hover:text-[#E4E5E7]"
               }`}
             >
-              <User className="w-4.5 h-4.5" />
+              {pathname.startsWith("/profile") && (
+                <span className="absolute top-0 inset-x-4 h-[2px] bg-[#A62633]" />
+              )}
+              <User className="w-4 h-4" />
               <span>Profile</span>
             </Link>
           ) : (

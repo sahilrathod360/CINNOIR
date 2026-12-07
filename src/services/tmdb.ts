@@ -79,7 +79,17 @@ export interface TMDBMovieDTO {
   images?: {
     backdrops?: Array<{ file_path: string }>;
     posters?: Array<{ file_path: string }>;
+    logos?: Array<{ file_path: string; iso_639_1?: string | null; vote_average?: number }>;
   };
+  budget?: number;
+  revenue?: number;
+  production_companies?: Array<{ id: number; name: string }>;
+  belongs_to_collection?: {
+    id: number;
+    name: string;
+    poster_path?: string | null;
+    backdrop_path?: string | null;
+  } | null;
   release_dates?: {
     results?: Array<{
       iso_3166_1: string;
@@ -186,7 +196,17 @@ export interface TMDBTVShowDTO {
   images?: {
     backdrops?: Array<{ file_path: string }>;
     posters?: Array<{ file_path: string }>;
+    logos?: Array<{ file_path: string; iso_639_1?: string | null; vote_average?: number }>;
   };
+  budget?: number;
+  revenue?: number;
+  production_companies?: Array<{ id: number; name: string }>;
+  belongs_to_collection?: {
+    id: number;
+    name: string;
+    poster_path?: string | null;
+    backdrop_path?: string | null;
+  } | null;
   content_ratings?: {
     results?: Array<{ iso_3166_1: string; rating: string }>;
   };
@@ -521,6 +541,15 @@ export function normalizeTMDBMovie(
     .map((p) => tmdbImage(p.file_path, "w500"))
     .filter(Boolean);
 
+  const logos = dto.images?.logos || [];
+  const preferredLogo =
+    logos.find((l) => l.iso_639_1 === "en") ||
+    logos.find((l) => l.iso_639_1 === dto.original_language) ||
+    logos.find((l) => !l.iso_639_1);
+  const titleLogoUrl = preferredLogo?.file_path
+    ? `https://image.tmdb.org/t/p/w500${preferredLogo.file_path}`
+    : undefined;
+
   // Status calculation
   const today = new Date().toISOString().split("T")[0];
   const isUpcoming = releaseDate > today;
@@ -553,8 +582,15 @@ export function normalizeTMDBMovie(
     crew,
     posterUrl: tmdbImage(dto.poster_path, "w500"),
     backdropUrl: tmdbImage(dto.backdrop_path, "w1280"),
+    titleLogoUrl,
     trailerUrl,
     certification,
+    budget: dto.budget && dto.budget > 0 ? dto.budget : undefined,
+    revenue: dto.revenue && dto.revenue > 0 ? dto.revenue : undefined,
+    productionCompanies:
+      dto.production_companies && dto.production_companies.length > 0
+        ? dto.production_companies.slice(0, 4).map((c) => c.name)
+        : undefined,
     videos: videoList.length > 0 ? videoList : undefined,
     gallery:
       galleryBackdrops.length > 0 || galleryPosters.length > 0
@@ -660,6 +696,15 @@ export function normalizeTMDBTV(
     .map((p) => tmdbImage(p.file_path, "w500"))
     .filter(Boolean);
 
+  const tvLogos = dto.images?.logos || [];
+  const preferredTvLogo =
+    tvLogos.find((l) => l.iso_639_1 === "en") ||
+    tvLogos.find((l) => l.iso_639_1 === dto.original_language) ||
+    tvLogos.find((l) => !l.iso_639_1);
+  const titleLogoUrl = preferredTvLogo?.file_path
+    ? `https://image.tmdb.org/t/p/w500${preferredTvLogo.file_path}`
+    : undefined;
+
   const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 4.0;
 
   // Normalized seasons
@@ -705,8 +750,13 @@ export function normalizeTMDBTV(
     crew,
     posterUrl: tmdbImage(dto.poster_path, "w500"),
     backdropUrl: tmdbImage(dto.backdrop_path, "w1280"),
+    titleLogoUrl,
     trailerUrl,
     certification,
+    productionCompanies:
+      dto.production_companies && dto.production_companies.length > 0
+        ? dto.production_companies.slice(0, 4).map((c) => c.name)
+        : undefined,
     videos: videoList.length > 0 ? videoList : undefined,
     gallery:
       galleryBackdrops.length > 0 || galleryPosters.length > 0
@@ -1050,6 +1100,39 @@ export const MediaDataService = {
         }
 
         const movie = normalizeTMDBMovie(data);
+        if (data.belongs_to_collection?.id) {
+          try {
+            const col = await fetchFromTMDB<{
+              id: number;
+              name: string;
+              poster_path?: string | null;
+              backdrop_path?: string | null;
+              parts?: TMDBMovieDTO[];
+            }>(`/collection/${data.belongs_to_collection.id}`, {}, 3600);
+            if (col?.parts && col.parts.length > 1) {
+              const sortedParts = [...col.parts].sort((a, b) =>
+                (a.release_date || "9999").localeCompare(b.release_date || "9999")
+              );
+              movie.collection = {
+                id: col.id,
+                name: col.name,
+                posterUrl: col.poster_path ? tmdbImage(col.poster_path, "w500") : undefined,
+                backdropUrl: col.backdrop_path ? tmdbImage(col.backdrop_path, "w1280") : undefined,
+                parts: sortedParts.map((p) => ({
+                  id: `tmdb-movie-${p.id}`,
+                  tmdbId: p.id,
+                  slug: createSlug(p.title, p.id),
+                  title: p.title,
+                  releaseYear: p.release_date ? parseInt(p.release_date.slice(0, 4), 10) || 0 : 0,
+                  releaseDate: p.release_date || "",
+                  posterUrl: tmdbImage(p.poster_path, "w500"),
+                })),
+              };
+            }
+          } catch {
+            // Optional franchise collection metadata
+          }
+        }
         const related = (data.similar?.results || []).slice(0, 6).map((m) => normalizeTMDBMovie(m));
         const result = { movie, related };
 

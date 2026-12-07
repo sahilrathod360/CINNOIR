@@ -391,21 +391,26 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       },
 
       setTheme: (theme: CinnoirTheme) => {
-        const activeTheme = ["system", "cinnoir-light", "midnight-teal", "deep-violet"].includes(theme) ? "cinema-burgundy" : theme;
+        const activeTheme: CinnoirTheme =
+          ["arctic-blue", "graphite-mono", "oled-black", "gunmetal"].includes(theme)
+            ? "gunmetal"
+            : ["cinema-burgundy", "cinema", "midnight", "darkroom"].includes(theme)
+            ? "darkroom"
+            : "obsidian";
         if (typeof document !== "undefined") {
           document.documentElement.setAttribute("data-theme", activeTheme);
           document.documentElement.classList.add("dark");
           document.documentElement.classList.remove("light");
         }
         if (typeof window !== "undefined") {
-          localStorage.setItem("cinnoir_theme", theme);
+          localStorage.setItem("cinnoir_theme", activeTheme);
         }
         set((state) => ({
           userSettings: {
             ...state.userSettings,
             appearance: {
               ...state.userSettings.appearance,
-              theme,
+              theme: activeTheme,
             },
           },
         }));

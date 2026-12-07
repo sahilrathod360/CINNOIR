@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { MediaItem, WatchlistStatus, UserReview } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useHydrated } from "@/hooks/useHydrated";
 import InteractiveStarRating from "@/components/media/InteractiveStarRating";
 import RichReviewEditor, { SafeReviewMarkdown } from "@/components/media/RichReviewEditor";
 import FriendsTitleActivity from "@/components/media/FriendsTitleActivity";
@@ -33,9 +34,9 @@ import ExternalRatingsPanel from "@/components/media/ExternalRatingsPanel";
 import CastAndCrewSection from "@/components/media/CastAndCrewSection";
 import VideosAndGallerySection from "@/components/media/VideosAndGallerySection";
 import AddToCollectionModal from "@/components/media/AddToCollectionModal";
-import ReactionPicker from "@/components/community/ReactionPicker";
+import FranchiseCollectionSection from "@/components/media/FranchiseCollectionSection";
+import CommunityReviewsSection from "@/components/media/CommunityReviewsSection";
 import ReportModal from "@/components/community/ReportModal";
-import ReviewCommentsSection from "@/components/community/ReviewCommentsSection";
 
 interface MovieDetailClientProps {
   movie: MediaItem;
@@ -71,18 +72,23 @@ export default function MovieDetailClient({
   const [privateNoteOpen, setPrivateNoteOpen] = useState(false);
   const [collectionModalOpen, setCollectionModalOpen] = useState(false);
 
-  const personalRating =
-    userRatings[movie.id]?.rating ??
-    (movie.tmdbId ? userRatings[String(movie.tmdbId)]?.rating : undefined) ??
-    0;
+  const isHydrated = useHydrated();
+  const personalRating = isHydrated
+    ? userRatings[movie.id]?.rating ??
+      (movie.tmdbId ? userRatings[String(movie.tmdbId)]?.rating : undefined) ??
+      0
+    : 0;
 
-  const watchlistItem =
-    watchlist[movie.id] || (movie.tmdbId ? watchlist[String(movie.tmdbId)] : undefined);
+  const watchlistItem = isHydrated
+    ? watchlist[movie.id] || (movie.tmdbId ? watchlist[String(movie.tmdbId)] : undefined)
+    : undefined;
   const currentStatus = watchlistItem?.status;
 
-  const isAlreadyWatched = Boolean(
-    watchedMediaIds[movie.id] || userRatings[movie.id]?.rating || trackedMovies[movie.id]?.isWatched
-  );
+  const isAlreadyWatched = isHydrated
+    ? Boolean(
+        watchedMediaIds[movie.id] || userRatings[movie.id]?.rating || trackedMovies[movie.id]?.isWatched
+      )
+    : false;
 
   // Load reviews from database
   useEffect(() => {
@@ -327,9 +333,25 @@ export default function MovieDetailClient({
                   {movie.tagline}
                 </p>
               )}
-              <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#E4E5E7] leading-[1.08]">
-                {movie.title}
-              </h1>
+              {movie.titleLogoUrl ? (
+                <div className="py-1">
+                  <h1 className="sr-only">{movie.title}</h1>
+                  <div className="relative h-12 sm:h-16 w-60 sm:w-80">
+                    <Image
+                      src={movie.titleLogoUrl}
+                      alt={movie.title}
+                      fill
+                      priority
+                      sizes="320px"
+                      className="object-contain object-left drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#E4E5E7] leading-[1.08]">
+                  {movie.title}
+                </h1>
+              )}
               {movie.originalTitle && movie.originalTitle !== movie.title && (
                 <p className="text-sm text-[#92979E]">{movie.originalTitle}</p>
               )}
@@ -467,7 +489,7 @@ export default function MovieDetailClient({
                 <span>Add to Collection</span>
               </button>
 
-              {currentUser && (
+              {isHydrated && currentUser && (
                 <button
                   type="button"
                   onClick={() => setPrivateNoteOpen(true)}
@@ -480,6 +502,22 @@ export default function MovieDetailClient({
             </div>
           </div>
         </div>
+
+        {/* Sticky Section Navigation */}
+        <nav
+          aria-label="Movie Sections"
+          className="sticky top-14 sm:top-16 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2.5 bg-[#08090A]/92 backdrop-blur-md border-y border-[#24272B] flex items-center gap-5 overflow-x-auto no-scrollbar text-xs font-medium text-[#92979E]"
+        >
+          <a href="#overview" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Overview</a>
+          <a href="#cast" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Cast &amp; Crew</a>
+          {(movie.videos?.length || movie.gallery?.backdrops?.length) && (
+            <a href="#media" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Media</a>
+          )}
+          <a href="#reviews" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Reviews</a>
+          {(relatedMovies.length > 0 || recommendationsList.length > 0) && (
+            <a href="#related" className="hover:text-[#E4E5E7] whitespace-nowrap transition-colors">Related</a>
+          )}
+        </nav>
 
         {/* 3. PERSONAL RATING & EXTERNAL RATINGS */}
         <section className="pt-8 border-t border-[#24272B] space-y-5">
@@ -517,8 +555,8 @@ export default function MovieDetailClient({
           )}
         </section>
 
-        {/* 4. OVERVIEW */}
-        <section className="pt-8 border-t border-[#24272B] grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* 4. OVERVIEW & ADDITIONAL MOVIE DETAILS */}
+        <section id="overview" className="pt-8 border-t border-[#24272B] grid grid-cols-1 lg:grid-cols-12 gap-8 scroll-mt-28">
           <div className="lg:col-span-8 space-y-3">
             <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
               Overview
@@ -541,22 +579,43 @@ export default function MovieDetailClient({
               <span className="text-[#E4E5E7]">{movie.country}</span>
             </div>
             {movie.director && (
-              <div className="flex justify-between py-1.5">
+              <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
                 <span>Director</span>
                 <span className="text-[#E4E5E7]">{movie.director}</span>
+              </div>
+            )}
+            {movie.budget && (
+              <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+                <span>Budget</span>
+                <span className="text-[#E4E5E7] font-mono">${movie.budget.toLocaleString()}</span>
+              </div>
+            )}
+            {movie.revenue && (
+              <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
+                <span>Box Office</span>
+                <span className="text-[#E4E5E7] font-mono">${movie.revenue.toLocaleString()}</span>
+              </div>
+            )}
+            {movie.productionCompanies && movie.productionCompanies.length > 0 && (
+              <div className="flex justify-between gap-4 py-1.5">
+                <span className="shrink-0">Production</span>
+                <span className="text-[#E4E5E7] text-right truncate">{movie.productionCompanies.join(", ")}</span>
               </div>
             )}
           </div>
         </section>
 
+        {/* FRANCHISE COLLECTION */}
+        <FranchiseCollectionSection currentTmdbId={movie.tmdbId} collection={movie.collection} />
+
         {/* 5. CAST & CREW WITH REAL PHOTOGRAPHS */}
-        <div className="pt-8 border-t border-[#24272B]">
+        <div id="cast" className="pt-8 border-t border-[#24272B] scroll-mt-28">
           <CastAndCrewSection cast={movie.cast} crew={movie.crew} />
         </div>
 
         {/* 6. TRAILERS & VIDEOS + IMAGE GALLERY */}
         {(movie.videos?.length || movie.gallery?.backdrops?.length) && (
-          <div className="pt-8 border-t border-[#24272B]">
+          <div id="media" className="pt-8 border-t border-[#24272B] scroll-mt-28">
             <VideosAndGallerySection
               title={movie.title}
               videos={movie.videos}
@@ -580,124 +639,36 @@ export default function MovieDetailClient({
         {movie.tmdbId && <AwardsSection entityType="movie" tmdbId={movie.tmdbId} />}
 
         {/* 9. COMMUNITY REVIEWS */}
-        <section className="pt-8 border-t border-[#24272B] space-y-5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#E4E5E7]">
-              Community Reviews ({allMovieReviews.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShowReviewForm(true)}
-              className="text-xs font-semibold text-[#E4E5E7] hover:text-white underline underline-offset-4 cursor-pointer"
-            >
-              Write Review
-            </button>
-          </div>
+        <CommunityReviewsSection
+          title={movie.title}
+          reviews={allMovieReviews}
+          onWriteReview={() => setShowReviewForm(true)}
+          onToggleLike={(id) => toggleLikeReview(id)}
+          onReport={(id) => setReportingTarget({ id, type: "review" })}
+        />
 
-          {allMovieReviews.length === 0 ? (
-            <p className="text-xs text-[#92979E] py-4">
-              No reviews yet for {movie.title}. Be the first to share your thoughts.
-            </p>
-          ) : (
-            <div className="divide-y divide-[#24272B]">
-              {allMovieReviews.map((review) => {
-                const isSpoilerRevealed = revealedSpoilers[review.id];
-                return (
-                  <article key={review.id} className="py-5 space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-[#111214] border border-[#24272B] flex items-center justify-center text-xs font-bold text-[#E4E5E7] shrink-0">
-                          {review.authorName.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <Link
-                            href={`/profile/${review.authorUsername}`}
-                            className="text-sm font-semibold text-[#E4E5E7] hover:underline truncate block"
-                          >
-                            {review.authorName}
-                          </Link>
-                          <div className="text-[11px] text-[#92979E]">
-                            @{review.authorUsername} · {new Date(review.createdAt).toLocaleDateString()}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="inline-flex items-center gap-1 text-xs font-mono text-[#E4E5E7] shrink-0">
-                        <Star className="w-3.5 h-3.5 fill-[#E4E5E7]" />
-                        <span>{review.rating}.0</span>
-                      </div>
-                    </div>
-
-                    {review.containsSpoilers && !isSpoilerRevealed ? (
-                      <div className="p-3 rounded-lg bg-[#111214] border border-[#24272B] flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-xs text-[#92979E]">
-                          <AlertTriangle className="w-3.5 h-3.5 text-[#791B24]" />
-                          Contains plot spoilers
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleRevealSpoiler(review.id)}
-                          className="text-xs font-semibold text-[#E4E5E7] hover:underline cursor-pointer"
-                        >
-                          Reveal
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="text-sm text-[#E4E5E7]/85 leading-relaxed">
-                        <SafeReviewMarkdown content={review.reviewText} />
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => toggleLikeReview(review.id)}
-                          className="inline-flex items-center gap-1.5 text-xs text-[#92979E] hover:text-[#E4E5E7] transition-colors cursor-pointer"
-                        >
-                          <Heart className="w-3.5 h-3.5" />
-                          <span>{review.likesCount}</span>
-                        </button>
-                        <ReactionPicker targetType="review" targetId={review.id} />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setReportingTarget({ id: review.id, type: "review" })}
-                        className="inline-flex items-center gap-1 text-[11px] text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
-                      >
-                        <Flag className="w-3 h-3" />
-                        <span>Report</span>
-                      </button>
-                    </div>
-                    <ReviewCommentsSection reviewId={review.id} />
-                  </article>
-                );
-              })}
+        {/* 10. SIMILAR MOVIES & 11. RELATED RECOMMENDATIONS */}
+        <div id="related" className="space-y-10 scroll-mt-28">
+          {relatedMovies.length > 0 && (
+            <div className="pt-8 border-t border-[#24272B]">
+              <MediaHorizontalRow
+                title="Similar Movies"
+                subtitle={`Closely aligned with ${movie.title} (${movie.genres.slice(0, 2).join(" / ")})`}
+                items={relatedMovies}
+              />
             </div>
           )}
-        </section>
 
-        {/* 10. SIMILAR MOVIES */}
-        {relatedMovies.length > 0 && (
-          <div className="pt-8 border-t border-[#24272B]">
-            <MediaHorizontalRow
-              title="Similar Movies"
-              subtitle={`Closely aligned with ${movie.title}`}
-              items={relatedMovies}
-            />
-          </div>
-        )}
-
-        {/* 11. RELATED RECOMMENDATIONS */}
-        {recommendationsList.length > 0 && (
-          <div className="pt-8 border-t border-[#24272B]">
-            <MediaHorizontalRow
-              title="Recommended Next"
-              subtitle="Based on genre, narrative tone, and viewer overlap"
-              items={recommendationsList}
-            />
-          </div>
-        )}
+          {recommendationsList.length > 0 && (
+            <div className="pt-8 border-t border-[#24272B]">
+              <MediaHorizontalRow
+                title="Recommended Next"
+                subtitle="Based on genre, narrative tone, and viewer overlap"
+                items={recommendationsList}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Modals */}

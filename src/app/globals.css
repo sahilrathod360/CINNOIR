@@ -1,10 +1,8 @@
 @import "tailwindcss";
 
 :root,
-[data-theme="cinema-burgundy"],
-[data-theme="cinnoir-dark"],
-[data-theme="cinema"],
-[data-theme="midnight"] {
+[data-theme="obsidian"],
+[data-theme="cinnoir-dark"] {
   --bg-primary: #08090A;
   --bg-surface: #111214;
   --bg-surface-elevated: #1A1D21;
@@ -19,30 +17,39 @@
   color-scheme: dark;
 }
 
-[data-theme="arctic-blue"] {
-  --bg-primary: #090A0D;
-  --bg-surface: #12141A;
-  --bg-surface-elevated: #1B1F28;
-  --accent: #60A5FA;
-  --accent-hover: #93C5FD;
-  --accent-fg: #061121;
-  --ivory: #ECEFF4;
-  --silver: #8E95A5;
-  --atmosphere-glow: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(96, 165, 250, 0.09), transparent 70%);
+[data-theme="gunmetal"],
+[data-theme="arctic-blue"],
+[data-theme="graphite-mono"],
+[data-theme="oled-black"] {
+  --bg-primary: #0D0E10;
+  --bg-surface: #15171B;
+  --bg-surface-elevated: #1F2228;
+  --border-gunmetal: #282C32;
+  --accent: #6E7785;
+  --accent-deep: #4E5561;
+  --accent-hover: #8B95A5;
+  --accent-fg: #E4E5E7;
+  --ivory: #E4E5E7;
+  --silver: #92979E;
+  --atmosphere-glow: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(146, 151, 158, 0.08), transparent 70%);
   color-scheme: dark;
 }
 
-[data-theme="graphite-mono"],
-[data-theme="oled-black"] {
-  --bg-primary: #09090B;
-  --bg-surface: #131316;
-  --bg-surface-elevated: #1D1D22;
-  --accent: #E4E4E7;
-  --accent-hover: #FFFFFF;
-  --accent-fg: #09090B;
-  --ivory: #FAFAFA;
-  --silver: #8E8E93;
-  --atmosphere-glow: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(228, 228, 231, 0.05), transparent 70%);
+[data-theme="darkroom"],
+[data-theme="cinema-burgundy"],
+[data-theme="cinema"],
+[data-theme="midnight"] {
+  --bg-primary: #070607;
+  --bg-surface: #120E10;
+  --bg-surface-elevated: #1C1619;
+  --border-gunmetal: #261E22;
+  --accent: #8A2430;
+  --accent-deep: #6E1B24;
+  --accent-hover: #A62D3B;
+  --accent-fg: #E8E2DE;
+  --ivory: #E8E2DE;
+  --silver: #9E9390;
+  --atmosphere-glow: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(110, 27, 36, 0.16), transparent 70%);
   color-scheme: dark;
 }
 

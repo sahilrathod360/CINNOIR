@@ -354,15 +354,15 @@ export default function SettingsModal() {
                     }}
                   >
                     {[
-                      { id: "cinema-burgundy", name: "Cinema Burgundy", desc: "Dark charcoal with muted burgundy", bg: "#0B090A", accent: "#C84B5B" },
-                      { id: "arctic-blue", name: "Arctic Blue", desc: "Neutral black with subtle icy blue", bg: "#090A0D", accent: "#60A5FA" },
-                      { id: "graphite-mono", name: "Graphite Monochrome", desc: "Black, grey and crisp white", bg: "#09090B", accent: "#E4E4E7" },
+                      { id: "obsidian", name: "Obsidian", desc: "Deep black, carbon, silver and restrained blood-red", bg: "#08090A", accent: "#A62633" },
+                      { id: "gunmetal", name: "Gunmetal", desc: "Dark charcoal, industrial grey and metallic silver", bg: "#0D0E10", accent: "#6E7785" },
+                      { id: "darkroom", name: "Darkroom", desc: "Near-black, muted oxblood and warm neutral highlights", bg: "#070607", accent: "#8A2430" },
                     ].map((theme) => {
                       const active =
                         selectedTheme === theme.id ||
-                        (selectedTheme === "cinnoir-dark" && theme.id === "midnight-teal") ||
-                        ((selectedTheme === "cinema" || selectedTheme === "midnight") && theme.id === "cinema-burgundy") ||
-                        (selectedTheme === "oled-black" && theme.id === "graphite-mono");
+                        (["arctic-blue", "graphite-mono", "oled-black"].includes(selectedTheme) && theme.id === "gunmetal") ||
+                        (["cinema-burgundy", "cinema", "midnight"].includes(selectedTheme) && theme.id === "darkroom") ||
+                        (!["obsidian", "gunmetal", "darkroom", "arctic-blue", "graphite-mono", "oled-black", "cinema-burgundy", "cinema", "midnight"].includes(selectedTheme) && theme.id === "obsidian");
                       return (
                         <button
                           key={theme.id}
