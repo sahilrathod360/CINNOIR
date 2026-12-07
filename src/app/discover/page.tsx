@@ -8,30 +8,73 @@ import {
   RotateCcw,
   Film,
   Loader2,
+  X,
 } from "lucide-react";
-import { MOCK_GENRES } from "@/data/mockData";
 import { MediaType, MediaItem } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 import MultiGenrePicker from "@/components/discovery/MultiGenrePicker";
 
 const DISCOVERY_PRESETS = [
   { id: "all", label: "All Cinema" },
-  { id: "trending", label: "Trending Now" },
-  { id: "upcoming", label: "Upcoming Releases" },
+  { id: "trending", label: "Trending" },
+  { id: "upcoming", label: "Upcoming" },
   { id: "popular_movies", label: "Popular Movies" },
-  { id: "popular_tv", label: "Popular TV Shows" },
-  { id: "hidden_gems", label: "Hidden Gems & Underrated" },
+  { id: "popular_tv", label: "Popular TV" },
+  { id: "hidden_gems", label: "Hidden Gems" },
 ];
 
-const LANGUAGES = ["All Languages", "English", "Hindi", "Korean", "German", "French", "Japanese", "Spanish"];
-const COUNTRIES = ["All Countries", "United States", "India", "South Korea", "Germany", "France", "Japan", "United Kingdom"];
+const LANGUAGES = [
+  "All Languages",
+  "English",
+  "Hindi",
+  "Korean",
+  "German",
+  "French",
+  "Japanese",
+  "Spanish",
+];
+
+const COUNTRIES = [
+  "All Countries",
+  "United States",
+  "India",
+  "South Korea",
+  "Germany",
+  "France",
+  "Japan",
+  "United Kingdom",
+];
+
 const SORT_OPTIONS = [
   { id: "popularity_desc", label: "Most Popular" },
-  { id: "rating_desc", label: "Highest Community Rating" },
-  { id: "year_desc", label: "Release Year (Newest)" },
-  { id: "year_asc", label: "Release Year (Oldest)" },
-  { id: "title_asc", label: "Title (A-Z)" },
+  { id: "rating_desc", label: "Highest Rated" },
+  { id: "year_desc", label: "Newest Releases" },
+  { id: "year_asc", label: "Oldest Releases" },
+  { id: "title_asc", label: "Title (A–Z)" },
 ];
+
+const GENRE_NAME_TO_ID: Record<string, number> = {
+  Action: 28,
+  Adventure: 12,
+  Animation: 16,
+  Comedy: 35,
+  Crime: 80,
+  Documentary: 99,
+  Drama: 18,
+  Family: 10751,
+  Fantasy: 14,
+  History: 36,
+  Horror: 27,
+  Music: 10402,
+  Mystery: 9648,
+  Romance: 10749,
+  "Science Fiction": 878,
+  Thriller: 53,
+  War: 10752,
+  Western: 37,
+  "Psychological Thriller": 53,
+  "Neo-Noir": 80,
+};
 
 function DiscoverContent() {
   const searchParams = useSearchParams();
@@ -41,13 +84,6 @@ function DiscoverContent() {
   const initialFilter = rawFilter === "top_rated" ? "all" : rawFilter;
   const initialType = (searchParams.get("type") as MediaType) || "all";
 
-  const GENRE_NAME_TO_ID: Record<string, number> = {
-    Action: 28, Adventure: 12, Animation: 16, Comedy: 35, Crime: 80,
-    Documentary: 99, Drama: 18, Family: 10751, Fantasy: 14, History: 36,
-    Horror: 27, Music: 10402, Mystery: 9648, Romance: 10749,
-    "Science Fiction": 878, "TV Movie": 10770, Thriller: 53, War: 10752,
-    Western: 37, "Psychological Thriller": 53, "Neo-Noir": 80,
-  };
   const parsedInitialGenreIds = initialGenresParam
     ? initialGenresParam
         .split(",")
@@ -57,29 +93,59 @@ function DiscoverContent() {
     ? [GENRE_NAME_TO_ID[initialGenre]]
     : [];
 
-  // State
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
   const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "tv">(
     initialType === "movie" || initialType === "tv" ? initialType : "all"
   );
   const [presetCategory, setPresetCategory] = useState<string>(initialFilter);
   const [selectedGenre, setSelectedGenre] = useState<string>(initialGenre);
   const [selectedGenreIds, setSelectedGenreIds] = useState<number[]>(parsedInitialGenreIds);
-  const [selectedSubgenre, setSelectedSubgenre] = useState<string>("all");
-  const [selectedLanguage, setSelectedLanguage] = useState<string>("All Languages");
-  const [selectedCountry, setSelectedCountry] = useState<string>("All Countries");
-  const [minRating, setMinRating] = useState<number>(0);
-  const [maxRuntime, setMaxRuntime] = useState<number>(360);
-  const [sortBy, setSortBy] = useState<string>("popularity_desc");
-  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [selectedLanguage, setSelectedLanguage] = useState<string>(
+    searchParams.get("language") || "All Languages"
+  );
+  const [selectedCountry, setSelectedCountry] = useState<string>(
+    searchParams.get("country") || "All Countries"
+  );
+  const [minRating, setMinRating] = useState<number>(
+    Number(searchParams.get("minRating") || "0") || 0
+  );
+  const [sortBy, setSortBy] = useState<string>(
+    searchParams.get("sortBy") || "popularity_desc"
+  );
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
 
-  // Live TMDB state
   const [liveMedia, setLiveMedia] = useState<MediaItem[]>([]);
-  const [isLoadingLive, setIsLoadingLive] = useState(false);
+  const [isLoadingLive, setIsLoadingLive] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [totalResults, setTotalResults] = useState(0);
   const filterSignatureRef = useRef("");
+
+  // Sync filter state into URL cleanly without full navigation
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    if (typeFilter !== "all") params.set("type", typeFilter);
+    if (presetCategory !== "all") params.set("filter", presetCategory);
+    if (selectedGenreIds.length > 0) params.set("genres", selectedGenreIds.join(","));
+    if (selectedLanguage !== "All Languages") params.set("language", selectedLanguage);
+    if (selectedCountry !== "All Countries") params.set("country", selectedCountry);
+    if (minRating > 0) params.set("minRating", String(minRating));
+    if (sortBy !== "popularity_desc") params.set("sortBy", sortBy);
+    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+    const qs = params.toString();
+    const nextUrl = qs ? `/discover?${qs}` : "/discover";
+    window.history.replaceState(null, "", nextUrl);
+  }, [
+    typeFilter,
+    presetCategory,
+    selectedGenreIds,
+    selectedLanguage,
+    selectedCountry,
+    minRating,
+    sortBy,
+    searchQuery,
+  ]);
 
   // Live TMDB API discovery
   useEffect(() => {
@@ -94,7 +160,6 @@ function DiscoverContent() {
       sortBy,
       searchQuery,
       minRating,
-      maxRuntime,
     ].join("|");
     const filtersChanged = filterSignature !== filterSignatureRef.current;
     const requestPage = filtersChanged ? 1 : page;
@@ -104,7 +169,7 @@ function DiscoverContent() {
       try {
         if (searchQuery.trim()) {
           const res = await fetch(
-            `/api/media/search?query=${encodeURIComponent(searchQuery)}&type=${typeFilter}`
+            `/api/media/search?query=${encodeURIComponent(searchQuery)}&type=${typeFilter}&page=${requestPage}`
           );
           if (res.ok) {
             const data = await res.json();
@@ -114,7 +179,12 @@ function DiscoverContent() {
               setLiveMedia((current) =>
                 requestPage === 1
                   ? data.results
-                  : [...current, ...data.results.filter((item: MediaItem) => !current.some((existing) => existing.id === item.id))]
+                  : [
+                      ...current,
+                      ...data.results.filter(
+                        (item: MediaItem) => !current.some((ex) => ex.id === item.id)
+                      ),
+                    ]
               );
               setTotalPages(data.totalPages || 0);
               setTotalResults(data.totalResults || 0);
@@ -123,13 +193,6 @@ function DiscoverContent() {
             }
           }
         } else {
-          const genreMap: Record<string, number> = {
-            Action: 28, Adventure: 12, Animation: 16, Comedy: 35, Crime: 80,
-            Documentary: 99, Drama: 18, Family: 10751, Fantasy: 14, History: 36,
-            Horror: 27, Music: 10402, Mystery: 9648, Romance: 10749,
-            "Science Fiction": 878, "TV Movie": 10770, Thriller: 53, War: 10752,
-            Western: 37, "Psychological Thriller": 53, "Neo-Noir": 80,
-          };
           const sortMap: Record<string, string> = {
             popularity_desc: "popularity.desc",
             rating_desc: "vote_average.desc",
@@ -141,20 +204,19 @@ function DiscoverContent() {
             presetCategory === "popular_tv"
               ? "tv"
               : presetCategory === "popular_movies"
-                ? "movie"
-                : typeFilter;
+              ? "movie"
+              : typeFilter;
           const discoverUrl =
             selectedGenreIds.length > 0
               ? `/api/media/discover?type=${typeParam === "tv" ? "tv" : "movie"}&page=${requestPage}` +
                 `&sortBy=${encodeURIComponent(sortMap[sortBy] || "popularity.desc")}` +
-                `&genreIds=${selectedGenreIds.join(",")}&minRating=${minRating}&maxRuntime=${maxRuntime}` +
+                `&genreIds=${selectedGenreIds.join(",")}&minRating=${minRating}` +
                 `&language=${encodeURIComponent(selectedLanguage)}&originCountry=${encodeURIComponent(selectedCountry)}`
               : `/api/media/category?category=${encodeURIComponent(presetCategory)}&type=${typeParam}&page=${requestPage}` +
                 `&sortBy=${encodeURIComponent(sortMap[sortBy] || "popularity.desc")}` +
-                `&genreId=${genreMap[selectedGenre] || ""}&minRating=${minRating}&maxRuntime=${maxRuntime}` +
+                `&genreId=${GENRE_NAME_TO_ID[selectedGenre] || ""}&minRating=${minRating}` +
                 `&language=${encodeURIComponent(selectedLanguage)}&originCountry=${encodeURIComponent(selectedCountry)}`;
           const res = await fetch(discoverUrl);
-
           if (res.ok) {
             const data = await res.json();
             if (!cancelled && data.results) {
@@ -163,7 +225,12 @@ function DiscoverContent() {
               setLiveMedia((current) =>
                 requestPage === 1
                   ? data.results
-                  : [...current, ...data.results.filter((item: MediaItem) => !current.some((existing) => existing.id === item.id))]
+                  : [
+                      ...current,
+                      ...data.results.filter(
+                        (item: MediaItem) => !current.some((ex) => ex.id === item.id)
+                      ),
+                    ]
               );
               setTotalPages(data.totalPages || 0);
               setTotalResults(data.totalResults || 0);
@@ -173,7 +240,7 @@ function DiscoverContent() {
           }
         }
       } catch (err) {
-        console.warn("Live discover error:", err);
+        console.warn("Discover error:", err);
       }
       if (!cancelled) {
         if (requestPage === 1) setLiveMedia([]);
@@ -181,7 +248,7 @@ function DiscoverContent() {
       }
     }
 
-    const timer = setTimeout(loadData, 200);
+    const timer = setTimeout(loadData, 160);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -196,305 +263,357 @@ function DiscoverContent() {
     sortBy,
     searchQuery,
     minRating,
-    maxRuntime,
     page,
   ]);
 
-  // Handle format selector with category auto-sync
-  const handleTypeSelect = (type: "all" | "movie" | "tv") => {
-    setTypeFilter(type);
-    if (type === "movie" && presetCategory === "popular_tv") {
-      setPresetCategory("popular_movies");
-    } else if (type === "tv" && presetCategory === "popular_movies") {
-      setPresetCategory("popular_tv");
-    }
-    setPage(1);
-  };
+  const activeFiltersCount =
+    selectedGenreIds.length +
+    (selectedLanguage !== "All Languages" ? 1 : 0) +
+    (selectedCountry !== "All Countries" ? 1 : 0) +
+    (minRating > 0 ? 1 : 0) +
+    (sortBy !== "popularity_desc" ? 1 : 0);
 
-  // Handle preset category selection with format auto-sync
-  const handlePresetSelect = (id: string) => {
-    setPresetCategory(id);
-    if (id === "popular_movies") {
-      setTypeFilter("movie");
-    } else if (id === "popular_tv") {
-      setTypeFilter("tv");
-    }
-    setPage(1);
-  };
-
-  // Reset all filters
   const resetFilters = () => {
     setSearchQuery("");
     setTypeFilter("all");
     setPresetCategory("all");
     setSelectedGenre("all");
-    setSelectedSubgenre("all");
+    setSelectedGenreIds([]);
     setSelectedLanguage("All Languages");
     setSelectedCountry("All Countries");
     setMinRating(0);
-    setMaxRuntime(360);
     setSortBy("popularity_desc");
     setPage(1);
-    setTotalPages(0);
-    setTotalResults(0);
   };
 
-  const displayedMedia = liveMedia;
-
   return (
-    <div className="w-full min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8 relative z-1">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/8 pb-8">
+    <div className="w-full min-h-screen bg-[#08090A] text-[#E4E5E7] pb-24">
+      {/* Compact Header */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="w-2 h-2 rounded-full bg-[#C5A46D] animate-pulse" />
-            <span className="text-xs uppercase tracking-[0.25em] text-[#C5A46D] font-mono">
-              TMDB WORLD INDEX & REPERTORY
-            </span>
-          </div>
-          <h1 className="font-cinzel text-3xl sm:text-4xl md:text-5xl font-bold text-[#EDEAE3]">
-            DISCOVER CINEMA
+          <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-[#E4E5E7]">
+            Discover Cinema
           </h1>
-          <p className="text-sm text-[#77777F] mt-2 max-w-xl">
-            Explore world cinema and episodic storytelling through live TMDB indexing, multi-language curations, auteur aesthetics, and thematic filtering.
+          <p className="text-xs sm:text-sm text-[#92979E] mt-0.5">
+            {totalResults > 0
+              ? `Showing ${liveMedia.length} of ${totalResults.toLocaleString()} titles`
+              : "Browse films and television series with strict multi-genre and regional filtering."}
           </p>
         </div>
 
-        {/* Global Format Selector */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#17171B] border border-white/10 self-start md:self-auto">
-          {(["all", "movie", "tv"] as const).map((type) => (
+        {/* Format Switcher */}
+        <div className="inline-flex rounded-lg bg-[#111214] border border-[#24272B] p-0.5 self-start sm:self-auto">
+          {(["all", "movie", "tv"] as const).map((t) => (
             <button
-              key={type}
-              onClick={() => handleTypeSelect(type)}
-              className={`px-4 py-2 rounded-lg text-xs font-medium tracking-wide uppercase transition-all cursor-pointer ${
-                typeFilter === type
-                  ? "bg-[#C5A46D] text-[#09090B] font-semibold shadow-[0_0_15px_rgba(197,164,109,0.3)]"
-                  : "text-[#77777F] hover:text-[#EDEAE3]"
+              key={t}
+              type="button"
+              onClick={() => {
+                setTypeFilter(t);
+                if (t === "movie" && presetCategory === "popular_tv") setPresetCategory("popular_movies");
+                if (t === "tv" && presetCategory === "popular_movies") setPresetCategory("popular_tv");
+                setPage(1);
+              }}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                typeFilter === t
+                  ? "bg-[#791B24] text-[#E4E5E7]"
+                  : "text-[#92979E] hover:text-[#E4E5E7]"
               }`}
             >
-              {type === "all" ? "All Formats" : type === "movie" ? "Movies" : "TV Series"}
+              {t === "all" ? "All" : t === "movie" ? "Movies" : "TV Shows"}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Preset Category Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
-        {DISCOVERY_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            onClick={() => handlePresetSelect(preset.id)}
-            className={`px-4 py-2 rounded-xl text-xs whitespace-nowrap transition-all border cursor-pointer ${
-              presetCategory === preset.id
-                ? "bg-[#EDEAE3] text-[#09090B] font-semibold border-[#EDEAE3]"
-                : "bg-[#17171B] text-[#77777F] border-white/8 hover:text-[#EDEAE3] hover:border-white/20"
-            }`}
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Main Filter Control Bar */}
-      <div className="p-6 rounded-2xl bg-[#17171B] border border-white/8 space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Keyword Search */}
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#77777F]" />
+      {/* Compact Sticky Filter Toolbar */}
+      <div className="sticky top-14 sm:top-16 z-30 bg-[#08090A]/95 backdrop-blur-md border-y border-[#24272B]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center gap-2.5">
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <Search className="w-3.5 h-3.5 text-[#92979E] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by title, director..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]"
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search title..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#111214] border border-[#24272B] text-xs text-[#E4E5E7] placeholder:text-[#92979E] focus:outline-none focus:border-[#92979E]"
             />
           </div>
 
-          {/* Primary Genre Dropdown */}
-          <div>
-            <select
-              value={selectedGenre}
-              onChange={(e) => setSelectedGenre(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer"
-            >
-              <option value="all">All Genres</option>
-              {MOCK_GENRES.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Language Selector */}
-          <div>
-            <select
-              value={selectedLanguage}
-              onChange={(e) => setSelectedLanguage(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer"
-            >
-              {LANGUAGES.map((lang) => (
-                <option key={lang} value={lang}>
-                  {lang}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Sort By Dropdown */}
-          <div>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D] cursor-pointer"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Multi-Genre Intersection Picker */}
-        <div className="pt-2 border-t border-white/5">
-          <MultiGenrePicker
-            mediaType={typeFilter}
-            selectedGenreIds={selectedGenreIds}
-            onChange={(nextIds) => {
-              setSelectedGenreIds(nextIds);
-              setSelectedGenre("all");
-            }}
-          />
-        </div>
-
-        {/* Advanced Filters Expand Toggle */}
-        <div className="flex items-center justify-between pt-2 border-t border-white/5">
-          <button
-            onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-            className="flex items-center gap-2 text-xs text-[#C5A46D] hover:underline cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>
-              {showAdvancedFilters ? "Hide Fine-Tuning" : "Advanced Filters (Origin, Rating)"}
-            </span>
-          </button>
-
-          <div className="flex items-center gap-3">
-            {isLoadingLive && (
-              <span className="text-xs text-[#C5A46D] flex items-center gap-1.5 font-mono">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Querying TMDB...
-              </span>
-            )}
-            {liveMedia.length > 0 && !isLoadingLive && (
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] border border-[#C5A46D]/30">
-                TMDB Live Data
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Collapsible Fine-Tuning Panel */}
-        {showAdvancedFilters && (
-          <div className="pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in">
-            {/* Origin Country */}
-            <div className="space-y-1.5">
-              <label className="text-[11px] uppercase tracking-wider text-[#77777F]">
-                Country of Origin
-              </label>
-              <select
-                value={selectedCountry}
-                onChange={(e) => setSelectedCountry(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
+          {/* Preset Pills */}
+          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {DISCOVERY_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setPresetCategory(p.id);
+                  if (p.id === "popular_movies") setTypeFilter("movie");
+                  if (p.id === "popular_tv") setTypeFilter("tv");
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  presetCategory === p.id
+                    ? "bg-[#24272B] text-[#E4E5E7] font-semibold"
+                    : "text-[#92979E] hover:text-[#E4E5E7]"
+                }`}
               >
-                {COUNTRIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Minimum Community Rating */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-[11px] uppercase tracking-wider text-[#77777F]">
-                <span>Minimum Rating</span>
-                <span className="text-[#C5A46D] font-mono">{minRating.toFixed(1)} / 5.0</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="4.8"
-                step="0.2"
-                value={minRating}
-                onChange={(e) => setMinRating(parseFloat(e.target.value))}
-                className="w-full accent-[#C5A46D] cursor-pointer"
-              />
-            </div>
+                {p.label}
+              </button>
+            ))}
           </div>
-        )}
 
-        {/* Active Filters Summary & Reset */}
-        <div className="flex items-center justify-between text-xs pt-1 text-[#77777F]">
-          <span>
-            Showing <strong className="text-[#EDEAE3]">{displayedMedia.length}</strong> titles
-          </span>
-          <button
-            onClick={resetFilters}
-            className="flex items-center gap-1.5 hover:text-[#C5A46D] transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset Filters</span>
-          </button>
+          {/* Filters Drawer Toggle */}
+          <div className="flex items-center gap-2 ml-auto">
+            {(activeFiltersCount > 0 || searchQuery || presetCategory !== "all" || typeFilter !== "all") && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                title="Reset all filters"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Reset</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setFilterDrawerOpen(true)}
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                activeFiltersCount > 0
+                  ? "bg-[#791B24]/25 border-[#791B24] text-[#E4E5E7]"
+                  : "bg-[#111214] border-[#24272B] text-[#E4E5E7] hover:border-[#92979E]/60"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filters</span>
+              {activeFiltersCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#791B24] text-[10px] font-mono">
+                  {activeFiltersCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Grid of Results */}
-      {displayedMedia.length > 0 ? (
-        <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
-            {displayedMedia.map((item, idx) => (
-              <MediaPosterCard key={item.id} media={item} priority={idx < 5} />
+      {/* Main Poster Grid */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-8">
+        {isLoadingLive && liveMedia.length === 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {Array.from({ length: 18 }).map((_, i) => (
+              <div
+                key={i}
+                className="aspect-[2/3] rounded-xl bg-[#111214] border border-[#24272B] animate-pulse"
+              />
             ))}
           </div>
-          {liveMedia.length > 0 && page < totalPages && (
-            <div className="flex flex-col items-center gap-2 pt-4">
+        ) : liveMedia.length === 0 ? (
+          <div className="p-12 rounded-xl bg-[#111214] border border-[#24272B] text-center space-y-3 max-w-lg mx-auto my-8">
+            <Film className="w-8 h-8 text-[#92979E] mx-auto" />
+            <h2 className="text-base font-bold text-[#E4E5E7]">No matching titles</h2>
+            <p className="text-xs text-[#92979E] leading-relaxed">
+              No titles satisfied all of your active strict filters. Adjust or reset your filters to broaden the catalogue.
+            </p>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-4 py-2 rounded-lg bg-[#791B24] hover:bg-[#96232E] text-[#E4E5E7] text-xs font-semibold cursor-pointer"
+            >
+              Reset Filters
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              {liveMedia.map((item) => (
+                <MediaPosterCard key={`${item.type}-${item.id}`} media={item} />
+              ))}
+            </div>
+
+            {page < totalPages && (
+              <div className="flex justify-center pt-4">
+                <button
+                  type="button"
+                  disabled={isLoadingLive}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="px-6 py-2.5 rounded-lg bg-[#111214] hover:bg-[#1A1D21] border border-[#24272B] text-xs font-semibold text-[#E4E5E7] inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {isLoadingLive && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isLoadingLive ? "Loading..." : "Load More"}</span>
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Responsive Filter Drawer (Desktop Side Drawer / Mobile Bottom Sheet) */}
+      {filterDrawerOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-stretch sm:justify-end"
+          onClick={() => setFilterDrawerOpen(false)}
+        >
+          <div
+            className="w-full sm:w-[420px] max-h-[85vh] sm:max-h-full bg-[#08090A] border-t sm:border-t-0 sm:border-l border-[#24272B] rounded-t-2xl sm:rounded-none p-5 sm:p-6 overflow-y-auto space-y-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#24272B] pb-3">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#E4E5E7]">
+                Filter Catalogue
+              </h2>
               <button
                 type="button"
-                onClick={() => setPage((current) => current + 1)}
-                disabled={isLoadingLive}
-                className="px-6 py-3 rounded-xl border border-[#C5A46D]/40 text-[#C5A46D] text-xs font-semibold uppercase tracking-wider hover:bg-[#C5A46D]/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                onClick={() => setFilterDrawerOpen(false)}
+                className="p-1.5 rounded-lg text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+                aria-label="Close filters"
               >
-                {isLoadingLive ? "Loading..." : "Load More Results"}
+                <X className="w-4 h-4" />
               </button>
-              {totalResults > 0 && (
-                <span className="text-[11px] text-[#77777F]">
-                  {liveMedia.length} of {totalResults.toLocaleString()} titles
-                </span>
-              )}
             </div>
-          )}
-        </>
-      ) : (
-        /* Empty State */
-        <div className="text-center py-20 p-8 rounded-2xl bg-[#17171B]/40 border border-white/5 space-y-4">
-          <div className="w-14 h-14 rounded-full bg-[#222228] flex items-center justify-center mx-auto text-[#77777F]">
-            <Film className="w-7 h-7" />
+
+            {/* Category Preset (especially handy on mobile where toolbar pills are hidden) */}
+            <div className="space-y-2 md:hidden">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-[#92979E]">
+                Collection Preset
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {DISCOVERY_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setPresetCategory(p.id);
+                      setPage(1);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-md text-xs border cursor-pointer ${
+                      presetCategory === p.id
+                        ? "bg-[#791B24] border-[#791B24] text-[#E4E5E7]"
+                        : "bg-[#111214] border-[#24272B] text-[#92979E]"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Strict Multi-Genre AND Picker (separate Movie & TV mappings) */}
+            <div className="space-y-2">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-[#92979E]">
+                Genres (Strict AND Match)
+              </label>
+              <MultiGenrePicker
+                selectedGenreIds={selectedGenreIds}
+                onChange={(ids) => {
+                  setSelectedGenreIds(ids);
+                  setPage(1);
+                }}
+                mediaType={typeFilter === "tv" ? "tv" : "movie"}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#92979E]">
+                  Language
+                </label>
+                <select
+                  value={selectedLanguage}
+                  onChange={(e) => {
+                    setSelectedLanguage(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[#111214] border border-[#24272B] text-xs text-[#E4E5E7]"
+                >
+                  {LANGUAGES.map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#92979E]">
+                  Country
+                </label>
+                <select
+                  value={selectedCountry}
+                  onChange={(e) => {
+                    setSelectedCountry(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[#111214] border border-[#24272B] text-xs text-[#E4E5E7]"
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#92979E]">
+                  Minimum TMDB Rating: {minRating > 0 ? `${minRating}/10` : "Any"}
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={8.5}
+                  step={0.5}
+                  value={minRating}
+                  onChange={(e) => {
+                    setMinRating(parseFloat(e.target.value));
+                    setPage(1);
+                  }}
+                  className="w-full accent-[#791B24]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#92979E]">
+                  Sort By
+                </label>
+                <select
+                  value={sortBy}
+                  onChange={(e) => {
+                    setSortBy(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[#111214] border border-[#24272B] text-xs text-[#E4E5E7]"
+                >
+                  {SORT_OPTIONS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-[#24272B] flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-4 py-2 rounded-lg bg-[#111214] border border-[#24272B] text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterDrawerOpen(false)}
+                className="px-5 py-2 rounded-lg bg-[#791B24] hover:bg-[#96232E] text-xs font-semibold text-[#E4E5E7] cursor-pointer"
+              >
+                Apply Filters
+              </button>
+            </div>
           </div>
-          <h3 className="font-cinzel text-xl text-[#EDEAE3] font-semibold">
-            No Cinema Matches
-          </h3>
-          <p className="text-xs text-[#77777F] max-w-md mx-auto">
-            We couldn&apos;t find any titles matching your combined filter criteria. Try resetting your subgenre, language, or rating threshold.
-          </p>
-          <button
-            onClick={resetFilters}
-            className="px-5 py-2.5 rounded-xl bg-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wider uppercase hover:bg-[#DFCA9F] transition-all cursor-pointer"
-          >
-            Clear All Filters
-          </button>
         </div>
       )}
     </div>
@@ -505,8 +624,8 @@ export default function DiscoverPage() {
   return (
     <Suspense
       fallback={
-        <div className="w-full min-h-[60vh] flex items-center justify-center text-xs text-[#77777F]">
-          Loading CINNOIR Repertory...
+        <div className="min-h-screen bg-[#08090A] flex items-center justify-center text-xs text-[#92979E]">
+          Loading Discover...
         </div>
       }
     >

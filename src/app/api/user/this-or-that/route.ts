@@ -4,6 +4,7 @@ import { MediaDataService } from "@/services/tmdb";
 import { CentralTasteEngine, UserLibraryItem, PairwiseChoice } from "@/services/centralTasteEngine";
 import { ThisOrThatMatchup, ThisOrThatItem } from "@/types";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
+import { buildValidatedMatchups, normalizeCategory } from "@/lib/thisOrThatPairing";
 
 function toTmdbImageUrl(path?: string | null, size: "w500" | "w780" = "w500"): string {
   const p = (path || "").trim();
@@ -33,14 +34,29 @@ export async function GET(req: NextRequest) {
 
     const type = (searchParams.get("type") as "all" | "movie" | "tv") || "all";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const category = normalizeCategory(searchParams.get("category"));
+    const excludePairKeys = new Set<string>();
 
-    // 1. If user is logged in, attempt to construct matchups from their watched library
+    // 1. If user is logged in, exclude previously voted pairs & construct category-validated matchups from watched library
     if (user) {
-      const { data: watchedItems } = await supabase
-        .from("user_library_items")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("is_watched", true);
+      const [{ data: watchedItems }, { data: prevChoices }] = await Promise.all([
+        supabase
+          .from("user_library_items")
+          .select("*")
+          .eq("user_id", user.id)
+          .eq("is_watched", true),
+        supabase
+          .from("this_or_that_choices")
+          .select("item_a_id, item_b_id")
+          .eq("user_id", user.id)
+          .limit(500),
+      ]);
+
+      for (const c of prevChoices || []) {
+        if (c.item_a_id && c.item_b_id) {
+          excludePairKeys.add([c.item_a_id, c.item_b_id].sort().join("::"));
+        }
+      }
 
       const items = ((watchedItems || []) as Array<{
         id: string;
@@ -54,83 +70,43 @@ export async function GET(req: NextRequest) {
         rating?: number | null;
         genres?: string[] | null;
         overview?: string | null;
-      }>).filter((i) => Boolean(toTmdbImageUrl(i.poster_path)));
+      }>).filter((i) => Boolean(toTmdbImageUrl(i.poster_path)) && Array.isArray(i.genres) && i.genres.length > 0);
       const filtered = type === "all" ? items : items.filter((i) => i.media_type === type);
 
-      if (filtered.length >= 4) {
-        // Keep movie vs movie and tv vs tv strictly separate
-        const moviePool = filtered.filter((i) => i.media_type !== "tv").sort(() => 0.5 - Math.random());
-        const tvPool = filtered.filter((i) => i.media_type === "tv").sort(() => 0.5 - Math.random());
+      const personalPool: ThisOrThatItem[] = filtered.map((a) => {
+        const itemType = a.media_type === "tv" ? "tv" : "movie";
+        const poster = toTmdbImageUrl(a.poster_path, "w500");
+        const backdrop = toTmdbImageUrl(a.backdrop_path, "w780") || poster;
+        return {
+          id: a.tmdb_id ? `tmdb-${itemType}-${a.tmdb_id}` : a.media_id,
+          type: itemType,
+          title: a.title,
+          year: a.release_year || 2020,
+          posterUrl: poster,
+          backdropUrl: backdrop,
+          communityRating: a.rating ? a.rating * 2 : 0,
+          genres: a.genres || [],
+          synopsis: a.overview || "From your personal watched cinema library.",
+          highlights: (a.genres || []).slice(0, 3),
+        };
+      });
 
-        const pairs: Array<[typeof items[number], typeof items[number]]> = [];
-        for (let i = 0; i < moviePool.length - 1; i += 2) {
-          pairs.push([moviePool[i], moviePool[i + 1]]);
-        }
-        for (let i = 0; i < tvPool.length - 1; i += 2) {
-          pairs.push([tvPool[i], tvPool[i + 1]]);
-        }
-
-        const matchups: ThisOrThatMatchup[] = [];
-
-        for (const [a, b] of pairs) {
-          const itemType = a.media_type === "tv" ? "tv" : "movie";
-          const posterA = toTmdbImageUrl(a.poster_path, "w500");
-          const backdropA = toTmdbImageUrl(a.backdrop_path, "w780") || posterA;
-          const posterB = toTmdbImageUrl(b.poster_path, "w500");
-          const backdropB = toTmdbImageUrl(b.backdrop_path, "w780") || posterB;
-          if (!posterA || !posterB) continue;
-
-          // Form ThisOrThatItem contenders
-          const itemA: ThisOrThatItem = {
-            id: a.tmdb_id ? `tmdb-${itemType}-${a.tmdb_id}` : a.media_id,
-            type: itemType,
-            title: a.title,
-            year: a.release_year || 2020,
-            posterUrl: posterA,
-            backdropUrl: backdropA,
-            communityRating: a.rating ? a.rating * 2 : 0,
-            genres: a.genres?.length ? a.genres : ["Drama", "Thriller"],
-            synopsis: a.overview || "From your personal watched cinema library.",
-            highlights: a.genres?.slice(0, 2) || ["Curator Selection"],
-          };
-
-          const itemB: ThisOrThatItem = {
-            id: b.tmdb_id ? `tmdb-${itemType}-${b.tmdb_id}` : b.media_id,
-            type: itemType,
-            title: b.title,
-            year: b.release_year || 2020,
-            posterUrl: posterB,
-            backdropUrl: backdropB,
-            communityRating: b.rating ? b.rating * 2 : 0,
-            genres: b.genres?.length ? b.genres : ["Drama", "Thriller"],
-            synopsis: b.overview || "From your personal watched cinema library.",
-            highlights: b.genres?.slice(0, 2) || ["Curator Selection"],
-          };
-
-          matchups.push({
-            id: `personal-match-${a.id}-${b.id}`,
-            category: a.genres?.[0] || "Personal Library Choice",
-            itemA,
-            itemB,
-          });
-
-          if (matchups.length >= 10) break;
-        }
-
-        if (matchups.length > 0) {
-          return NextResponse.json({
-            source: "personal_watched_library",
-            matchups,
-            totalItemsAvailable: filtered.length,
-          });
-        }
+      const personalMatchups = buildValidatedMatchups(personalPool, category, excludePairKeys, 10);
+      if (personalMatchups.length > 0) {
+        return NextResponse.json({
+          source: "personal_watched_library",
+          category,
+          matchups: personalMatchups,
+          totalItemsAvailable: filtered.length,
+        });
       }
     }
 
-    // 2. Fallback to TMDB high-calibre contenders
-    const matchups = await MediaDataService.getThisOrThatMatchups(type, page);
+    // 2. Fallback to TMDB high-calibre category-validated contenders
+    const matchups = await MediaDataService.getThisOrThatMatchups(type, page, category);
     return NextResponse.json({
       source: "tmdb_live",
+      category,
       matchups,
     });
   } catch (err: unknown) {
@@ -153,12 +129,17 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { itemAId, itemBId, chosenItemId, mediaType = "movie", category = "general" } = body;
+    const { itemAId, itemBId, chosenItemId, mediaType = "movie", category = "general", outcome = "choice" } = body;
+
+    // Do not treat skipped, neither, or unwatched titles as negative taste signals
+    if (outcome === "skip" || outcome === "unwatched_both" || outcome === "neither") {
+      return NextResponse.json({ success: true, skipped: true, outcome });
+    }
 
     if (!itemAId || !itemBId || !chosenItemId) {
       return NextResponse.json({ error: "itemAId, itemBId, and chosenItemId are required" }, { status: 400 });
     }
-    if (chosenItemId !== itemAId && chosenItemId !== itemBId) {
+    if (chosenItemId !== itemAId && chosenItemId !== itemBId && outcome !== "like_both") {
       return NextResponse.json({ error: "chosenItemId must match either itemAId or itemBId" }, { status: 400 });
     }
 

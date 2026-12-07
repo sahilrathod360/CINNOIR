@@ -432,9 +432,12 @@ export async function GET(req: NextRequest) {
           .eq("status", "completed"),
       ]);
 
+      const isTvAggregateRow = (i: LibraryAggregateRow & { media_id?: string }) =>
+        i.media_type === "tv" || /^tmdb-tv-/i.test(String(i.media_id || ""));
+
       const completedTvIds = new Set<string>();
       for (const i of (allUserItems || []) as Array<LibraryAggregateRow & { media_id?: string; tmdb_id?: number | null }>) {
-        if (i.is_watched && i.media_type === "tv") {
+        if (i.is_watched && isTvAggregateRow(i)) {
           completedTvIds.add(i.tmdb_id ? `tv:${i.tmdb_id}` : `tv:${i.media_id || ""}`);
         }
       }
@@ -443,20 +446,23 @@ export async function GET(req: NextRequest) {
         completedTvIds.add(num ? `tv:${num}` : `tv:${ts.media_id}`);
       }
 
-      const aggregateItems = (allUserItems || []) as LibraryAggregateRow[];
+      const aggregateItems = (allUserItems || []) as Array<
+        LibraryAggregateRow & { media_id?: string; tmdb_id?: number | null }
+      >;
       const validRatedItems = aggregateItems.filter((item) => {
         const rating = Number(item.rating);
         return Number.isFinite(rating) && rating >= 0.5 && rating <= 5;
       });
+      const totalWatchedMovies = aggregateItems.filter(
+        (i) => i.is_watched && !isTvAggregateRow(i)
+      ).length;
+      const totalWatchedTV = completedTvIds.size;
+      const totalWatchedRows = aggregateItems.filter((i) => i.is_watched).length;
       const stats = {
         totalItems: aggregateItems.length,
-        totalWatched: aggregateItems.filter(
-          (i) =>
-            i.is_watched &&
-            i.media_type !== "tv" &&
-            !String((i as { media_id?: string }).media_id || "").startsWith("tmdb-tv-")
-        ).length,
-        totalWatchedTV: completedTvIds.size,
+        totalWatchedMovies,
+        totalWatched: totalWatchedRows,
+        totalWatchedTV,
         totalWatchlist: aggregateItems.filter((i) => i.in_watchlist).length,
         totalFavorites: aggregateItems.filter((i) => i.is_favorite).length,
         totalLiked: aggregateItems.filter((i) => i.is_liked).length,

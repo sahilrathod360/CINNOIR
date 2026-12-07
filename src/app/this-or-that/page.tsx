@@ -1,473 +1,568 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
-import Image from "next/image";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
-import confetti from "canvas-confetti";
 import {
-  Flame,
-  CheckCircle2,
+  Check,
   ChevronRight,
-  RotateCcw,
-  Star,
+  EyeOff,
   Film,
-  Tv,
-  Sparkles,
-  ArrowRight,
-  TrendingUp,
-  Award,
-  Layers,
+  Flame,
+  Heart,
   Loader2,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Star,
+  ThumbsDown,
+  Tv,
+  ExternalLink,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { ThisOrThatMatchup } from "@/types";
+import MediaImage from "@/components/media/MediaImage";
+import {
+  THIS_OR_THAT_CATEGORIES,
+  type ThisOrThatCategory,
+} from "@/lib/thisOrThatPairing";
+import type { ThisOrThatMatchup, ThisOrThatItem } from "@/types";
+
+type VoteOutcome = "choice" | "like_both" | "neither" | "unwatched_both" | "skip";
+
+function makePairKey(aId: string, bId: string): string {
+  return [aId, bId].sort().join("::");
+}
+
+function ContenderCard({
+  item,
+  label,
+  isSelected,
+  disabled,
+  onSelect,
+}: {
+  item: ThisOrThatItem;
+  label: "A" | "B";
+  isSelected: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+}) {
+  const detailHref = `/${item.type === "tv" ? "tv" : "movie"}/${item.id}`;
+
+  return (
+    <div
+      className={`group relative flex flex-col rounded-xl bg-[#111214] border transition-all overflow-hidden ${
+        isSelected
+          ? "border-[#A62633] ring-1 ring-[#A62633]/50 bg-[#171215]"
+          : "border-white/[0.08] hover:border-white/20"
+      }`}
+    >
+      <div className="flex flex-row sm:flex-col lg:flex-row gap-4 p-4 flex-1">
+        {/* Poster */}
+        <button
+          type="button"
+          onClick={onSelect}
+          disabled={disabled}
+          className="relative w-28 sm:w-44 lg:w-40 aspect-[2/3] shrink-0 overflow-hidden rounded-lg bg-[#181A1E] border border-white/[0.06] cursor-pointer text-left"
+        >
+          <MediaImage
+            src={item.posterUrl}
+            alt={item.title}
+            fill
+            sizes="(max-width: 640px) 112px, 176px"
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+          <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#08090A]/85 border border-white/15 text-[10px] font-mono uppercase tracking-widest text-[#E4E5E7]">
+            {label}
+          </span>
+        </button>
+
+        {/* Metadata */}
+        <div className="flex flex-col justify-between min-w-0 flex-1 space-y-3">
+          <div className="space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-lg sm:text-xl font-semibold text-[#E4E5E7] leading-snug line-clamp-2">
+                {item.title}
+              </h2>
+              <Link
+                href={detailHref}
+                title={`Open ${item.title} details`}
+                className="shrink-0 p-1.5 rounded-md bg-[#08090A] border border-white/[0.08] text-[#92979E] hover:text-[#E4E5E7] hover:border-white/20 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#92979E]">
+              <span className="inline-flex items-center gap-1 font-mono">
+                {item.type === "tv" ? (
+                  <Tv className="w-3.5 h-3.5" />
+                ) : (
+                  <Film className="w-3.5 h-3.5" />
+                )}
+                {item.year || "—"}
+              </span>
+              {typeof item.communityRating === "number" && item.communityRating > 0 && (
+                <span className="inline-flex items-center gap-1 font-mono text-[#E4E5E7]">
+                  <Star className="w-3.5 h-3.5 text-[#A62633] fill-[#A62633]" />
+                  {item.communityRating.toFixed(1)}
+                </span>
+              )}
+            </div>
+
+            {Array.isArray(item.genres) && item.genres.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {item.genres.slice(0, 3).map((g) => (
+                  <span
+                    key={g}
+                    className="px-2 py-0.5 rounded bg-[#08090A] border border-white/[0.06] text-[11px] text-[#92979E]"
+                  >
+                    {g}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {item.synopsis && (
+              <p className="text-xs text-[#92979E] leading-relaxed line-clamp-3">
+                {item.synopsis}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onSelect}
+            disabled={disabled}
+            className={`w-full py-2.5 px-4 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              isSelected
+                ? "bg-[#791B24] text-white"
+                : "bg-[#24272B] hover:bg-[#791B24] text-[#E4E5E7] hover:text-white"
+            }`}
+          >
+            {isSelected ? (
+              <>
+                <Check className="w-4 h-4" />
+                <span>Selected {label}</span>
+              </>
+            ) : (
+              <span>Choose {label}</span>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function ThisOrThatPage() {
-  const { thisOrThatVotes, recordThisOrThatVote, clearThisOrThatHistory, cacheMultipleMedia } =
-    useCinnoirStore();
+  const { recordThisOrThatVote } = useCinnoirStore();
 
   const [matchups, setMatchups] = useState<ThisOrThatMatchup[]>([]);
-  const [matchupSource, setMatchupSource] = useState<"personal_watched_library" | "tmdb_live">("tmdb_live");
+  const [matchupSource, setMatchupSource] = useState<
+    "personal_watched_library" | "tmdb_live"
+  >("tmdb_live");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedInCurrent, setSelectedInCurrent] = useState<string | null>(null);
+  const [activeOutcome, setActiveOutcome] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<"movie" | "tv">("movie");
+  const [selectedCategory, setSelectedCategory] = useState<ThisOrThatCategory>("All");
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [page, setPage] = useState(1);
+  const [sessionStats, setSessionStats] = useState({
+    chosen: 0,
+    likedBoth: 0,
+    skipped: 0,
+  });
 
-  // Fetch real matchups with user watched library prioritization
+  // Track pairs shown in the current session so no matchup repeats
+  const seenPairsRef = useRef<Set<string>>(new Set());
+
   const loadMatchups = useCallback(
-    async (type: "movie" | "tv", pageNum: number) => {
+    async (type: "movie" | "tv", pageNum: number, category: ThisOrThatCategory) => {
       setLoading(true);
       setLoadError(null);
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 9000);
 
       try {
-        const res = await fetch(`/api/user/this-or-that?type=${type}&page=${pageNum}`, {
-          signal: controller.signal,
-        });
+        const res = await fetch(
+          `/api/user/this-or-that?type=${type}&page=${pageNum}&category=${encodeURIComponent(
+            category
+          )}`,
+          { signal: controller.signal }
+        );
         clearTimeout(timeoutId);
 
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.matchups) && data.matchups.length > 0) {
-            setMatchups(data.matchups);
-            setMatchupSource(data.source === "personal_watched_library" ? "personal_watched_library" : "tmdb_live");
-            setCurrentIndex(0);
-            setSessionCompleted(false);
-            setSelectedInCurrent(null);
-            // Cache both contenders into the store's mediaCatalog
-            const allItems = data.matchups.flatMap((m: ThisOrThatMatchup) => [m.itemA, m.itemB]);
-            cacheMultipleMedia(allItems);
-          } else {
-            setMatchups([]);
-            setLoadError("No contenders were returned by the live TMDB engine for this filter.");
-          }
-        } else {
-          setLoadError(`Server responded with status ${res.status}. Check API credentials.`);
+        if (!res.ok) {
+          setLoadError(`Server responded with status ${res.status}.`);
           setMatchups([]);
+          return;
+        }
+
+        const data = await res.json();
+        const incoming: ThisOrThatMatchup[] = Array.isArray(data.matchups)
+          ? data.matchups
+          : [];
+
+        const fresh = incoming.filter((m) => {
+          const pk = makePairKey(m.itemA.id, m.itemB.id);
+          return !seenPairsRef.current.has(pk);
+        });
+
+        const finalList = fresh.length > 0 ? fresh : incoming;
+        for (const m of finalList) {
+          seenPairsRef.current.add(makePairKey(m.itemA.id, m.itemB.id));
+        }
+
+        if (finalList.length > 0) {
+          setMatchups(finalList);
+          setMatchupSource(
+            data.source === "personal_watched_library"
+              ? "personal_watched_library"
+              : "tmdb_live"
+          );
+          setCurrentIndex(0);
+          setSessionCompleted(false);
+          setActiveOutcome(null);
+        } else {
+          setMatchups([]);
+          setLoadError(
+            `No valid ${type === "tv" ? "TV" : "movie"} matchups found for "${category}".`
+          );
         }
       } catch (err: unknown) {
         clearTimeout(timeoutId);
         const isAbort = err instanceof Error && err.name === "AbortError";
         setLoadError(
           isAbort
-            ? "TMDB contender calibration timed out after 9 seconds. Please retry."
-            : "Unable to connect to the contender calibration engine."
+            ? "Matchup request timed out. Please retry."
+            : "Unable to connect to the matchup engine."
         );
         setMatchups([]);
       } finally {
         setLoading(false);
       }
     },
-    [cacheMultipleMedia]
+    []
   );
 
   useEffect(() => {
-    loadMatchups(filterType, page);
-  }, [filterType, page, loadMatchups]);
+    loadMatchups(filterType, page, selectedCategory);
+  }, [filterType, page, selectedCategory, loadMatchups]);
 
-  const currentMatchup: ThisOrThatMatchup | undefined = matchups[currentIndex];
+  const currentMatchup = matchups[currentIndex];
 
-  // Sync selection state with recorded votes
-  useEffect(() => {
-    if (currentMatchup) {
-      const existingVote = thisOrThatVotes.find((v) => v.matchupId === currentMatchup.id);
-      setSelectedInCurrent(existingVote ? existingVote.selectedItemId : null);
-    }
-  }, [currentIndex, currentMatchup, thisOrThatVotes]);
-
-  const handleVote = (chosenItemId: string) => {
-    if (!currentMatchup) return;
-
-    setSelectedInCurrent(chosenItemId);
-    recordThisOrThatVote(currentMatchup.id, chosenItemId, currentMatchup.category);
-
-    // Persist to user taste intelligence database
-    fetch("/api/user/this-or-that", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        itemAId: currentMatchup.itemA.id,
-        itemBId: currentMatchup.itemB.id,
-        chosenItemId,
-        mediaType: currentMatchup.itemA.type || "movie",
-        category: currentMatchup.category,
-      }),
-    }).catch((e) => console.warn("Failed to persist this-or-that choice:", e));
-
-    if (currentIndex === matchups.length - 1) {
-      confetti({
-        particleCount: 60,
-        spread: 60,
-        origin: { y: 0.7 },
-        colors: ["#C5A46D", "#EDEAE3", "#722D35"],
-      });
-    }
-
-    setTimeout(() => {
-      if (currentIndex < matchups.length - 1) {
-        setCurrentIndex((prev) => prev + 1);
-        setSelectedInCurrent(null);
-      } else {
-        setSessionCompleted(true);
-      }
-    }, 600);
-  };
-
-  const handleSkip = () => {
+  const advanceMatchup = useCallback(() => {
     if (currentIndex < matchups.length - 1) {
       setCurrentIndex((prev) => prev + 1);
-      setSelectedInCurrent(null);
+      setActiveOutcome(null);
     } else {
       setSessionCompleted(true);
     }
+  }, [currentIndex, matchups.length]);
+
+  const submitAction = useCallback(
+    (outcome: VoteOutcome, chosenItemId: string) => {
+      if (!currentMatchup || activeOutcome) return;
+
+      setActiveOutcome(chosenItemId);
+
+      if (outcome === "choice") {
+        recordThisOrThatVote(
+          currentMatchup.id,
+          chosenItemId,
+          currentMatchup.category
+        );
+        setSessionStats((s) => ({ ...s, chosen: s.chosen + 1 }));
+      } else if (outcome === "like_both") {
+        setSessionStats((s) => ({ ...s, likedBoth: s.likedBoth + 1 }));
+      } else {
+        setSessionStats((s) => ({ ...s, skipped: s.skipped + 1 }));
+      }
+
+      fetch("/api/user/this-or-that", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemAId: currentMatchup.itemA.id,
+          itemBId: currentMatchup.itemB.id,
+          chosenItemId,
+          mediaType: currentMatchup.itemA.type || filterType,
+          category: currentMatchup.category,
+          outcome,
+        }),
+      }).catch((e) => console.warn("Failed to persist this-or-that action:", e));
+
+      setTimeout(() => {
+        advanceMatchup();
+      }, 320);
+    },
+    [activeOutcome, advanceMatchup, currentMatchup, filterType, recordThisOrThatVote]
+  );
+
+  const handleCategoryChange = (cat: ThisOrThatCategory) => {
+    setSelectedCategory(cat);
+    setPage(1);
   };
 
-  const restartSession = () => {
-    setCurrentIndex(0);
-    setSessionCompleted(false);
-    setSelectedInCurrent(null);
+  const handleTypeChange = (t: "movie" | "tv") => {
+    setFilterType(t);
+    setPage(1);
   };
 
-  const loadNextBatch = () => {
-    setPage((prev) => prev + 1);
-  };
+  const progressPct =
+    matchups.length > 0 ? Math.round(((currentIndex + 1) / matchups.length) * 100) : 0;
 
   return (
-    <div className="w-full min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto space-y-8 relative z-1">
-      {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-white/8">
-        <div>
-          <div className="flex items-center gap-2 mb-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#722D35]/30 border border-[#722D35] text-[#EDEAE3] text-[10px] font-semibold tracking-widest uppercase">
-              <Flame className="w-3.5 h-3.5 text-[#C5A46D]" />
-              <span>HEAD-TO-HEAD ARENA</span>
+    <div className="min-h-screen bg-[#08090A] text-[#E4E5E7]">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-white/[0.08]">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.22em] text-[#92979E]">
+                <Flame className="w-3.5 h-3.5 text-[#A62633]" />
+                Taste Calibration
+              </span>
+              {matchupSource === "personal_watched_library" && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#791B24]/25 border border-[#A62633]/40 text-[10px] font-mono uppercase tracking-wider text-[#E4E5E7]">
+                  <Sparkles className="w-3 h-3 text-[#A62633]" />
+                  Personal Library
+                </span>
+              )}
             </div>
-            {matchupSource === "personal_watched_library" && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/40 text-[#C5A46D] text-[10px] font-semibold tracking-wider uppercase">
-                <Sparkles className="w-3 h-3 text-[#C5A46D]" />
-                <span>Personal Watched Library</span>
-              </div>
-            )}
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#E4E5E7]">
+              This or That
+            </h1>
+            <p className="text-sm text-[#92979E] mt-1 max-w-xl">
+              Strict same-format, category-verified head-to-head matchups to sharpen your taste profile.
+            </p>
           </div>
-          <h1 className="font-cinzel text-3xl sm:text-4xl md:text-5xl font-bold text-[#EDEAE3]">
-            THIS OR THAT
-          </h1>
-          <p className="text-sm text-[#77777F] mt-1.5 max-w-xl">
-            Two monumental cinema works. One definitive preference. Live TMDB titles matched by genre and critical acclaim.
-          </p>
-        </div>
 
-        {/* Format Selector (Strict Movie vs Movie / TV vs TV) */}
-        <div className="flex items-center gap-3">
-          <div className="p-1 rounded-xl bg-[var(--bg-surface)] border border-white/8 flex items-center">
+          {/* Media Type Switcher */}
+          <div className="inline-flex items-center p-1 rounded-lg bg-[#111214] border border-white/[0.08] self-start md:self-auto">
             {(["movie", "tv"] as const).map((t) => (
               <button
                 key={t}
-                onClick={() => {
-                  setFilterType(t);
-                  setPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+                type="button"
+                onClick={() => handleTypeChange(t)}
+                className={`px-3.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                   filterType === t
-                    ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                    : "text-[#77777F] hover:text-[#EDEAE3]"
+                    ? "bg-[#791B24] text-white"
+                    : "text-[#92979E] hover:text-[#E4E5E7]"
                 }`}
               >
-                {t === "movie" ? "Movie vs Movie" : "TV Show vs TV Show"}
+                {t === "movie" ? (
+                  <Film className="w-3.5 h-3.5" />
+                ) : (
+                  <Tv className="w-3.5 h-3.5" />
+                )}
+                <span>{t === "movie" ? "Movie vs Movie" : "TV vs TV"}</span>
               </button>
             ))}
           </div>
-        </div>
-      </div>
+        </header>
 
-      {loading ? (
-        <div className="p-16 rounded-2xl bg-[#17171B]/50 border border-white/6 text-center space-y-4">
-          <Loader2 className="w-8 h-8 animate-spin mx-auto text-[#C5A46D]" />
-          <p className="text-sm text-[#77777F] font-mono">Calibrating TMDB Contenders...</p>
-        </div>
-      ) : !sessionCompleted && currentMatchup ? (
-        /* ACTIVE COMPARISON ARENA */
-        <div className="space-y-6">
-          {/* Category & Progress Bar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-[#17171B]/90 border border-white/8">
-            <div className="flex items-center gap-2">
-              <span className="text-xs uppercase font-mono text-[#C5A46D] tracking-widest">
-                Category:
-              </span>
-              <span className="font-cinzel text-sm font-bold text-[#EDEAE3]">
-                {currentMatchup.category}
-              </span>
+        {/* Category Strip */}
+        <nav
+          aria-label="Matchup categories"
+          className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+        >
+          {THIS_OR_THAT_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => handleCategoryChange(cat)}
+              className={`shrink-0 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                selectedCategory === cat
+                  ? "bg-[#24272B] border-white/25 text-[#E4E5E7]"
+                  : "bg-[#111214] border-white/[0.06] text-[#92979E] hover:text-[#E4E5E7] hover:border-white/15"
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </nav>
+
+        {/* Arena */}
+        {loading ? (
+          <div className="py-20 rounded-xl bg-[#111214] border border-white/[0.06] flex flex-col items-center justify-center gap-3">
+            <Loader2 className="w-6 h-6 animate-spin text-[#A62633]" />
+            <p className="text-xs font-mono uppercase tracking-widest text-[#92979E]">
+              Validating {selectedCategory} contenders...
+            </p>
+          </div>
+        ) : loadError ? (
+          <div className="py-16 px-6 rounded-xl bg-[#111214] border border-white/[0.06] text-center space-y-4">
+            <p className="text-sm text-[#E4E5E7]">{loadError}</p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => loadMatchups(filterType, page, selectedCategory)}
+                className="px-4 py-2 rounded-lg bg-[#791B24] text-white text-xs font-medium hover:bg-[#8E202B] cursor-pointer"
+              >
+                Retry
+              </button>
+              {selectedCategory !== "All" && (
+                <button
+                  type="button"
+                  onClick={() => handleCategoryChange("All")}
+                  className="px-4 py-2 rounded-lg bg-[#24272B] text-[#E4E5E7] text-xs font-medium hover:bg-[#2E3237] cursor-pointer"
+                >
+                  Switch to All Categories
+                </button>
+              )}
+            </div>
+          </div>
+        ) : !sessionCompleted && currentMatchup ? (
+          <div className="space-y-5">
+            {/* Progress & Category Info */}
+            <div className="p-3.5 rounded-xl bg-[#111214] border border-white/[0.08] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono uppercase tracking-wider text-[#92979E]">
+                    Category:
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#24272B] text-[#E4E5E7] font-medium">
+                    {currentMatchup.category}
+                  </span>
+                </div>
+                <span className="font-mono text-[#92979E]">
+                  Matchup {currentIndex + 1} / {matchups.length}
+                </span>
+              </div>
+              <div className="h-1 w-full rounded-full bg-[#08090A] overflow-hidden">
+                <div
+                  className="h-full bg-[#A62633] transition-all duration-300"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
             </div>
 
-            <div className="flex items-center gap-4 text-xs">
-              <span className="text-[#77777F] font-mono">
-                Matchup {currentIndex + 1} of {matchups.length}
-              </span>
+            {/* Split-Screen VS Arena */}
+            <div className="relative grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6 items-stretch">
+              <ContenderCard
+                item={currentMatchup.itemA}
+                label="A"
+                isSelected={activeOutcome === currentMatchup.itemA.id}
+                disabled={Boolean(activeOutcome)}
+                onSelect={() => submitAction("choice", currentMatchup.itemA.id)}
+              />
+
+              {/* VS Divider Badge */}
+              <div className="hidden md:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-[#08090A] border border-white/20 items-center justify-center text-[11px] font-mono font-bold text-[#E4E5E7] shadow-lg pointer-events-none">
+                VS
+              </div>
+
+              <ContenderCard
+                item={currentMatchup.itemB}
+                label="B"
+                isSelected={activeOutcome === currentMatchup.itemB.id}
+                disabled={Boolean(activeOutcome)}
+                onSelect={() => submitAction("choice", currentMatchup.itemB.id)}
+              />
+            </div>
+
+            {/* Secondary Actions: Like Both / Neither / Haven't Watched Both / Skip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <button
-                onClick={handleSkip}
-                className="text-[#77777F] hover:text-[#EDEAE3] underline transition-colors cursor-pointer"
+                type="button"
+                disabled={Boolean(activeOutcome)}
+                onClick={() => submitAction("like_both", "both")}
+                className={`px-3 py-2.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeOutcome === "both"
+                    ? "bg-[#791B24] border-[#A62633] text-white"
+                    : "bg-[#111214] border-white/[0.08] text-[#E4E5E7] hover:bg-[#191B1F]"
+                }`}
               >
-                Skip This Matchup
+                <Heart className="w-3.5 h-3.5 text-[#A62633]" />
+                <span>Like Both</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={Boolean(activeOutcome)}
+                onClick={() => submitAction("neither", "neither")}
+                className={`px-3 py-2.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeOutcome === "neither"
+                    ? "bg-[#24272B] border-white/25 text-white"
+                    : "bg-[#111214] border-white/[0.08] text-[#92979E] hover:text-[#E4E5E7] hover:bg-[#191B1F]"
+                }`}
+              >
+                <ThumbsDown className="w-3.5 h-3.5" />
+                <span>Neither</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={Boolean(activeOutcome)}
+                onClick={() => submitAction("unwatched_both", "unwatched_both")}
+                className={`px-3 py-2.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeOutcome === "unwatched_both"
+                    ? "bg-[#24272B] border-white/25 text-white"
+                    : "bg-[#111214] border-white/[0.08] text-[#92979E] hover:text-[#E4E5E7] hover:bg-[#191B1F]"
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>Haven&apos;t Watched Both</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={Boolean(activeOutcome)}
+                onClick={() => submitAction("skip", "skip")}
+                className={`px-3 py-2.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeOutcome === "skip"
+                    ? "bg-[#24272B] border-white/25 text-white"
+                    : "bg-[#111214] border-white/[0.08] text-[#92979E] hover:text-[#E4E5E7] hover:bg-[#191B1F]"
+                }`}
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                <span>Skip</span>
               </button>
             </div>
           </div>
-
-          {/* TWO CONTENDER POSTER CARDS WITH CENTRAL VS BADGE */}
-          <div className="relative grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-10">
-            {/* Center VS Badge on Desktop */}
-            <div className="hidden md:flex absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-16 h-16 rounded-full bg-[#17171B] border-2 border-[#C5A46D] shadow-[0_0_30px_rgba(197,164,109,0.3)] items-center justify-center">
-              <span className="font-cinzel text-base font-extrabold text-[#C5A46D]">VS</span>
+        ) : (
+          /* Session Completed */
+          <div className="p-8 sm:p-10 rounded-xl bg-[#111214] border border-white/[0.08] text-center space-y-5">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#92979E]">
+                Batch Complete
+              </p>
+              <h2 className="text-2xl font-semibold text-[#E4E5E7]">
+                Taste Calibration Updated
+              </h2>
+              <p className="text-sm text-[#92979E]">
+                {sessionStats.chosen} direct choices · {sessionStats.likedBoth} liked both ·{" "}
+                {sessionStats.skipped} skipped / unwatched
+              </p>
             </div>
 
-            {/* CONTENDER A */}
-            <div
-              onClick={() => handleVote(currentMatchup.itemA.id)}
-              className={`group relative rounded-2xl overflow-hidden bg-[#17171B] border transition-all duration-300 cursor-pointer flex flex-col justify-between ${
-                selectedInCurrent === currentMatchup.itemA.id
-                  ? "border-[#C5A46D] shadow-[0_0_40px_rgba(197,164,109,0.35)] scale-[1.02]"
-                  : "border-white/10 hover:border-white/30 hover:scale-[1.01]"
-              }`}
-            >
-              <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full overflow-hidden bg-[#09090B]">
-                <Image
-                  src={currentMatchup.itemA.backdropUrl || currentMatchup.itemA.posterUrl}
-                  alt={currentMatchup.itemA.title}
-                  fill
-                  className="object-cover group-hover:scale-105 transition-transform duration-500 opacity-80"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#17171B] via-transparent to-black/40" />
-
-                <div className="absolute top-4 left-4 flex items-center gap-1 px-3 py-1 rounded-full bg-[#09090B]/80 backdrop-blur-md border border-white/10 text-xs font-semibold text-[#C5A46D]">
-                  <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
-                  <span>{currentMatchup.itemA.communityRating}</span>
-                </div>
-
-                <div className="absolute top-4 right-4 px-2.5 py-1 rounded-md bg-[#09090B]/80 text-[10px] font-mono uppercase text-[#EDEAE3] border border-white/10">
-                  {currentMatchup.itemA.type}
-                </div>
-              </div>
-
-              <div className="p-6 space-y-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs text-[#77777F]">
-                    <span>{currentMatchup.itemA.year}</span>
-                    <span>•</span>
-                    <span>{currentMatchup.itemA.genres.slice(0, 2).join(", ")}</span>
-                  </div>
-                  <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors">
-                    {currentMatchup.itemA.title}
-                  </h3>
-                  {currentMatchup.itemA.tagline && (
-                    <p className="text-xs italic text-[#C5A46D]/80">
-                      &ldquo;{currentMatchup.itemA.tagline}&rdquo;
-                    </p>
-                  )}
-                </div>
-
-                <p className="text-xs text-[#77777F] line-clamp-3 leading-relaxed">
-                  {currentMatchup.itemA.synopsis}
-                </p>
-
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    className={`w-full py-3 rounded-xl font-semibold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                      selectedInCurrent === currentMatchup.itemA.id
-                        ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_20px_rgba(197,164,109,0.4)]"
-                        : "bg-[#222228] text-[#EDEAE3] group-hover:bg-[#C5A46D] group-hover:text-[#09090B]"
-                    }`}
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>
-                      {selectedInCurrent === currentMatchup.itemA.id ? "Selected Preference" : "Choose This Title"}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* CONTENDER B */}
-            <div
-              onClick={() => handleVote(currentMatchup.itemB.id)}
-              className={`group relative rounded-2xl overflow-hidden bg-[#17171B] border transition-all duration-300 cursor-pointer flex flex-col justify-between ${
-                selectedInCurrent === currentMatchup.itemB.id
-                  ? "border-[#C5A46D] shadow-[0_0_40px_rgba(197,164,109,0.35)] scale-[1.02]"
-                  : "border-white/10 hover:border-white/30 hover:scale-[1.01]"
-              }`}
-            >
-              <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full overflow-hidden bg-[#09090B]">
-                <Image
-                  src={currentMatchup.itemB.backdropUrl || currentMatchup.itemB.posterUrl}
-                  alt={currentMatchup.itemB.title}
-                  fill
-                  className="object-cover group-hover:scale-105 transition-transform duration-500 opacity-80"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#17171B] via-transparent to-black/40" />
-
-                <div className="absolute top-4 left-4 flex items-center gap-1 px-3 py-1 rounded-full bg-[#09090B]/80 backdrop-blur-md border border-white/10 text-xs font-semibold text-[#C5A46D]">
-                  <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
-                  <span>{currentMatchup.itemB.communityRating}</span>
-                </div>
-
-                <div className="absolute top-4 right-4 px-2.5 py-1 rounded-md bg-[#09090B]/80 text-[10px] font-mono uppercase text-[#EDEAE3] border border-white/10">
-                  {currentMatchup.itemB.type}
-                </div>
-              </div>
-
-              <div className="p-6 space-y-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs text-[#77777F]">
-                    <span>{currentMatchup.itemB.year}</span>
-                    <span>•</span>
-                    <span>{currentMatchup.itemB.genres.slice(0, 2).join(", ")}</span>
-                  </div>
-                  <h3 className="font-cinzel text-xl sm:text-2xl font-bold text-[#EDEAE3] group-hover:text-[#C5A46D] transition-colors">
-                    {currentMatchup.itemB.title}
-                  </h3>
-                  {currentMatchup.itemB.tagline && (
-                    <p className="text-xs italic text-[#C5A46D]/80">
-                      &ldquo;{currentMatchup.itemB.tagline}&rdquo;
-                    </p>
-                  )}
-                </div>
-
-                <p className="text-xs text-[#77777F] line-clamp-3 leading-relaxed">
-                  {currentMatchup.itemB.synopsis}
-                </p>
-
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    className={`w-full py-3 rounded-xl font-semibold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                      selectedInCurrent === currentMatchup.itemB.id
-                        ? "bg-[#C5A46D] text-[#09090B] shadow-[0_0_20px_rgba(197,164,109,0.4)]"
-                        : "bg-[#222228] text-[#EDEAE3] group-hover:bg-[#C5A46D] group-hover:text-[#09090B]"
-                    }`}
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>
-                      {selectedInCurrent === currentMatchup.itemB.id ? "Selected Preference" : "Choose This Title"}
-                    </span>
-                  </button>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setPage((p) => p + 1)}
+                className="px-4 py-2.5 rounded-lg bg-[#791B24] hover:bg-[#8E202B] text-white text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer transition-colors"
+              >
+                <span>Load Next Batch</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  seenPairsRef.current.clear();
+                  setPage(1);
+                  loadMatchups(filterType, 1, selectedCategory);
+                }}
+                className="px-4 py-2.5 rounded-lg bg-[#24272B] hover:bg-[#2F3338] text-[#E4E5E7] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Fresh Shuffle</span>
+              </button>
             </div>
           </div>
-        </div>
-      ) : sessionCompleted ? (
-        /* SESSION COMPLETION SUMMARY */
-        <div className="p-8 sm:p-12 rounded-3xl bg-[#17171B] border border-white/10 text-center space-y-6 max-w-2xl mx-auto">
-          <div className="w-16 h-16 rounded-full bg-[#C5A46D]/20 border border-[#C5A46D] flex items-center justify-center mx-auto text-[#C5A46D]">
-            <Award className="w-8 h-8" />
-          </div>
-
-          <div className="space-y-2">
-            <h2 className="font-cinzel text-2xl sm:text-3xl font-bold text-[#EDEAE3]">
-              COMPARISON ARENA COMPLETED
-            </h2>
-            <p className="text-sm text-[#77777F]">
-              Your choices have been decrypted and merged into your Taste Analysis.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-            <button
-              onClick={loadNextBatch}
-              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider hover:bg-[#DFCA9F] transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Next Matchup Bracket</span>
-            </button>
-
-            <button
-              onClick={restartSession}
-              className="w-full sm:w-auto px-6 py-3 rounded-xl border border-white/10 bg-[#222228] text-xs font-semibold text-[#EDEAE3] uppercase tracking-wider hover:bg-[#303038] transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Replay This Bracket</span>
-            </button>
-
-            <Link
-              href="/taste-analysis"
-              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-transparent border border-[#C5A46D]/40 text-[#C5A46D] text-xs font-semibold uppercase tracking-wider hover:bg-[#C5A46D]/10 transition-all flex items-center justify-center gap-2"
-            >
-              <span>View Taste Profile</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="p-12 rounded-3xl bg-[#17171B] border border-white/8 text-center space-y-4 max-w-lg mx-auto">
-          <div className="w-12 h-12 rounded-full bg-[#C5A46D]/15 border border-[#C5A46D]/30 flex items-center justify-center mx-auto text-[#C5A46D]">
-            <RotateCcw className="w-5 h-5" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="font-cinzel text-lg font-bold text-[#EDEAE3]">
-              {loadError ? "Calibration Notice" : "No Contenders Available"}
-            </h3>
-            <p className="text-xs text-[#77777F] leading-relaxed">
-              {loadError || "No title pairings match this filter. Try switching categories or retrying the calibration."}
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <button
-              onClick={() => loadMatchups(filterType, page)}
-              className="px-5 py-2.5 rounded-xl bg-[#C5A46D] text-[#09090B] text-xs font-semibold uppercase tracking-wider hover:bg-[#DFCA9F] transition-all cursor-pointer flex items-center gap-2"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Retry Contender Calibration</span>
-            </button>
-            <button
-              onClick={() => setFilterType(filterType === "tv" ? "movie" : "tv")}
-              className="px-5 py-2.5 rounded-xl border border-white/10 bg-[#222228] text-xs font-semibold text-[#EDEAE3] uppercase tracking-wider hover:bg-[#303038] transition-all cursor-pointer"
-            >
-              {filterType === "tv" ? "Switch to Movie vs Movie" : "Switch to TV vs TV"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Choice History and Preference Insights */}
-      {thisOrThatVotes.length > 0 && !sessionCompleted && (
-        <div className="p-6 rounded-2xl bg-[#17171B]/60 border border-white/5 flex items-center justify-between text-xs text-[#77777F]">
-          <span>
-            Logged <strong className="text-[#EDEAE3]">{thisOrThatVotes.length}</strong> head-to-head decisions across categories.
-          </span>
-          <button
-            onClick={() => {
-              clearThisOrThatHistory();
-              fetch("/api/user/this-or-that", { method: "DELETE" }).catch(() => {});
-            }}
-            className="hover:text-[#EDEAE3] underline transition-colors cursor-pointer"
-          >
-            Clear History
-          </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

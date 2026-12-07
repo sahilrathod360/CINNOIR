@@ -8,7 +8,14 @@ import {
   PersonCreditItem,
   PersonDetails,
   EpisodeSearchResult,
+  ThisOrThatItem,
 } from "@/types";
+import {
+  CATEGORY_MAP,
+  ThisOrThatCategory,
+  buildValidatedMatchups,
+  normalizeCategory,
+} from "@/lib/thisOrThatPairing";
 
 const universalSearchCache = new Map<
   string,
@@ -2166,85 +2173,68 @@ export const MediaDataService = {
    */
   async getThisOrThatMatchups(
     type: "all" | "movie" | "tv" = "all",
-    page: number = 1
+    page: number = 1,
+    rawCategory: string = "All"
   ): Promise<any[]> {
     const isTV = type === "tv";
     const isMovie = type === "movie";
+    const category: ThisOrThatCategory = normalizeCategory(rawCategory);
+    const catCfg = category !== "All" ? CATEGORY_MAP[category] : null;
+
+    const movieParams: Record<string, string | number> = {
+      page,
+      sort_by: "vote_average.desc",
+      "vote_count.gte": catCfg?.keywordIds ? 150 : 500,
+      with_genres: catCfg ? catCfg.movieGenreIds.join("|") : "18|53|878|80|28|35|27|10749|9648",
+    };
+    if (catCfg?.keywordIds?.length) {
+      movieParams.with_keywords = catCfg.keywordIds.join("|");
+    }
+
+    const tvParams: Record<string, string | number> = {
+      page,
+      sort_by: "vote_average.desc",
+      "vote_count.gte": catCfg?.keywordIds ? 80 : 250,
+      with_genres: catCfg ? catCfg.tvGenreIds.join("|") : "18|80|9648|10765|10759|35",
+    };
+    if (catCfg?.keywordIds?.length) {
+      tvParams.with_keywords = catCfg.keywordIds.join("|");
+    }
 
     const [topMovies, topTVs] = await Promise.all([
       !isTV
-        ? fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
-            page,
-            sort_by: "vote_average.desc",
-            "vote_count.gte": 800,
-            with_genres: "18|53|878|80|28",
-          })
+        ? fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", movieParams)
         : Promise.resolve(null),
       !isMovie
-        ? fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/discover/tv", {
-            page,
-            sort_by: "vote_average.desc",
-            "vote_count.gte": 400,
-            with_genres: "18|80|9648|10765",
-          })
+        ? fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/discover/tv", tvParams)
         : Promise.resolve(null),
     ]);
 
-    const normalizedMovies = (topMovies?.results || [])
+    const toPairItem = (m: MediaItem): ThisOrThatItem => ({
+      id: m.id,
+      type: m.type,
+      title: m.title,
+      year: m.releaseYear,
+      posterUrl: m.posterUrl,
+      backdropUrl: m.backdropUrl || m.posterUrl,
+      communityRating: m.communityRating,
+      genres: m.genres,
+      synopsis: m.synopsis,
+      highlights: m.genres.slice(0, 3),
+    });
+
+    const moviePool = (topMovies?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && m.backdropUrl));
+      .filter((m) => Boolean(m.posterUrl && m.backdropUrl))
+      .map(toPairItem);
 
-    const normalizedTVs = (topTVs?.results || [])
+    const tvPool = (topTVs?.results || [])
       .map((t) => normalizeTMDBTV(t))
-      .filter((t) => Boolean(t.posterUrl && t.backdropUrl));
+      .filter((t) => Boolean(t.posterUrl && t.backdropUrl))
+      .map(toPairItem);
 
-    const pairSameType = (list: MediaItem[]) => {
-      // Group by primary genre so contenders are meaningfully comparable
-      const sorted = [...list].sort((a, b) => (a.genres[0] || "").localeCompare(b.genres[0] || ""));
-      const out: any[] = [];
-      for (let i = 0; i < sorted.length - 1; i += 2) {
-        const a = sorted[i];
-        const b = sorted[i + 1];
-        if (!a || !b || a.type !== b.type) continue;
-        const sharedGenre = a.genres.find((g) => b.genres.includes(g)) || a.genres[0] || "Cinema";
-        out.push({
-          id: `matchup-${a.id}-vs-${b.id}`,
-          category: `${sharedGenre} · ${a.type === "tv" ? "TV Series" : "Feature Film"}`,
-          itemA: {
-            id: a.id,
-            title: a.title,
-            type: a.type,
-            year: a.releaseYear,
-            posterUrl: a.posterUrl,
-            backdropUrl: a.backdropUrl || a.posterUrl,
-            genres: a.genres,
-            communityRating: a.communityRating,
-            tagline: a.tagline || "",
-            synopsis: a.synopsis,
-            highlights: [...a.themes, ...a.storytellingPreferences].slice(0, 3),
-          },
-          itemB: {
-            id: b.id,
-            title: b.title,
-            type: b.type,
-            year: b.releaseYear,
-            posterUrl: b.posterUrl,
-            backdropUrl: b.backdropUrl || b.posterUrl,
-            genres: b.genres,
-            communityRating: b.communityRating,
-            tagline: b.tagline || "",
-            synopsis: b.synopsis,
-            highlights: [...b.themes, ...b.storytellingPreferences].slice(0, 3),
-          },
-        });
-      }
-      return out;
-    };
-
-    const movieMatchups = type === "tv" ? [] : pairSameType(normalizedMovies);
-    const tvMatchups = type === "movie" ? [] : pairSameType(normalizedTVs);
-    const matchups: any[] = [...movieMatchups, ...tvMatchups];
-    return matchups.slice(0, 10);
+    const pool = type === "tv" ? tvPool : type === "movie" ? moviePool : [...moviePool, ...tvPool];
+    return buildValidatedMatchups(pool, category, new Set(), 10);
   },
 
   /**

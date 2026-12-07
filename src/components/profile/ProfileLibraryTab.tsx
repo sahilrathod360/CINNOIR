@@ -95,6 +95,7 @@ export default function ProfileLibraryTab({
   const [allItems, setAllItems] = useState<UserLibraryItem[]>([]);
   const [stats, setStats] = useState({
     totalItems: 0,
+    totalWatchedMovies: 0,
     totalWatched: 0,
     totalWatchedTV: 0,
     totalRatings: 0,
@@ -579,7 +580,7 @@ export default function ProfileLibraryTab({
           {/* Status Category Pills */}
           <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#17171B] border border-white/8 overflow-x-auto no-scrollbar max-w-full min-w-0">
             {[
-              { id: "watched", label: `Watched (${stats.totalWatched + (stats.totalWatchedTV || 0)})` },
+              { id: "watched", label: `Watched (${stats.totalWatched})` },
               { id: "all", label: `All (${stats.totalItems})` },
               { id: "reviews", label: `Reviews (${stats.totalReviews})` },
               { id: "watchlist", label: `Watchlist (${stats.totalWatchlist})` },
@@ -592,10 +593,10 @@ export default function ProfileLibraryTab({
                   setStatusFilter(cat.id as any);
                   setPage(1);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
                   statusFilter === cat.id
-                    ? "bg-[#C5A46D] text-[#09090B] font-bold shadow-sm"
-                    : "text-[#77777F] hover:text-[#EDEAE3]"
+                    ? "bg-[#791B24] text-white font-semibold shadow-sm"
+                    : "text-[#92979E] hover:text-[#E4E5E7]"
                 }`}
               >
                 {cat.label}
@@ -622,8 +623,8 @@ export default function ProfileLibraryTab({
                   }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     mediaTypeFilter === mt.id
-                      ? "bg-[#C5A46D] text-[#09090B]"
-                      : "text-[#77777F] hover:text-[#EDEAE3]"
+                      ? "bg-[#24272B] text-[#E4E5E7]"
+                      : "text-[#92979E] hover:text-[#E4E5E7]"
                   }`}
                 >
                   {mt.label}
@@ -632,7 +633,7 @@ export default function ProfileLibraryTab({
             </div>
 
             <div className="relative min-w-[180px] flex-1 sm:flex-initial">
-              <Search className="w-3.5 h-3.5 text-[#77777F] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-[#92979E] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
@@ -641,16 +642,16 @@ export default function ProfileLibraryTab({
                   setPage(1);
                 }}
                 placeholder="Title, original, director, actor..."
-                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]/60"
+                className="w-full pl-8 pr-3 py-2 rounded-lg bg-[#111214] border border-white/[0.08] text-xs text-[#E4E5E7] placeholder-[#92979E]/70 focus:outline-none focus:border-white/25"
               />
             </div>
 
             <button
               type="button"
               onClick={() => setShowMobileFilters((p) => !p)}
-              className="lg:hidden px-3 py-2 rounded-xl bg-[#17171B] border border-white/10 text-xs text-[#EDEAE3] flex items-center gap-1.5 cursor-pointer"
+              className="lg:hidden px-3 py-2 rounded-lg bg-[#111214] border border-white/[0.08] text-xs text-[#E4E5E7] flex items-center gap-1.5 cursor-pointer"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#C5A46D]" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#A62633]" />
               <span>Filters{activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}</span>
             </button>
           </div>
