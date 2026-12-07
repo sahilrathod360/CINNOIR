@@ -86,15 +86,19 @@ export class WatchedExclusionEngine {
       const cleanId = String(id).toLowerCase().trim();
       this.excludedKeys.add(cleanId);
 
-      // If ID has numeric TMDB format e.g. "tmdb-movie-550" or "550"
+      // If ID has numeric TMDB format e.g. "tmdb-movie-550", "tmdb-tv-84105", or "550"
       const numMatch = cleanId.match(/\d+/);
       if (numMatch) {
         const tmdbNum = parseInt(numMatch[0], 10);
         if (tmdbNum > 0) {
-          this.excludedTmdbIds.add(tmdbNum);
-          this.excludedKeys.add(`tmdb:${tmdbNum}`);
-          this.excludedKeys.add(`tmdb:movie:${tmdbNum}`);
-          this.excludedKeys.add(`tmdb:tv:${tmdbNum}`);
+          if (cleanId.startsWith("tmdb-tv-") || cleanId.startsWith("tv-")) {
+            this.excludedKeys.add(`tmdb:tv:${tmdbNum}`);
+          } else if (cleanId.startsWith("tmdb-movie-") || cleanId.startsWith("movie-") || cleanId.startsWith("m-")) {
+            this.excludedKeys.add(`tmdb:movie:${tmdbNum}`);
+          } else {
+            this.excludedTmdbIds.add(tmdbNum);
+            this.excludedKeys.add(`tmdb:${tmdbNum}`);
+          }
         }
       }
     }
@@ -179,9 +183,18 @@ export class WatchedExclusionEngine {
     originalTitle?: string;
     releaseYear?: number;
   }): boolean {
-    // Check 1: TMDB ID direct match
-    if (candidate.tmdbId && this.excludedTmdbIds.has(candidate.tmdbId)) {
-      return true;
+    // Check 1: Typed TMDB ID match (never collide movie and TV numeric IDs)
+    const candidateType = candidate.type || candidate.mediaType;
+    if (candidate.tmdbId) {
+      if (candidateType && this.excludedKeys.has(`tmdb:${candidateType}:${candidate.tmdbId}`)) {
+        return true;
+      }
+      if (!candidateType && this.excludedTmdbIds.has(candidate.tmdbId)) {
+        return true;
+      }
+      if (this.excludedTmdbIds.has(candidate.tmdbId) && this.excludedKeys.has(`tmdb:${candidate.tmdbId}`)) {
+        return true;
+      }
     }
 
     // Check 2: Direct string ID match

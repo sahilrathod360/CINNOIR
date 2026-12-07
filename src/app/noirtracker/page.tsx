@@ -441,7 +441,7 @@ export default function NoirTrackerPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => setAddTrackerModalOpen(true)}
-            className="px-5 py-3 rounded-xl bg-gradient-to-r from-[#DFCA9F] to-[#C5A46D] text-[#09090B] font-semibold text-xs tracking-wider uppercase hover:shadow-[0_0_25px_rgba(197,164,109,0.35)] transition-all flex items-center gap-2 cursor-pointer"
+            className="px-5 py-3 rounded-xl bg-[#791B24] hover:bg-[#96232E] text-[#E4E5E7] font-semibold text-xs tracking-wider uppercase hover:shadow-[0_0_25px_rgba(197,164,109,0.35)] transition-all flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>Track New Title</span>
@@ -479,7 +479,7 @@ export default function NoirTrackerPage() {
           <span className="text-[10px] uppercase font-mono tracking-wider text-[#77777F] block">
             Scheduled Air Dates
           </span>
-          <span className="font-cinzel text-xl sm:text-2xl font-bold text-[#DFCA9F] mt-0.5 block">
+          <span className="font-cinzel text-xl sm:text-2xl font-bold text-[#E4E5E7] mt-0.5 block">
             {liveEpisodes.length} Airing Soon
           </span>
         </div>
@@ -532,7 +532,7 @@ export default function NoirTrackerPage() {
                 <button
                   type="button"
                   onClick={() => setAddTrackerModalOpen(true)}
-                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#C5A46D] to-[#DFCA9F] text-[#09090B] font-semibold text-xs tracking-wider uppercase transition-all shadow-[0_0_20px_rgba(197,164,109,0.3)] hover:opacity-95 flex items-center gap-2 cursor-pointer"
+                  className="px-6 py-3 rounded-xl bg-[#791B24] hover:bg-[#96232E] text-[#E4E5E7] font-semibold text-xs tracking-wider uppercase transition-all shadow-[0_0_20px_rgba(197,164,109,0.3)] hover:opacity-95 flex items-center gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>+ Track Your First Title</span>
@@ -597,7 +597,7 @@ export default function NoirTrackerPage() {
                                 <h4 className="font-cinzel text-lg font-bold text-[#EDEAE3] truncate">
                                   {media.title}
                                 </h4>
-                                <div className="text-xs font-semibold text-[#DFCA9F] truncate">
+                                <div className="text-xs font-semibold text-[#E4E5E7] truncate">
                                   &quot;{next.episodeTitle}&quot;
                                 </div>
                                 <p className="text-[11px] text-[#77777F] line-clamp-2 leading-relaxed">
@@ -616,7 +616,7 @@ export default function NoirTrackerPage() {
                               </div>
                               <div className="w-full h-1.5 rounded-full bg-[#09090B] overflow-hidden">
                                 <div
-                                  className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D]"
+                                  className="h-full bg-[#791B24]"
                                   style={{ width: `${progress.percentage}%` }}
                                 />
                               </div>
@@ -848,7 +848,7 @@ export default function NoirTrackerPage() {
                               </span>
                               <div className="hidden sm:block w-24 h-1.5 rounded-full bg-[#09090B] overflow-hidden">
                                 <div
-                                  className="h-full bg-gradient-to-r from-[#8E6E3A] to-[#C5A46D] transition-all duration-300"
+                                  className="h-full bg-[#791B24] transition-all duration-300"
                                   style={{ width: `${seasonPercentage}%` }}
                                 />
                               </div>

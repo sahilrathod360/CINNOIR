@@ -5,15 +5,17 @@
 [data-theme="cinnoir-dark"],
 [data-theme="cinema"],
 [data-theme="midnight"] {
-  --bg-primary: #0B090A;
-  --bg-surface: #141012;
-  --bg-surface-elevated: #1F181B;
-  --accent: #C84B5B;
-  --accent-hover: #DF6A78;
-  --accent-fg: #FFFFFF;
-  --ivory: #F2ECE4;
-  --silver: #9A8F94;
-  --atmosphere-glow: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(200, 75, 91, 0.10), transparent 70%);
+  --bg-primary: #08090A;
+  --bg-surface: #111214;
+  --bg-surface-elevated: #1A1D21;
+  --border-gunmetal: #24272B;
+  --accent: #A62633;
+  --accent-deep: #791B24;
+  --accent-hover: #BF3140;
+  --accent-fg: #E4E5E7;
+  --ivory: #E4E5E7;
+  --silver: #92979E;
+  --atmosphere-glow: radial-gradient(ellipse 75% 45% at 50% -10%, rgba(121, 27, 36, 0.16), transparent 70%);
   color-scheme: dark;
 }
 
@@ -96,6 +98,62 @@ body,
 .bg-\[\#141418\],
 .bg-\[\#17171B\] {
   background-color: var(--bg-surface);
+}
+
+/* ================= ANIMATED CINNOIR WORDMARK ================= */
+@keyframes cinnoirLetterSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(65%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cinnoirLightSweep {
+  0% {
+    background-position: 160% 50%;
+  }
+  100% {
+    background-position: -60% 50%;
+  }
+}
+
+.cinnoir-wm-letter {
+  background-image: linear-gradient(
+    115deg,
+    #92979e 0%,
+    #e4e5e7 32%,
+    #ffffff 48%,
+    #e4e5e7 62%,
+    #92979e 100%
+  );
+  background-size: 240% 100%;
+  background-position: 100% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation:
+    cinnoirLetterSlide 480ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    cinnoirLightSweep 1100ms cubic-bezier(0.22, 1, 0.36, 1) 260ms 1 forwards;
+  transition: transform 240ms ease, letter-spacing 240ms ease, filter 240ms ease;
+}
+
+.cinnoir-wordmark:hover .cinnoir-wm-letter {
+  background-position: -40% 50%;
+  filter: brightness(1.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cinnoir-wm-letter {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    background-position: 50% 50%;
+    transition: none;
+  }
 }
 
 /* ================= AMOLED BLACK OVERRIDES ================= */

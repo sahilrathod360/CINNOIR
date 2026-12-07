@@ -168,12 +168,18 @@ export async function removeMediaFromWatchlist(
 ): Promise<void> {
   const candidateIds = new Set<string>([mediaId]);
   const resolvedTmdb = tmdbId ?? parseTmdbNumericId(mediaId);
+  const isTv = /^tmdb-tv-|^tv-/i.test(mediaId);
+  const isMovie = /^tmdb-movie-|^movie-|^m-/i.test(mediaId);
   if (resolvedTmdb) {
-    candidateIds.add(String(resolvedTmdb));
-    candidateIds.add(`tmdb-movie-${resolvedTmdb}`);
-    candidateIds.add(`tmdb-tv-${resolvedTmdb}`);
-    candidateIds.add(`m-${resolvedTmdb}`);
-    candidateIds.add(`tv-${resolvedTmdb}`);
+    if (isTv) {
+      candidateIds.add(`tmdb-tv-${resolvedTmdb}`);
+      candidateIds.add(`tv-${resolvedTmdb}`);
+    } else if (isMovie) {
+      candidateIds.add(`tmdb-movie-${resolvedTmdb}`);
+      candidateIds.add(`m-${resolvedTmdb}`);
+    } else {
+      candidateIds.add(String(resolvedTmdb));
+    }
   }
 
   const ids = Array.from(candidateIds);

@@ -304,24 +304,6 @@ export default function TVDetailClient({
     if (status === "watched") {
       cacheMedia(show);
       setWatchlistStatus(show.id, "watched");
-      try {
-        await fetch("/api/user/watchlist", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mediaId: show.id,
-            status: "watched",
-            tmdbId: show.tmdbId,
-            mediaType: "tv",
-            title: show.title,
-            releaseYear: show.releaseYear,
-            posterPath: show.posterUrl,
-            backdropPath: show.backdropUrl,
-          }),
-        });
-      } catch {
-        // Optimistic update
-      }
       return;
     }
 

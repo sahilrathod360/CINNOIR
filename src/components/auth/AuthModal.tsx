@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { X, Lock, Mail, User, Sparkles, Loader2, AlertCircle, ArrowLeft, CheckCircle2, Clock } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import CinnoirWordmark from "@/components/brand/CinnoirWordmark";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -184,12 +185,11 @@ export default function AuthModal({
 
         <div className="p-6 sm:p-8 space-y-6">
           {/* Header */}
-          <div className="text-center space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C5A46D]/10 border border-[#C5A46D]/20 text-[#C5A46D] text-[11px] font-mono tracking-wider mb-1">
-              <Sparkles className="w-3 h-3" />
-              <span>CURATOR PASSPORT</span>
+          <div className="text-center space-y-2">
+            <div className="flex justify-center pb-1">
+              <CinnoirWordmark size="md" />
             </div>
-            <h2 className="font-cinzel text-2xl font-bold tracking-wider text-[#EDEAE3]">
+            <h2 className="font-sans text-2xl font-bold tracking-tight text-[#E4E5E7]">
               {mode === "recover"
                 ? "Recover Password"
                 : mode === "signup"

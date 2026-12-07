@@ -60,68 +60,68 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
       ref={stageRef}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      className="relative overflow-hidden border-b border-white/8 bg-[#09090B]"
+      className="relative overflow-hidden border-b border-[#24272B] bg-[#08090A]"
     >
-      {/* Interactive Atmospheric Lighting */}
+      {/* Interactive Atmospheric Lighting (Controlled Blood Red & Gunmetal) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-opacity duration-500"
         style={{
-          background: `radial-gradient(620px circle at ${tilt.glowX}% ${tilt.glowY}%, rgba(200, 75, 91, 0.14), rgba(212, 180, 131, 0.05) 38%, transparent 72%)`,
+          background: `radial-gradient(620px circle at ${tilt.glowX}% ${tilt.glowY}%, rgba(121, 27, 36, 0.22), rgba(36, 39, 43, 0.12) 40%, transparent 72%)`,
         }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,255,255,0.03),transparent_55%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(228,229,231,0.03),transparent_55%)]"
       />
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left: Brand & Value Proposition */}
           <div className="lg:col-span-6 space-y-5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#131317] border border-white/10 text-[11px] font-medium tracking-wider uppercase text-[#D4B483]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#C84B5B]" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-[#111214] border border-[#24272B] text-[11px] font-medium tracking-wider uppercase text-[#92979E]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#791B24]" />
               <span>CINNOIR · Personal Cinema Intelligence</span>
             </div>
 
-            <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#F2ECE4] leading-[1.08]">
+            <h1 className="font-sans text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#E4E5E7] leading-[1.08]">
               Discover, track, and connect through cinema.
             </h1>
 
-            <p className="text-sm sm:text-base text-[#9A8F94] leading-relaxed max-w-xl">
+            <p className="text-sm sm:text-base text-[#92979E] leading-relaxed max-w-xl">
               Build your private film and television vault, rate individual seasons, track live releases in NOIRTRACKER, and uncover recommendations calibrated to your actual taste.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
                 href="/find-my-type"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#C84B5B] hover:bg-[#DF6A78] text-white text-sm font-semibold transition-colors"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#791B24] hover:bg-[#96232E] text-[#E4E5E7] text-sm font-semibold transition-colors"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Find My Type</span>
               </Link>
               <Link
                 href="/discover"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#16161B] hover:bg-[#1E1E25] border border-white/12 text-[#F2ECE4] text-sm font-medium transition-colors"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#111214] hover:bg-[#1A1D21] border border-[#24272B] text-[#E4E5E7] text-sm font-medium transition-colors"
               >
-                <Compass className="w-4 h-4 text-[#D4B483]" />
+                <Compass className="w-4 h-4 text-[#92979E]" />
                 <span>Explore Catalogue</span>
               </Link>
             </div>
 
             {/* Compact Feature Strip */}
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-white/8 max-w-lg">
+            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#24272B] max-w-lg">
               <div>
-                <div className="text-xs font-semibold text-[#F2ECE4]">Season Ratings</div>
-                <div className="text-[11px] text-[#8E8E98] mt-0.5">Rate each season independently</div>
+                <div className="text-xs font-semibold text-[#E4E5E7]">Season Ratings</div>
+                <div className="text-[11px] text-[#92979E] mt-0.5">Rate each season independently</div>
               </div>
               <div>
-                <div className="text-xs font-semibold text-[#F2ECE4]">NOIRTRACKER</div>
-                <div className="text-[11px] text-[#8E8E98] mt-0.5">Episodes &amp; release countdowns</div>
+                <div className="text-xs font-semibold text-[#E4E5E7]">NOIRTRACKER</div>
+                <div className="text-[11px] text-[#92979E] mt-0.5">Episodes &amp; release countdowns</div>
               </div>
               <div>
-                <div className="text-xs font-semibold text-[#F2ECE4]">Taste DNA</div>
-                <div className="text-[11px] text-[#8E8E98] mt-0.5">Real-history personalisation</div>
+                <div className="text-xs font-semibold text-[#E4E5E7]">Taste DNA</div>
+                <div className="text-[11px] text-[#92979E] mt-0.5">Real-history personalisation</div>
               </div>
             </div>
           </div>
@@ -129,7 +129,7 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
           {/* Right: 3D Interactive Spotlight Stage */}
           <div className="lg:col-span-6">
             <div
-              className="relative rounded-2xl overflow-hidden bg-[#121216] border border-white/12 shadow-[0_24px_64px_rgba(0,0,0,0.75)] transition-transform duration-300 ease-out"
+              className="relative rounded-2xl overflow-hidden bg-[#111214] border border-[#24272B] shadow-[0_24px_64px_rgba(0,0,0,0.85)] transition-transform duration-300 ease-out"
               style={
                 reducedMotion
                   ? undefined
@@ -159,12 +159,12 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
 
                 {/* Top Meta Badge */}
                 <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 z-10">
-                  <span className="px-2.5 py-1 rounded-md bg-black/70 backdrop-blur-md border border-white/10 text-[11px] font-medium uppercase tracking-wider text-[#F2ECE4]">
+                  <span className="px-2.5 py-1 rounded-md bg-[#08090A]/80 backdrop-blur-md border border-[#24272B] text-[11px] font-medium uppercase tracking-wider text-[#E4E5E7]">
                     {active.type === "tv" ? "Featured Series" : "Featured Film"}
                   </span>
                   {active.communityRating > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-black/70 backdrop-blur-md border border-white/10 text-xs font-mono font-semibold text-[#D4B483]">
-                      <Star className="w-3 h-3 fill-[#D4B483]" />
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#08090A]/80 backdrop-blur-md border border-[#24272B] text-xs font-mono font-semibold text-[#E4E5E7]">
+                      <Star className="w-3 h-3 fill-[#E4E5E7]" />
                       {active.communityRating.toFixed(1)}
                     </span>
                   )}
@@ -174,7 +174,7 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
                 <div className="absolute bottom-4 left-4 right-4 flex items-end gap-4 z-10">
                   <Link
                     href={detailHref}
-                    className="hidden sm:block relative w-20 aspect-[2/3] rounded-lg overflow-hidden border border-white/20 shrink-0 shadow-xl"
+                    className="hidden sm:block relative w-20 aspect-[2/3] rounded-lg overflow-hidden border border-[#24272B] shrink-0 shadow-xl"
                   >
                     <Image
                       src={active.posterUrl}
@@ -186,21 +186,21 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
                   </Link>
 
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] font-mono text-[#D4B483]">
-                      <span>{active.releaseYear || "TBA"}</span>
+                    <div className="flex items-center gap-2 text-[11px] font-mono text-[#92979E]">
+                      <span className="text-[#E4E5E7]">{active.releaseYear || "TBA"}</span>
                       {active.genres?.slice(0, 2).map((g) => (
-                        <span key={g} className="text-[#9A8F94]">
+                        <span key={g}>
                           · {g}
                         </span>
                       ))}
                     </div>
                     <Link href={detailHref} className="block group">
-                      <h2 className="text-lg sm:text-xl font-bold text-[#F2ECE4] group-hover:text-[#D4B483] transition-colors truncate">
+                      <h2 className="text-lg sm:text-xl font-bold text-[#E4E5E7] group-hover:text-white transition-colors truncate">
                         {active.title}
                       </h2>
                     </Link>
                     {active.synopsis && (
-                      <p className="text-xs text-[#C8C3BE] line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-[#92979E] line-clamp-2 leading-relaxed">
                         {active.synopsis}
                       </p>
                     )}
@@ -208,7 +208,7 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
 
                   <Link
                     href={detailHref}
-                    className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-white/10 hover:bg-[#C84B5B] border border-white/15 text-xs font-semibold text-[#F2ECE4] transition-colors"
+                    className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#111214]/90 hover:bg-[#791B24] border border-[#24272B] text-xs font-semibold text-[#E4E5E7] transition-colors"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
                     <span className="hidden sm:inline">Open</span>
@@ -219,7 +219,7 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
 
               {/* Slide Selector Bar */}
               {items.length > 1 && (
-                <div className="px-4 py-2.5 bg-[#111115] border-t border-white/8 flex items-center justify-between gap-3">
+                <div className="px-4 py-2.5 bg-[#08090A] border-t border-[#24272B] flex items-center justify-between gap-3">
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     {items.map((item, idx) => (
                       <button
@@ -228,15 +228,15 @@ export default function CinemaHeroStage({ items }: CinemaHeroStageProps) {
                         onClick={() => setActiveIndex(idx)}
                         className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                           idx === activeIndex
-                            ? "bg-[#C84B5B]/20 text-[#F2ECE4] border border-[#C84B5B]/50"
-                            : "text-[#8E8E98] hover:text-[#F2ECE4]"
+                            ? "bg-[#791B24] text-[#E4E5E7] border border-[#791B24]"
+                            : "text-[#92979E] hover:text-[#E4E5E7]"
                         }`}
                       >
                         {item.title}
                       </button>
                     ))}
                   </div>
-                  <span className="text-[10px] font-mono text-[#77777F] shrink-0">
+                  <span className="text-[10px] font-mono text-[#92979E] shrink-0">
                     0{activeIndex + 1}/0{items.length}
                   </span>
                 </div>

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { resolveCanonicalMediaIdentity } from "@/lib/mediaIdentity";
 import {
   StarRatingValue,
   WatchlistStatus,
@@ -806,10 +807,21 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
         });
 
         if (get().currentUser) {
+          const media = get().mediaCatalog[mediaId];
+          const identity = resolveCanonicalMediaIdentity(mediaId, media?.type, media?.tmdbId);
           fetch("/api/user/ratings", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mediaId, rating }),
+            body: JSON.stringify({
+              mediaId,
+              rating,
+              mediaType: identity.mediaType,
+              ...(identity.tmdbId ? { tmdbId: identity.tmdbId } : {}),
+              ...(media?.title ? { title: media.title } : {}),
+              ...(media?.releaseYear ? { releaseYear: media.releaseYear } : {}),
+              ...(media?.posterUrl ? { posterPath: media.posterUrl } : {}),
+              ...(media?.backdropUrl ? { backdropPath: media.backdropUrl } : {}),
+            }),
           })
             .then(async (response) => {
               if (!response.ok) {
@@ -913,14 +925,15 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
             };
           });
           if (get().currentUser) {
+            const identity = resolveCanonicalMediaIdentity(mediaId, media?.type, media?.tmdbId);
             fetch("/api/user/watchlist", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 mediaId,
                 status: "watched",
-                ...(media?.tmdbId ? { tmdbId: media.tmdbId } : {}),
-                ...(media?.type ? { mediaType: media.type } : {}),
+                mediaType: identity.mediaType,
+                ...(identity.tmdbId ? { tmdbId: identity.tmdbId } : {}),
                 ...(media?.title ? { title: media.title } : {}),
                 ...(media?.releaseYear ? { releaseYear: media.releaseYear } : {}),
                 ...(media?.posterUrl ? { posterPath: media.posterUrl } : {}),

@@ -1,5 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { MediaDataService, parseIdFromSlug } from "@/services/tmdb";
+import { MediaDataService } from "@/services/tmdb";
+import { resolveCanonicalMediaIdentity } from "@/lib/mediaIdentity";
 
 export interface SyncLibraryItemOptions {
   userId: string;
@@ -22,8 +23,9 @@ export interface SyncLibraryItemOptions {
 }
 
 /**
- * Synchronizes library changes across legacy tables and the central `user_library_items` table.
- * Ensures single source of truth across Detail pages, Profile, Library, and NOIRTRACKER.
+ * Synchronizes library changes to the central `user_library_items` table
+ * using strict canonical media identity (`provider + mediaType + tmdbId`).
+ * Never defaults a `tmdb-tv-*` item to `"movie"`.
  */
 export async function syncLibraryItem(
   supabase: SupabaseClient,
@@ -32,7 +34,6 @@ export async function syncLibraryItem(
   const {
     userId,
     mediaId,
-    mediaType = "movie",
     isWatched,
     inWatchlist,
     rating,
@@ -42,7 +43,10 @@ export async function syncLibraryItem(
     watchedDate,
   } = options;
 
-  let tmdbId = options.tmdbId ?? parseIdFromSlug(mediaId);
+  const identity = resolveCanonicalMediaIdentity(mediaId, options.mediaType, options.tmdbId);
+  const mediaType = identity.mediaType;
+  let tmdbId = identity.tmdbId;
+
   let title = options.title;
   let releaseYear = options.releaseYear;
   let posterPath = options.posterPath;
@@ -50,16 +54,26 @@ export async function syncLibraryItem(
   let genres = options.genres;
   let overview = options.overview;
 
-  // 1. Check by the stable media id first, then by TMDB identity. Never use a
-  // partial mutation payload as a replacement for the existing record.
-  const query = supabase
-      .from("user_library_items")
-      .select("*")
-      .eq("user_id", userId);
-
-  const { data: byMediaId, error: lookupError } = await query.eq("media_id", mediaId).limit(1);
+  // 1. Look up existing row by exact media_id (or canonical key), then by (tmdb_id, media_type)
+  const { data: byMediaId, error: lookupError } = await supabase
+    .from("user_library_items")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("media_id", mediaId)
+    .limit(1);
   if (lookupError) throw new Error(`Library lookup failed: ${lookupError.message}`);
   let existing = byMediaId?.[0];
+
+  if (!existing && identity.canonicalKey !== mediaId) {
+    const { data: byCanonical, error: canonErr } = await supabase
+      .from("user_library_items")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("media_id", identity.canonicalKey)
+      .limit(1);
+    if (canonErr) throw new Error(`Library canonical lookup failed: ${canonErr.message}`);
+    existing = byCanonical?.[0];
+  }
 
   if (!existing && tmdbId) {
     const { data: byTmdbId, error: tmdbLookupError } = await supabase
@@ -73,7 +87,10 @@ export async function syncLibraryItem(
     existing = byTmdbId?.[0];
   }
 
-  if (!existing && (!title || !posterPath)) {
+  // Detect corrupted historical type mismatch (e.g. `tmdb-tv-*` previously saved as `media_type = 'movie'`)
+  const hasTypeMismatch = Boolean(existing && existing.media_type !== mediaType);
+
+  if ((!existing || hasTypeMismatch) && (!title || !posterPath || hasTypeMismatch)) {
     if (tmdbId) {
       const tmdbRes =
         mediaType === "tv"
@@ -88,8 +105,12 @@ export async function syncLibraryItem(
         genres = genres || m?.genres;
         overview = overview || m?.synopsis;
       }
-    } else if (title) {
-      const resolved = await MediaDataService.resolveMediaByTitleAndYear(title, releaseYear || undefined, mediaType);
+    } else if (title && !existing) {
+      const resolved = await MediaDataService.resolveMediaByTitleAndYear(
+        title,
+        releaseYear || undefined,
+        mediaType
+      );
       if (resolved) {
         tmdbId = resolved.tmdbId;
         title = resolved.title;
@@ -116,12 +137,26 @@ export async function syncLibraryItem(
   if (isLiked !== undefined) updatePayload.is_liked = isLiked;
   if (watchedDate !== undefined) updatePayload.watched_date = watchedDate;
   if (tmdbId && !existing?.tmdb_id) updatePayload.tmdb_id = tmdbId;
-  if (title && !existing?.title) updatePayload.title = title;
-  if (releaseYear && !existing?.release_year) updatePayload.release_year = releaseYear;
-  if (posterPath && !existing?.poster_path) updatePayload.poster_path = posterPath;
-  if (backdropPath && !existing?.backdrop_path) updatePayload.backdrop_path = backdropPath;
-  if (genres && genres.length > 0 && (!existing?.genres || existing.genres.length === 0)) updatePayload.genres = genres;
-  if (overview && !existing?.overview) updatePayload.overview = overview;
+
+  // Repair corrupted metadata if the stored row had the wrong media_type
+  if (hasTypeMismatch) {
+    updatePayload.media_type = mediaType;
+    if (title) updatePayload.title = title;
+    if (releaseYear) updatePayload.release_year = releaseYear;
+    if (posterPath) updatePayload.poster_path = posterPath;
+    if (backdropPath) updatePayload.backdrop_path = backdropPath;
+    if (genres && genres.length > 0) updatePayload.genres = genres;
+    if (overview) updatePayload.overview = overview;
+  } else {
+    if (title && !existing?.title) updatePayload.title = title;
+    if (releaseYear && !existing?.release_year) updatePayload.release_year = releaseYear;
+    if (posterPath && !existing?.poster_path) updatePayload.poster_path = posterPath;
+    if (backdropPath && !existing?.backdrop_path) updatePayload.backdrop_path = backdropPath;
+    if (genres && genres.length > 0 && (!existing?.genres || existing.genres.length === 0)) {
+      updatePayload.genres = genres;
+    }
+    if (overview && !existing?.overview) updatePayload.overview = overview;
+  }
 
   if (existing) {
     const { error } = await supabase.from("user_library_items").update(updatePayload).eq("id", existing.id);
@@ -132,10 +167,10 @@ export async function syncLibraryItem(
   const { error } = await supabase.from("user_library_items").upsert(
     {
       user_id: userId,
-      media_id: mediaId,
+      media_id: identity.canonicalKey,
       tmdb_id: tmdbId || null,
       media_type: mediaType,
-      title: title || mediaId,
+      title: title || identity.canonicalKey,
       release_year: releaseYear || null,
       poster_path: posterPath || null,
       backdrop_path: backdropPath || null,

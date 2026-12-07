@@ -71,7 +71,8 @@ async function enrichItemsMetadata(items: UserLibraryItem[], maxToFetch = 45): P
 
   await Promise.allSettled(
     needsMeta.map(async (item) => {
-      if (!item.tmdbId || !item.posterPath) {
+      // Never overwrite an existing tmdbId via title search; only resolve by title if tmdbId is missing
+      if (!item.tmdbId) {
         const match = await resolveBestMediaMatch(item.title, item.releaseYear);
         if (match.status === "matched" && match.best) {
           item.tmdbId = match.best.tmdbId;
@@ -81,7 +82,7 @@ async function enrichItemsMetadata(items: UserLibraryItem[], maxToFetch = 45): P
         }
       }
       if (!item.tmdbId) return;
-        if (item.mediaType === "tv") {
+      if (item.mediaType === "tv") {
         const det = await MediaDataService.getTVDetails(String(item.tmdbId));
         if (det?.show) {
           if (item.title === item.mediaId && det.show.title) item.title = det.show.title;
@@ -306,14 +307,23 @@ export async function GET(req: NextRequest) {
     const { data: dbItems, error: dbError, count: dbCount } = await libraryQuery;
 
     if (!dbError && dbItems) {
+      const corruptedTvIds = new Set<string>();
       let items: UserLibraryItem[] = (dbItems as LibraryDbRow[]).map((row) => {
         const tvIdMatch = String(row.media_id || "").match(/^tmdb-tv-(\d+)$/i);
         const movieIdMatch = String(row.media_id || "").match(/^tmdb-movie-(\d+)$/i);
-        const effectiveType: "movie" | "tv" =
-          row.media_type === "tv" || tvIdMatch ? "tv" : "movie";
+        const effectiveType: "movie" | "tv" = tvIdMatch
+          ? "tv"
+          : movieIdMatch
+          ? "movie"
+          : row.media_type === "tv"
+          ? "tv"
+          : "movie";
         const effectiveTmdbId =
           row.tmdb_id ??
           (tvIdMatch ? Number(tvIdMatch[1]) : movieIdMatch ? Number(movieIdMatch[1]) : undefined);
+        if (tvIdMatch && row.media_type !== "tv") {
+          corruptedTvIds.add(row.media_id);
+        }
         return {
         id: row.id,
         userId: row.user_id,
@@ -340,6 +350,24 @@ export async function GET(req: NextRequest) {
         updatedAt: row.updated_at,
       };
       });
+
+      // Self-heal any response items where `tmdb-tv-*` had corrupted `media_type = 'movie'` in DB
+      if (corruptedTvIds.size > 0) {
+        await Promise.allSettled(
+          items
+            .filter((it) => corruptedTvIds.has(it.mediaId) && it.tmdbId)
+            .map(async (item) => {
+              const det = await MediaDataService.getTVDetails(String(item.tmdbId));
+              if (det?.show) {
+                item.title = det.show.title;
+                item.releaseYear = det.show.releaseYear || item.releaseYear;
+                item.posterPath = det.show.posterUrl || item.posterPath;
+                item.backdropPath = det.show.backdropUrl || item.backdropPath;
+                item.genres = det.show.genres?.length ? det.show.genres : item.genres;
+              }
+            })
+        );
+      }
 
       // Attach cached country/language/originalTitle/directors/actors; optionally enrich up to 45 uncached items per pass
       const unenrichedRemaining = await enrichItemsMetadata(items, enrichMeta ? 45 : 0);

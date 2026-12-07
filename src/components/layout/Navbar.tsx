@@ -24,6 +24,7 @@ import {
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
 import { CinnoirTheme } from "@/types";
+import CinnoirWordmark from "@/components/brand/CinnoirWordmark";
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -162,28 +163,11 @@ export default function Navbar() {
         />
       )}
 
-      <header className="sticky top-0 z-40 w-full bg-[#09090B]/95 border-b border-white/8">
+      <header className="sticky top-0 z-40 w-full bg-[#08090A]/95 border-b border-[#24272B]">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
-          {/* LEFT: Logo & Brand Wordmark */}
-          <Link href="/" className="group flex items-center gap-2.5 shrink-0">
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 28 28"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-              className="shrink-0 text-[var(--accent)] transition-transform duration-200 group-hover:scale-[1.03]"
-            >
-              <rect x="2.5" y="4.5" width="23" height="19" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
-              <line x1="7" y1="4.5" x2="7" y2="23.5" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.45" />
-              <line x1="21" y1="4.5" x2="21" y2="23.5" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.45" />
-              <circle cx="14" cy="14" r="3.75" stroke="currentColor" strokeWidth="1.5" />
-              <circle cx="14" cy="14" r="1.25" fill="currentColor" />
-            </svg>
-            <span className="font-sans text-base sm:text-lg font-extrabold tracking-[0.24em] text-[#F2ECE4] group-hover:text-[var(--accent)] transition-colors leading-none">
-              CINNOIR
-            </span>
+          {/* LEFT: Animated CINNOIR Wordmark (No icon before text) */}
+          <Link href="/" className="group flex items-center shrink-0" aria-label="CINNOIR Home">
+            <CinnoirWordmark size="md" />
           </Link>
 
           {/* CENTER: Desktop Navigation (Single-row, clean indicator) */}
