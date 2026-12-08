@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { Award, Trophy, Loader2, Sparkles } from "lucide-react";
 import type { AwardsSummaryResponse, AwardGroup, AwardRecordItem } from "@/lib/awards";
+import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
 
 const GROUP_ORDER: AwardGroup[] = [
   "International & Global",
@@ -24,7 +25,7 @@ export default function AwardsSection({
   const [selectedGroup, setSelectedGroup] = useState<"All" | AwardGroup>("All");
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const cleanId = String(tmdbId).replace(/\D+/g, "");
     if (!cleanId) {
       setIsLoading(false);
@@ -32,18 +33,23 @@ export default function AwardsSection({
     }
 
     setIsLoading(true);
-    fetch(`/api/media/awards?type=${entityType}&id=${cleanId}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: AwardsSummaryResponse | null) => {
-        if (active && json) setData(json);
+    const url = `/api/media/awards?type=${entityType}&id=${cleanId}`;
+    fetchPublicWithCache<AwardsSummaryResponse>(
+      `awards:${entityType}:${cleanId}`,
+      url,
+      "details",
+      controller.signal
+    )
+      .then(({ data: json }) => {
+        if (!controller.signal.aborted && json) setData(json);
       })
       .catch(() => {})
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [entityType, tmdbId]);
 

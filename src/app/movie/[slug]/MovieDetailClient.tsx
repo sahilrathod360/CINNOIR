@@ -587,13 +587,13 @@ export default function MovieDetailClient({
             {movie.budget && (
               <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
                 <span>Budget</span>
-                <span className="text-[#E4E5E7] font-mono">${movie.budget.toLocaleString()}</span>
+                <span className="text-[#E4E5E7] font-mono">${movie.budget.toLocaleString("en-US")}</span>
               </div>
             )}
             {movie.revenue && (
               <div className="flex justify-between py-1.5 border-b border-[#24272B]/60">
                 <span>Box Office</span>
-                <span className="text-[#E4E5E7] font-mono">${movie.revenue.toLocaleString()}</span>
+                <span className="text-[#E4E5E7] font-mono">${movie.revenue.toLocaleString("en-US")}</span>
               </div>
             )}
             {movie.productionCompanies && movie.productionCompanies.length > 0 && (

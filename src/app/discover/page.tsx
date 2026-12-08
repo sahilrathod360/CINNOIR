@@ -13,6 +13,7 @@ import {
 import { MediaType, MediaItem } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 import MultiGenrePicker from "@/components/discovery/MultiGenrePicker";
+import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
 
 const DISCOVERY_PRESETS = [
   { id: "all", label: "All Cinema" },
@@ -168,29 +169,29 @@ function DiscoverContent() {
       setIsLoadingLive(true);
       try {
         if (searchQuery.trim()) {
-          const res = await fetch(
-            `/api/media/search?query=${encodeURIComponent(searchQuery)}&type=${typeFilter}&page=${requestPage}`
-          );
-          if (res.ok) {
-            const data = await res.json();
-            if (!cancelled && data.results) {
-              filterSignatureRef.current = filterSignature;
-              if (filtersChanged) setPage(1);
-              setLiveMedia((current) =>
-                requestPage === 1
-                  ? data.results
-                  : [
-                      ...current,
-                      ...data.results.filter(
-                        (item: MediaItem) => !current.some((ex) => ex.id === item.id)
-                      ),
-                    ]
-              );
-              setTotalPages(data.totalPages || 0);
-              setTotalResults(data.totalResults || 0);
-              setIsLoadingLive(false);
-              return;
-            }
+          const searchUrl = `/api/media/search?query=${encodeURIComponent(searchQuery)}&type=${typeFilter}&page=${requestPage}`;
+          const { data } = await fetchPublicWithCache<{
+            results?: MediaItem[];
+            totalPages?: number;
+            totalResults?: number;
+          }>(searchUrl, searchUrl, "search");
+          if (!cancelled && data?.results) {
+            filterSignatureRef.current = filterSignature;
+            if (filtersChanged) setPage(1);
+            setLiveMedia((current) =>
+              requestPage === 1
+                ? data.results!
+                : [
+                    ...current,
+                    ...data.results!.filter(
+                      (item: MediaItem) => !current.some((ex) => ex.id === item.id)
+                    ),
+                  ]
+            );
+            setTotalPages(data.totalPages || 0);
+            setTotalResults(data.totalResults || 0);
+            setIsLoadingLive(false);
+            return;
           }
         } else {
           const sortMap: Record<string, string> = {
@@ -216,27 +217,28 @@ function DiscoverContent() {
                 `&sortBy=${encodeURIComponent(sortMap[sortBy] || "popularity.desc")}` +
                 `&genreId=${GENRE_NAME_TO_ID[selectedGenre] || ""}&minRating=${minRating}` +
                 `&language=${encodeURIComponent(selectedLanguage)}&originCountry=${encodeURIComponent(selectedCountry)}`;
-          const res = await fetch(discoverUrl);
-          if (res.ok) {
-            const data = await res.json();
-            if (!cancelled && data.results) {
-              filterSignatureRef.current = filterSignature;
-              if (filtersChanged) setPage(1);
-              setLiveMedia((current) =>
-                requestPage === 1
-                  ? data.results
-                  : [
-                      ...current,
-                      ...data.results.filter(
-                        (item: MediaItem) => !current.some((ex) => ex.id === item.id)
-                      ),
-                    ]
-              );
-              setTotalPages(data.totalPages || 0);
-              setTotalResults(data.totalResults || 0);
-              setIsLoadingLive(false);
-              return;
-            }
+          const { data } = await fetchPublicWithCache<{
+            results?: MediaItem[];
+            totalPages?: number;
+            totalResults?: number;
+          }>(discoverUrl, discoverUrl, "discover");
+          if (!cancelled && data?.results) {
+            filterSignatureRef.current = filterSignature;
+            if (filtersChanged) setPage(1);
+            setLiveMedia((current) =>
+              requestPage === 1
+                ? data.results!
+                : [
+                    ...current,
+                    ...data.results!.filter(
+                      (item: MediaItem) => !current.some((ex) => ex.id === item.id)
+                    ),
+                  ]
+            );
+            setTotalPages(data.totalPages || 0);
+            setTotalResults(data.totalResults || 0);
+            setIsLoadingLive(false);
+            return;
           }
         }
       } catch (err) {
@@ -296,7 +298,7 @@ function DiscoverContent() {
           </h1>
           <p className="text-xs sm:text-sm text-[#92979E] mt-0.5">
             {totalResults > 0
-              ? `Showing ${liveMedia.length} of ${totalResults.toLocaleString()} titles`
+              ? `Showing ${liveMedia.length} of ${totalResults.toLocaleString("en-US")} titles`
               : "Browse films and television series with strict multi-genre and regional filtering."}
           </p>
         </div>

@@ -74,7 +74,7 @@ export default function HomeRecentActivity() {
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[#EDEAE3] truncate">{act.action}</span>
                   <span className="text-[10px] text-[#77777F]">
-                    {new Date(act.time).toLocaleDateString()}
+                    {new Date(act.time).toLocaleDateString("en-US")}
                   </span>
                 </div>
                 <div className="text-xs text-[#77777F] truncate">

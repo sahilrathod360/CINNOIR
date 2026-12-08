@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
 import MediaImage from "@/components/media/MediaImage";
 import type { CalendarEventItem } from "@/app/api/media/calendar/route";
 
@@ -214,16 +215,21 @@ export default function ReleaseCalendarPage() {
     setIsLoading(true);
     setErrorMsg(null);
 
-    fetch(
-      `/api/media/calendar?region=${encodeURIComponent(region)}&month=${encodeURIComponent(
-        selectedMonth
-      )}`,
-      { signal: controller.signal }
+    const url = `/api/media/calendar?region=${encodeURIComponent(region)}&month=${encodeURIComponent(
+      selectedMonth
+    )}`;
+    const cacheKey = `calendar:${region}:${selectedMonth}`;
+
+    fetchPublicWithCache<{ events?: CalendarEventItem[] }>(
+      cacheKey,
+      url,
+      "calendar",
+      controller.signal
     )
-      .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to load calendar");
-        setEvents(Array.isArray(data.events) ? data.events : []);
+      .then(({ data }) => {
+        if (!controller.signal.aborted) {
+          setEvents(Array.isArray(data.events) ? data.events : []);
+        }
       })
       .catch((err) => {
         if ((err as Error)?.name !== "AbortError") {

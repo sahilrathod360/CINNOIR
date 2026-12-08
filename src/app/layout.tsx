@@ -7,6 +7,7 @@ import QuickNotificationToast from "@/components/shared/QuickNotificationToast";
 import LazyLivingBackground from "@/components/layout/LazyLivingBackground";
 import GlobalModals from "@/components/layout/GlobalModals";
 import PwaInstallPrompt from "@/components/pwa/PwaInstallPrompt";
+import CinnoirDataProvider from "@/components/providers/CinnoirDataProvider";
 
 const cinzel = Cinzel({
   variable: "--font-cinzel",
@@ -109,8 +110,10 @@ export default function RootLayout({
         {/* PWA Install Prompt */}
         <PwaInstallPrompt />
 
-        {/* Main Content */}
-        <main className="flex-1 flex flex-col w-full min-w-0 max-w-full overflow-x-clip relative z-10">{children}</main>
+        {/* Main Content wrapped in unified SWR + Offline Data Provider */}
+        <main className="flex-1 flex flex-col w-full min-w-0 max-w-full overflow-x-clip relative z-10">
+          <CinnoirDataProvider>{children}</CinnoirDataProvider>
+        </main>
 
         {/* Cinematic Footer */}
         <Footer />
