@@ -18,7 +18,7 @@ import {
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MOCK_GENRES } from "@/data/mockData";
 import { MediaItem, PersonSearchResult, EpisodeSearchResult } from "@/types";
-import { requestJson } from "@/lib/api-client";
+import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
 
 const clientSearchCache = new Map<
   string,
@@ -136,13 +136,12 @@ export default function SearchCommandPalette() {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const data = await requestJson<{
+        const searchUrl = `/api/media/search?query=${encodeURIComponent(trimmed)}&type=${filterType}`;
+        const { data } = await fetchPublicWithCache<{
           results?: MediaItem[];
           people?: PersonSearchResult[];
           episodes?: EpisodeSearchResult[];
-        }>(`/api/media/search?query=${encodeURIComponent(trimmed)}&type=${filterType}`, {
-          signal: controller.signal,
-        });
+        }>(`search:${cacheKey}`, searchUrl, "search", controller.signal);
         const nextPayload = {
           results: Array.isArray(data.results) ? data.results : [],
           people: Array.isArray(data.people) ? data.people : [],

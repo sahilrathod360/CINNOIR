@@ -24,8 +24,10 @@ export interface AwardsSummaryResponse {
   items: AwardRecordItem[];
 }
 
-const AWARDS_CACHE = new Map<string, { data: AwardsSummaryResponse; fetchedAt: number }>();
-const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+const AWARDS_CACHE = new Map<string, { data: AwardsSummaryResponse; fetchedAt: number; ttl: number }>();
+const IN_FLIGHT_AWARDS = new Map<string, Promise<AwardsSummaryResponse>>();
+const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours for confirmed results (including empty)
+const ERROR_CACHE_TTL = 15 * 60 * 1000; // 15 minutes cooldown after transient timeout/error
 
 function classifyAwardGroup(name: string, entityType: "movie" | "tv" | "person"): AwardGroup {
   const lower = name.toLowerCase();
@@ -85,8 +87,13 @@ export async function getVerifiedAwards(
 
   const cacheKey = `${entityType}-${cleanId}`;
   const cached = AWARDS_CACHE.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
+  if (cached && Date.now() - cached.fetchedAt < cached.ttl) {
     return cached.data;
+  }
+
+  const existingFlight = IN_FLIGHT_AWARDS.get(cacheKey);
+  if (existingFlight) {
+    return existingFlight;
   }
 
   // Wikidata properties: P4947 = TMDB movie ID, P4983 = TMDB TV ID, P4985 = TMDB person ID
@@ -113,77 +120,86 @@ SELECT ?awardLabel ?year ?status ?workLabel WHERE {
 LIMIT 100
 `;
 
-  try {
-    const res = await fetch(
-      `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
-      {
-        headers: {
-          "User-Agent": "CINNOIR/1.0 (https://cinnoir.vercel.app)",
-          Accept: "application/sparql-results+json",
-        },
-        signal: AbortSignal.timeout(7500),
+  const runLookup = (async (): Promise<AwardsSummaryResponse> => {
+    try {
+      const res = await fetch(
+        `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
+        {
+          headers: {
+            "User-Agent": "CINNOIR/1.0 (https://cinnoir.vercel.app)",
+            Accept: "application/sparql-results+json",
+          },
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+
+      if (!res.ok) {
+        throw new Error(`Wikidata HTTP ${res.status}`);
       }
-    );
 
-    if (!res.ok) {
-      throw new Error(`Wikidata HTTP ${res.status}`);
-    }
+      const json = await res.json();
+      const bindings: any[] = json?.results?.bindings || [];
 
-    const json = await res.json();
-    const bindings: any[] = json?.results?.bindings || [];
+      const dedup = new Map<string, AwardRecordItem>();
+      for (const b of bindings) {
+        const awardName = b.awardLabel?.value;
+        if (!awardName || /^Q\d+$/.test(awardName)) continue;
 
-    const dedup = new Map<string, AwardRecordItem>();
-    for (const b of bindings) {
-      const awardName = b.awardLabel?.value;
-      if (!awardName || /^Q\d+$/.test(awardName)) continue;
+        const year = b.year?.value ? Number(b.year.value) : null;
+        const status: "Won" | "Nominated" = b.status?.value === "Won" ? "Won" : "Nominated";
+        const forWork = b.workLabel?.value && !/^Q\d+$/.test(b.workLabel.value) ? b.workLabel.value : null;
 
-      const year = b.year?.value ? Number(b.year.value) : null;
-      const status: "Won" | "Nominated" = b.status?.value === "Won" ? "Won" : "Nominated";
-      const forWork = b.workLabel?.value && !/^Q\d+$/.test(b.workLabel.value) ? b.workLabel.value : null;
+        const key = `${awardName.toLowerCase()}-${year || "na"}-${status}-${forWork || ""}`;
+        if (dedup.has(key)) continue;
 
-      const key = `${awardName.toLowerCase()}-${year || "na"}-${status}-${forWork || ""}`;
-      if (dedup.has(key)) continue;
+        dedup.set(key, {
+          id: key,
+          awardName,
+          year: Number.isFinite(year) ? year : null,
+          status,
+          group: classifyAwardGroup(awardName, entityType),
+          forWork,
+        });
+      }
 
-      dedup.set(key, {
-        id: key,
-        awardName,
-        year: Number.isFinite(year) ? year : null,
-        status,
-        group: classifyAwardGroup(awardName, entityType),
-        forWork,
+      const items = Array.from(dedup.values()).sort((a, b) => {
+        if (a.status !== b.status) return a.status === "Won" ? -1 : 1;
+        return (b.year || 0) - (a.year || 0);
       });
+
+      const totalWins = items.filter((i) => i.status === "Won").length;
+      const totalNominations = items.filter((i) => i.status === "Nominated").length;
+
+      const result: AwardsSummaryResponse = {
+        entityType,
+        tmdbId: cleanId,
+        source: "Wikidata",
+        available: true,
+        totalWins,
+        totalNominations,
+        items,
+      };
+
+      AWARDS_CACHE.set(cacheKey, { data: result, fetchedAt: Date.now(), ttl: CACHE_TTL });
+      return result;
+    } catch (err) {
+      console.warn(`[Awards] Wikidata lookup skipped for ${cacheKey}:`, err instanceof Error ? err.message : "err");
+      const fallback: AwardsSummaryResponse = {
+        entityType,
+        tmdbId: cleanId,
+        source: "Wikidata",
+        available: false,
+        totalWins: 0,
+        totalNominations: 0,
+        items: [],
+      };
+      AWARDS_CACHE.set(cacheKey, { data: fallback, fetchedAt: Date.now(), ttl: ERROR_CACHE_TTL });
+      return fallback;
+    } finally {
+      IN_FLIGHT_AWARDS.delete(cacheKey);
     }
+  })();
 
-    const items = Array.from(dedup.values()).sort((a, b) => {
-      if (a.status !== b.status) return a.status === "Won" ? -1 : 1;
-      return (b.year || 0) - (a.year || 0);
-    });
-
-    const totalWins = items.filter((i) => i.status === "Won").length;
-    const totalNominations = items.filter((i) => i.status === "Nominated").length;
-
-    const result: AwardsSummaryResponse = {
-      entityType,
-      tmdbId: cleanId,
-      source: "Wikidata",
-      available: true,
-      totalWins,
-      totalNominations,
-      items,
-    };
-
-    AWARDS_CACHE.set(cacheKey, { data: result, fetchedAt: Date.now() });
-    return result;
-  } catch (err) {
-    console.warn(`[Awards] Wikidata lookup skipped for ${cacheKey}:`, err instanceof Error ? err.message : "err");
-    return {
-      entityType,
-      tmdbId: cleanId,
-      source: "Wikidata",
-      available: false,
-      totalWins: 0,
-      totalNominations: 0,
-      items: [],
-    };
-  }
+  IN_FLIGHT_AWARDS.set(cacheKey, runLookup);
+  return runLookup;
 }

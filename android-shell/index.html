@@ -58,30 +58,49 @@
     <h1>CINNOIR</h1>
     <p id="status-text">Checking network connection...</p>
     <button class="btn" id="retry-btn" type="button">Open CINNOIR</button>
+    <p style="margin: 14px 0 0; font-size: 11px; color: #5C6066;">CINNOIR 2.0.0 &middot; Android Shell</p>
   </main>
   <script>
     const statusEl = document.getElementById("status-text");
     const btn = document.getElementById("retry-btn");
     const TARGET_ORIGIN = "https://cinnoir.vercel.app";
 
-    function updateStatus() {
+    function navigateToApp() {
+      if (!navigator.onLine) return;
+      window.location.replace(TARGET_ORIGIN);
+    }
+
+    function updateStatus(autoReconnect) {
       if (navigator.onLine) {
-        statusEl.textContent = "Local Android shell ready. Connecting to CINNOIR backend...";
+        statusEl.textContent = "Local Android shell ready. Connecting to CINNOIR...";
+        if (autoReconnect) {
+          setTimeout(navigateToApp, 450);
+        }
       } else {
         statusEl.textContent = "You appear to be offline. Reconnect to sync your cinema vault.";
       }
     }
 
     btn.addEventListener("click", () => {
-      updateStatus();
-      if (navigator.onLine) {
-        window.location.href = TARGET_ORIGIN;
-      }
+      updateStatus(false);
+      navigateToApp();
     });
 
-    window.addEventListener("online", updateStatus);
-    window.addEventListener("offline", updateStatus);
-    updateStatus();
+    window.addEventListener("online", () => updateStatus(true));
+    window.addEventListener("offline", () => updateStatus(false));
+
+    // Capacitor / Cordova back-button support
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+      window.Capacitor.Plugins.App.addListener("backButton", ({ canGoBack }) => {
+        if (canGoBack && window.history.length > 1) {
+          window.history.back();
+        } else {
+          window.Capacitor.Plugins.App.exitApp();
+        }
+      });
+    }
+
+    updateStatus(false);
   </script>
 </body>
 </html>

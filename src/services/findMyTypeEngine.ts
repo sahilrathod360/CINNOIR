@@ -183,9 +183,12 @@ export class FindMyTypeEngine {
       if (tasteGenreIds.length > 0) {
         tmdbParams["with_genres"] = tasteGenreIds.join("|");
         if (!filters.sortBy && !filters.hiddenGemsOnly) {
-          tmdbParams["sort_by"] = "popularity.desc";
-          tmdbParams["vote_average.gte"] = Math.max(Number(tmdbParams["vote_average.gte"] || 0), 7.0);
-          tmdbParams["vote_count.gte"] = Math.max(Number(tmdbParams["vote_count.gte"] || 0), 150);
+          tmdbParams["sort_by"] = "vote_average.desc";
+          tmdbParams["vote_average.gte"] = Math.max(Number(tmdbParams["vote_average.gte"] || 0), 7.2);
+          tmdbParams["vote_count.gte"] = Math.max(
+            Number(tmdbParams["vote_count.gte"] || 0),
+            filters.language || filters.country ? 120 : 300
+          );
         }
       }
     }
@@ -243,6 +246,7 @@ export class FindMyTypeEngine {
       return true;
     };
 
+    const anchorProvenanceMap = new Map<string, string>();
     const hasCountryFilter = Boolean(mergedFilters.country && mergedFilters.country !== "all");
     if (
       !hasCountryFilter &&
@@ -268,6 +272,9 @@ export class FindMyTypeEngine {
             const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
             if (meetsAnchorFilters(item, raw)) {
               candidatesMap.set(item.id, item);
+              if (!anchorProvenanceMap.has(item.id)) {
+                anchorProvenanceMap.set(item.id, anchor.title);
+              }
             }
           }
           if (anchorPage === 1) {
@@ -281,6 +288,9 @@ export class FindMyTypeEngine {
               const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
               if (meetsAnchorFilters(item, raw)) {
                 candidatesMap.set(item.id, item);
+                if (!anchorProvenanceMap.has(item.id)) {
+                  anchorProvenanceMap.set(item.id, anchor.title);
+                }
               }
             }
           }
@@ -417,9 +427,10 @@ export class FindMyTypeEngine {
         score -= 25;
       }
 
-      // G. Feedback History
+      // G. Feedback & Anchor Provenance Boost
       if (notMyTypeSet.has(item.id)) score -= 40;
       if (lovedSet.has(item.id)) score += 15;
+      if (anchorProvenanceMap.has(item.id)) score += 10;
 
       const finalScore = Math.max(35, Math.min(98, Math.round(score)));
 
@@ -474,17 +485,17 @@ export class FindMyTypeEngine {
           evidenceBasis.push(matchedThemes.slice(0, 2).join(", "));
         }
 
-        const anchorTitles = (tasteIntelligence?.tasteAnchors || [])
-          .map((a) => a.title)
-          .filter(Boolean);
+        const matchedAnchorTitle = anchorProvenanceMap.get(item.id);
         const evidenceSample = (tasteIntelligence?.evidenceTitles || [])
           .filter(Boolean)
           .slice(0, 2);
 
         let whyItMatches =
           "Acclaimed catalogue pick — rate a few favourites to personalize your matches.";
-        if (evidenceBasis.length > 0 && anchorTitles.length > 0) {
-          whyItMatches = `Pairs ${evidenceBasis.slice(0, 2).join(" · ")} with your anchor ${anchorTitles[0]}.`;
+        if (matchedAnchorTitle) {
+          whyItMatches = `Recommended because you loved ${matchedAnchorTitle}${
+            matchedGenres.length ? ` (${matchedGenres.slice(0, 2).join(" & ")})` : ""
+          }.`;
         } else if (evidenceBasis.length > 0 && evidenceSample.length > 0) {
           whyItMatches = `${evidenceBasis.slice(0, 2).join(" · ")} — aligned with your ratings for ${evidenceSample.join(" & ")}.`;
         } else if (evidenceBasis.length > 0) {
@@ -494,9 +505,9 @@ export class FindMyTypeEngine {
         }
 
         const alignmentLabel: RecommendationResult["alignmentLabel"] =
-          hasStrongEvidence && score >= 76 && evidenceBasis.length >= 2
+          hasStrongEvidence && score >= 76 && (evidenceBasis.length >= 2 || Boolean(matchedAnchorTitle))
             ? "Strong Taste Match"
-            : score >= 64 && evidenceBasis.length >= 1
+            : score >= 64 && (evidenceBasis.length >= 1 || Boolean(matchedAnchorTitle))
             ? "Good Taste Match"
             : "Exploratory Match";
 
@@ -509,7 +520,7 @@ export class FindMyTypeEngine {
           matchedThemes,
           matchedTraits,
           isRewatch: Boolean(filters.rewatchMode),
-          provenance: "catalogue_discover",
+          provenance: matchedAnchorTitle ? "similar_anchor" : "catalogue_discover",
         };
       })
     );

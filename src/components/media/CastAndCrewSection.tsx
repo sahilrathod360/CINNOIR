@@ -50,6 +50,7 @@ export default function CastAndCrewSection({ cast, crew }: CastAndCrewSectionPro
                         src={person.avatarUrl}
                         alt={person.name}
                         fill
+                        unoptimized={person.avatarUrl.includes("image.tmdb.org")}
                         loading="lazy"
                         sizes="(max-width: 640px) 44vw, (max-width: 1024px) 16vw, 12vw"
                         className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -98,6 +99,7 @@ export default function CastAndCrewSection({ cast, crew }: CastAndCrewSectionPro
                         src={member.avatarUrl}
                         alt={member.name}
                         fill
+                        unoptimized={member.avatarUrl.includes("image.tmdb.org")}
                         loading="lazy"
                         sizes="40px"
                         className="object-cover"

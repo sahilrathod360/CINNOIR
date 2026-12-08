@@ -68,6 +68,7 @@ export default function FindMyTypePage() {
     userProfile,
     userRatings,
     watchlist,
+    watchedMediaIds,
     trackedMovies,
     trackedShows,
     reviews,
@@ -243,7 +244,16 @@ export default function FindMyTypePage() {
 
       const cached = !forceRefresh ? findMyTypeBatchCache.get(cacheKey) : undefined;
       if (cached && Date.now() - cached.cachedAt < FIND_MY_TYPE_CACHE_TTL) {
-        setResults(cached.results);
+        const filteredCached = rewatchMode
+          ? cached.results
+          : cached.results.filter(
+              (r) =>
+                !watchedMediaIds[r.media.id] &&
+                !userRatings[r.media.id] &&
+                recommendationFeedback[r.media.id] !== "watched" &&
+                recommendationFeedback[r.media.id] !== "not_for_me"
+            );
+        setResults(filteredCached);
         setPage(cached.page);
         setTotalPages(cached.totalPages);
         setLoading(false);

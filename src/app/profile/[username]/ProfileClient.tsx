@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import useSWR from "swr";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
@@ -297,52 +298,81 @@ function OwnProfileView({
     }>
   >([]);
 
-  useEffect(() => {
-    if (!isOwnProfile && !externalProfile?.id) return;
-    if (isOwnProfile) {
-      fetch("/api/user/season-ratings")
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (Array.isArray(data?.seasonRatings)) {
-            setSeasonRatingsList(data.seasonRatings);
-          }
-        })
-        .catch(() => {});
-    }
-    const reviewUrl = externalProfile?.id
-      ? `/api/user/season-reviews?userId=${encodeURIComponent(externalProfile.id)}`
-      : "/api/user/season-reviews";
-    fetch(reviewUrl)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.reviews)) {
-          setSeasonReviewsList(data.reviews);
-        }
-      })
-      .catch(() => {});
-  }, [isOwnProfile, externalProfile?.id]);
+  const { data: seasonRatingsData } = useSWR<{
+    seasonRatings?: Array<{
+      tv_tmdb_id: number;
+      season_number: number;
+      rating: number | null;
+      watched_date: string | null;
+    }>;
+  }>(isOwnProfile ? "/api/user/season-ratings" : null, {
+    revalidateOnFocus: false,
+    dedupingInterval: 20000,
+  });
+
+  const reviewUrl = externalProfile?.id
+    ? `/api/user/season-reviews?userId=${encodeURIComponent(externalProfile.id)}`
+    : isOwnProfile
+      ? "/api/user/season-reviews"
+      : null;
+
+  const { data: seasonReviewsData } = useSWR<{
+    reviews?: Array<{
+      id: string;
+      tv_tmdb_id: number;
+      season_number: number;
+      rating: number | null;
+      review_text: string;
+      created_at: string;
+    }>;
+  }>(reviewUrl, {
+    revalidateOnFocus: false,
+    dedupingInterval: 20000,
+  });
+
+  const { data: ownProfileData } = useSWR<{
+    profile?: {
+      display_name?: string;
+      username?: string;
+      bio?: string;
+      avatar_url?: string;
+      location?: string;
+      favorite_genres?: string[];
+      favorite_movie_ids?: string[];
+      favorite_tv_ids?: string[];
+      is_private?: boolean;
+    };
+  }>(isOwnProfile ? "/api/profiles/me" : null, {
+    revalidateOnFocus: false,
+    dedupingInterval: 30000,
+  });
 
   useEffect(() => {
-    if (isOwnProfile) {
-      fetch("/api/profiles/me")
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.profile) {
-            updateProfile({
-              displayName: data.profile.display_name,
-              username: data.profile.username,
-              bio: data.profile.bio,
-              avatarUrl: data.profile.avatar_url,
-              location: data.profile.location,
-              favoriteGenres: data.profile.favorite_genres || [],
-              favoriteMovieIds: data.profile.favorite_movie_ids || [],
-              favoriteTVIds: data.profile.favorite_tv_ids || [],
-              isPrivate: data.profile.is_private,
-            });
-          }
-        })
-        .catch(() => {});
-    } else if (username) {
+    if (Array.isArray(seasonRatingsData?.seasonRatings)) {
+      setSeasonRatingsList(seasonRatingsData.seasonRatings);
+    }
+  }, [seasonRatingsData]);
+
+  useEffect(() => {
+    if (Array.isArray(seasonReviewsData?.reviews)) {
+      setSeasonReviewsList(seasonReviewsData.reviews);
+    }
+  }, [seasonReviewsData]);
+
+  useEffect(() => {
+    if (ownProfileData?.profile) {
+      updateProfile({
+        displayName: ownProfileData.profile.display_name,
+        username: ownProfileData.profile.username,
+        bio: ownProfileData.profile.bio,
+        avatarUrl: ownProfileData.profile.avatar_url,
+        location: ownProfileData.profile.location,
+        favoriteGenres: ownProfileData.profile.favorite_genres || [],
+        favoriteMovieIds: ownProfileData.profile.favorite_movie_ids || [],
+        favoriteTVIds: ownProfileData.profile.favorite_tv_ids || [],
+        isPrivate: ownProfileData.profile.is_private,
+      });
+    } else if (!isOwnProfile && username) {
       fetch(`/api/profiles/${encodeURIComponent(username)}`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
@@ -354,7 +384,7 @@ function OwnProfileView({
         })
         .catch(() => {});
     }
-  }, [isOwnProfile, username, updateProfile]);
+  }, [ownProfileData, isOwnProfile, username, updateProfile]);
 
   const handleSendFriendRequest = async () => {
     if (!externalProfile?.id || friendStatus !== "none") return;

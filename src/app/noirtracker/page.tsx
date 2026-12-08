@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
+import useSWR from "swr";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -111,73 +112,80 @@ export default function NoirTrackerPage() {
   const trackedShowKeys = Object.keys(trackedShows).sort().join(",");
   const trackedMovieKeys = Object.keys(trackedMovies).sort().join(",");
 
-  // Sync tracked shows and movies from Supabase on mount
-  useEffect(() => {
-    fetch("/api/user/season-ratings")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data?.seasonRatings || !Array.isArray(data.seasonRatings)) return;
-        const grouped: Record<number, Array<{ season_number: number; rating: number | null }>> = {};
-        for (const row of data.seasonRatings) {
-          if (typeof row.tv_tmdb_id !== "number") continue;
-          if (!grouped[row.tv_tmdb_id]) grouped[row.tv_tmdb_id] = [];
-          grouped[row.tv_tmdb_id].push({
-            season_number: row.season_number,
-            rating: row.rating,
-          });
-        }
-        setSeasonRatingsByShow(grouped);
-      })
-      .catch(() => {});
+  const { data: seasonRatingsSwr } = useSWR<{
+    seasonRatings?: Array<{ tv_tmdb_id: number; season_number: number; rating: number | null }>;
+  }>("/api/user/season-ratings", {
+    revalidateOnFocus: false,
+    dedupingInterval: 20000,
+  });
 
-    fetch("/api/user/tracker")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data) return;
-        if (data.trackedShows && Array.isArray(data.trackedShows)) {
-          const episodeMap: Record<string, string[]> = {};
-          if (data.trackedEpisodes && Array.isArray(data.trackedEpisodes)) {
-            data.trackedEpisodes.forEach(
-              (ep: { media_id: string; season_number: number; episode_number: number }) => {
-                const epId = `${ep.media_id}-s${ep.season_number}e${ep.episode_number}`;
-                if (!episodeMap[ep.media_id]) episodeMap[ep.media_id] = [];
-                episodeMap[ep.media_id].push(epId);
-              }
-            );
-          }
-          data.trackedShows.forEach(
-            (s: { media_id: string; status: TrackedShowStatus; tracked_at: string; last_watched_at?: string }) => {
-              trackShow(s.media_id);
-              if (s.status) setShowStatus(s.media_id, s.status);
-              const eps = episodeMap[s.media_id];
-              if (eps && eps.length > 0) {
-                markSeasonWatched(s.media_id, eps, true);
-              }
-            }
-          );
+  const { data: trackerSwr } = useSWR<{
+    trackedShows?: Array<{
+      media_id: string;
+      status: TrackedShowStatus;
+      tracked_at: string;
+      last_watched_at?: string;
+    }>;
+    trackedEpisodes?: Array<{ media_id: string; season_number: number; episode_number: number }>;
+    trackedMovies?: Array<{
+      media_id: string;
+      release_date?: string;
+      release_type?: "theatrical" | "digital" | "festival";
+      reminder_enabled?: boolean;
+      is_watched?: boolean;
+    }>;
+  }>("/api/user/tracker", {
+    revalidateOnFocus: false,
+    dedupingInterval: 20000,
+  });
+
+  useEffect(() => {
+    if (!seasonRatingsSwr?.seasonRatings || !Array.isArray(seasonRatingsSwr.seasonRatings)) return;
+    const grouped: Record<number, Array<{ season_number: number; rating: number | null }>> = {};
+    for (const row of seasonRatingsSwr.seasonRatings) {
+      if (typeof row.tv_tmdb_id !== "number") continue;
+      if (!grouped[row.tv_tmdb_id]) grouped[row.tv_tmdb_id] = [];
+      grouped[row.tv_tmdb_id].push({
+        season_number: row.season_number,
+        rating: row.rating,
+      });
+    }
+    setSeasonRatingsByShow(grouped);
+  }, [seasonRatingsSwr]);
+
+  useEffect(() => {
+    const data = trackerSwr;
+    if (!data) return;
+    if (data.trackedShows && Array.isArray(data.trackedShows)) {
+      const episodeMap: Record<string, string[]> = {};
+      if (data.trackedEpisodes && Array.isArray(data.trackedEpisodes)) {
+        data.trackedEpisodes.forEach((ep) => {
+          const epId = `${ep.media_id}-s${ep.season_number}e${ep.episode_number}`;
+          if (!episodeMap[ep.media_id]) episodeMap[ep.media_id] = [];
+          episodeMap[ep.media_id].push(epId);
+        });
+      }
+      data.trackedShows.forEach((s) => {
+        trackShow(s.media_id);
+        if (s.status) setShowStatus(s.media_id, s.status);
+        const eps = episodeMap[s.media_id];
+        if (eps && eps.length > 0) {
+          markSeasonWatched(s.media_id, eps, true);
         }
-        if (data.trackedMovies && Array.isArray(data.trackedMovies)) {
-          data.trackedMovies.forEach(
-            (m: {
-              media_id: string;
-              release_date?: string;
-              release_type?: "theatrical" | "digital" | "festival";
-              reminder_enabled?: boolean;
-              is_watched?: boolean;
-            }) => {
-              trackMovie(m.media_id, m.release_date, m.release_type);
-              if (m.reminder_enabled !== undefined && !m.reminder_enabled) {
-                toggleMovieReminder(m.media_id);
-              }
-              if (m.is_watched) {
-                setMovieWatched(m.media_id, true);
-              }
-            }
-          );
+      });
+    }
+    if (data.trackedMovies && Array.isArray(data.trackedMovies)) {
+      data.trackedMovies.forEach((m) => {
+        trackMovie(m.media_id, m.release_date, m.release_type);
+        if (m.reminder_enabled !== undefined && !m.reminder_enabled) {
+          toggleMovieReminder(m.media_id);
         }
-      })
-      .catch(() => {});
-  }, [trackShow, setShowStatus, markSeasonWatched, trackMovie, toggleMovieReminder, setMovieWatched]);
+        if (m.is_watched) {
+          setMovieWatched(m.media_id, true);
+        }
+      });
+    }
+  }, [trackerSwr, trackShow, setShowStatus, markSeasonWatched, trackMovie, toggleMovieReminder, setMovieWatched]);
 
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {

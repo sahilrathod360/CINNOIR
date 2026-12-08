@@ -93,9 +93,10 @@ export default function VideosAndGallerySection({
                 className="group relative aspect-video w-full rounded-lg overflow-hidden bg-[#111214] border border-[#24272B] hover:border-[#92979E]/60 transition-colors cursor-pointer"
               >
                 <Image
-                  src={src}
+                  src={src.replace("/t/p/original/", "/t/p/w780/").replace("/t/p/w1280/", "/t/p/w780/")}
                   alt={`${title} backdrop ${idx + 1}`}
                   fill
+                  unoptimized={src.includes("image.tmdb.org")}
                   loading="lazy"
                   sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 24vw"
                   className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
+import useSWR from "swr";
 import Link from "next/link";
 import {
   FolderKanban,
@@ -24,44 +25,29 @@ interface CollectionSummary {
 }
 
 export default function CollectionsPage() {
-  const [collections, setCollections] = useState<CollectionSummary[]>([]);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { data, error: swrError, isLoading, mutate } = useSWR<{
+    collections?: CollectionSummary[];
+    authenticated?: boolean;
+  }>("/api/collections", {
+    revalidateOnFocus: false,
+    dedupingInterval: 15000,
+  });
+  const collections = data?.collections || [];
+  const authenticated = Boolean(data?.authenticated);
+  const loading = isLoading && !data;
+  const [actionError, setActionError] = useState("");
+  const error = actionError || (swrError ? swrError.message || "Could not load collections." : "");
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  const loadCollections = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch("/api/collections");
-      if (!res.ok) {
-        const d = await res.json().catch(() => null);
-        throw new Error(d?.error || "Failed to load collections");
-      }
-      const data = await res.json();
-      setCollections(data.collections || []);
-      setAuthenticated(Boolean(data.authenticated));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load collections.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadCollections();
-  }, [loadCollections]);
-
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     setCreating(true);
-    setError("");
+    setActionError("");
     try {
       const res = await fetch("/api/collections", {
         method: "POST",
@@ -77,9 +63,9 @@ export default function CollectionsPage() {
       setTitle("");
       setDescription("");
       setIsPrivate(false);
-      await loadCollections();
+      await mutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create collection.");
+      setActionError(err instanceof Error ? err.message : "Could not create collection.");
     } finally {
       setCreating(false);
     }
@@ -91,7 +77,13 @@ export default function CollectionsPage() {
         method: "DELETE",
       });
       if (res.ok) {
-        setCollections((prev) => prev.filter((c) => c.id !== id));
+        await mutate(
+          (prev) =>
+            prev
+              ? { ...prev, collections: (prev.collections || []).filter((c) => c.id !== id) }
+              : prev,
+          false
+        );
       }
     } catch {
       // Ignore

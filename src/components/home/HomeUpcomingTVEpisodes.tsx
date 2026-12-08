@@ -66,6 +66,8 @@ export default function HomeUpcomingTVEpisodes({ items }: HomeUpcomingTVEpisodes
                   src={item.stillUrl || item.showPoster}
                   alt={item.episodeTitle}
                   fill
+                  loading="lazy"
+                  unoptimized={(item.stillUrl || item.showPoster).includes("image.tmdb.org")}
                   className="object-cover"
                 />
                 <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 backdrop-blur-md text-[10px] font-mono text-[#C5A46D]">

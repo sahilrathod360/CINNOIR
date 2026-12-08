@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       } = await supabase.auth.getUser();
 
       if (user) {
-        const [ctx, tasteRes, choicesRes] = await Promise.all([
+        const [ctx, tasteRes, choicesRes, profileRes, seasonRatingsRes] = await Promise.all([
           loadUserTasteContext(supabase, user.id, { enrichMetadataLimit: 4 }),
           supabase
             .from("user_taste_profiles")
@@ -53,6 +53,19 @@ export async function POST(req: NextRequest) {
             .eq("user_id", user.id)
             .order("chosen_at", { ascending: false })
             .limit(30),
+          supabase
+            .from("profiles")
+            .select("favorite_movie_ids, favorite_tv_ids")
+            .eq("id", user.id)
+            .maybeSingle(),
+          filters.mediaType === "tv"
+            ? supabase
+                .from("user_season_ratings")
+                .select("tv_tmdb_id, rating")
+                .eq("user_id", user.id)
+                .gte("rating", 4.5)
+                .limit(10)
+            : Promise.resolve({ data: [] }),
         ]);
 
         const watchedItems = ctx.libraryItems.filter((i) => i.isWatched);
@@ -94,16 +107,52 @@ export async function POST(req: NextRequest) {
           .slice(0, 5)
           .map((i) => i.title);
 
-        const autoAnchors = watchedItems
+        const favIds =
+          filters.mediaType === "tv"
+            ? ((profileRes.data?.favorite_tv_ids as string[]) || [])
+            : ((profileRes.data?.favorite_movie_ids as string[]) || []);
+        const favAnchorItems = favIds
+          .map((fid) => {
+            const match = watchedItems.find((w) => w.mediaId === fid && w.tmdbId);
+            const num = match?.tmdbId || Number(String(fid).replace(/\D+/g, ""));
+            if (!num) return null;
+            return {
+              id: fid,
+              tmdbId: num,
+              title: match?.title || `Favourite #${num}`,
+              type: filters.mediaType,
+            };
+          })
+          .filter((x): x is { id: string; tmdbId: number; title: string; type: "movie" | "tv" } => Boolean(x));
+
+        const seasonAnchors = (seasonRatingsRes.data || [])
+          .map((sr: { tv_tmdb_id: number }) => ({
+            id: `tmdb-tv-${sr.tv_tmdb_id}`,
+            tmdbId: sr.tv_tmdb_id,
+            title:
+              watchedItems.find((w) => w.tmdbId === sr.tv_tmdb_id)?.title ||
+              `Series #${sr.tv_tmdb_id}`,
+            type: "tv" as const,
+          }));
+
+        const ratedAnchors = watchedItems
           .filter((i) => i.mediaType === filters.mediaType && i.tmdbId && (i.rating || 0) >= 4.5)
           .sort((a, b) => (b.rating || 0) - (a.rating || 0))
-          .slice(0, 3)
           .map((i) => ({
             id: i.mediaId,
-            tmdbId: i.tmdbId,
+            tmdbId: i.tmdbId!,
             title: i.title,
             type: i.mediaType,
           }));
+
+        const seenAnchorIds = new Set<number>();
+        const autoAnchors = [...favAnchorItems, ...seasonAnchors, ...ratedAnchors]
+          .filter((a) => {
+            if (!a.tmdbId || seenAnchorIds.has(a.tmdbId)) return false;
+            seenAnchorIds.add(a.tmdbId);
+            return true;
+          })
+          .slice(0, 4);
 
         const highRatedSameType = watchedItems.filter(
           (i) => i.mediaType === filters.mediaType && (i.rating || 0) >= 4.0

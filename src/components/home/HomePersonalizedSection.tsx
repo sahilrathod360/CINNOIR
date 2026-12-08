@@ -69,10 +69,17 @@ export default function HomePersonalizedSection() {
             >
               <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111214] border border-[#24272B] group-hover:border-[#791B24]/60 transition-all duration-300">
                 <Image
-                  src={item.posterUrl}
+                  src={
+                    item.posterUrl.includes("image.tmdb.org/t/p/w500/")
+                      ? item.posterUrl.replace("/t/p/w500/", "/t/p/w342/")
+                      : item.posterUrl.includes("image.tmdb.org/t/p/original/")
+                        ? item.posterUrl.replace("/t/p/original/", "/t/p/w342/")
+                        : item.posterUrl
+                  }
                   alt={item.title}
                   fill
                   loading="lazy"
+                  unoptimized={item.posterUrl.includes("image.tmdb.org")}
                   sizes="(max-width: 640px) 46vw, (max-width: 1024px) 24vw, 16vw"
                   className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                 />

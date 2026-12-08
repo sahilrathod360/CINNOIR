@@ -38,14 +38,30 @@ export default function MediaImage({
 }: MediaImageProps) {
   const activeType = mediaType || type;
 
-  // Normalize relative TMDB image paths and filter out invalid sources
+  // Normalize relative TMDB image paths and select appropriate resolution for the slot
   const rawSrc = typeof src === "string" ? src.trim() : "";
-  const resolvedSrc =
+  const targetSize =
+    aspectRatio === "backdrop"
+      ? priority
+        ? "w1280"
+        : "w780"
+      : aspectRatio === "square" || (width && width <= 160)
+      ? "w185"
+      : "w342";
+
+  let resolvedSrc =
     rawSrc.startsWith("/") &&
     !rawSrc.startsWith("/icons") &&
     !rawSrc.startsWith("/images")
-      ? `https://image.tmdb.org/t/p/${aspectRatio === "backdrop" ? "w1280" : "w500"}${rawSrc}`
+      ? `https://image.tmdb.org/t/p/${targetSize}${rawSrc}`
       : rawSrc;
+
+  if (resolvedSrc.includes("image.tmdb.org/t/p/") && !priority) {
+    resolvedSrc = resolvedSrc.replace(
+      /\/t\/p\/(original|w1280|w780|w500)\//,
+      `/t/p/${targetSize}/`
+    );
+  }
 
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 

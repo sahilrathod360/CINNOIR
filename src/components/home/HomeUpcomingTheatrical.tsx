@@ -51,9 +51,15 @@ export default function HomeUpcomingTheatrical({ items }: HomeUpcomingTheatrical
             <div>
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#09090B]">
                 <Image
-                  src={movie.backdropUrl}
+                  src={
+                    movie.backdropUrl.includes("image.tmdb.org/t/p/original/")
+                      ? movie.backdropUrl.replace("/t/p/original/", "/t/p/w780/")
+                      : movie.backdropUrl
+                  }
                   alt={movie.title}
                   fill
+                  loading="lazy"
+                  unoptimized={movie.backdropUrl.includes("image.tmdb.org")}
                   className="object-cover group-hover:scale-105 transition-transform duration-500 opacity-80"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#17171B] via-transparent to-black/30" />
