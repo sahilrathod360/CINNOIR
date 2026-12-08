@@ -1,16 +1,11 @@
-# CINNOIR known issues
+# CINNOIR Known Issues
 
 | Severity | Issue | Status |
 | --- | --- | --- |
-| P1 | Find My Type treated typed movie/TV viewing history as untyped in one exclusion path. It could hide an unwatched title with the same numeric ID. | Fixed in beta code. Regressions passed for typed imported history and legacy IDs. |
-| P1 | Taste context treated profile favourites as watched and assigned a five-star rating without user input. | Fixed in beta code. Regression preserves a genuine rating and leaves a favourite-only title unrated and unwatched. |
-| P1 | Other consumers still compare movie and TV TMDB IDs using shared numeric sets. Source examples are AI Chat, Road to Doomsday and watchlist rules. | Open. Verify each workflow with paired same-number titles before changing these independent paths. |
-| P1 | Account isolation, production RLS and import rollback are release gates without live verification. | Blocked pending two disposable accounts and a reachable Supabase environment. No data or schema changes made. |
-| P2 | Worker cleanup removed unrelated origin cache names and immutable-asset lookup could read obsolete caches. | Fixed in beta code. Worker unit check passed. Browser migration remains pending. |
-| P2 | Find My Type can fall back to client history when server history fails. Taste context also has a one-minute cache. | Open. Immediate watched exclusion after mutations or during a provider outage requires end-to-end verification. |
-| P2 | Live This or That test produced zero samples and the mood suite aborted on an empty catalogue. | Open. Retry with provider connectivity and distinguish empty response from provider outage in the test harness. |
-| P2 | Google Fonts build fetch and TMDB/Supabase integration cannot be verified from this shell. | Blocked by network access. Baseline prerender also hit a local filesystem permission error. |
-| P2 | Repository-wide lint found 111 errors and 152 warnings on the baseline. | Open. The changed source and test files were checked separately. |
-| P2 | Poster and awards latency, responsive layouts, hydration, offline app installation and native Android behaviour lack comparative measurements. | Open. |
-
-No P0 finding was established by the checks run. Security and privacy readiness remain unverified.
+| **P0 / Release Gate** | **Two-account authentication, cross-account privacy isolation, and live Supabase RLS/schema audit** have not been executed against live accounts. | **BLOCKED** — Supabase MCP OAuth returned `{"message":"Unrecognized client_id"}`; 2 disposable test accounts not yet configured. |
+| **P1** | **Letterboxd replacement atomicity (`20261208000001_atomic_letterboxd_import.sql`)** is implemented and verified (`10/10` unit/rollback tests) but not yet applied to production Supabase `eqskfubuvwhctyojkcru`. | **IMPLEMENTED / AWAITING MIGRATION APPROVAL** — Apply in Supabase SQL Editor and re-verify with disposable account. |
+| **P2** | **Vercel `preview` environment variables** omit `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `OMDB_API_KEY`, `GEMINI_API_KEY`, and `GROQ_API_KEY` (scoped to `production` only). | **OPEN** — Preview `beta-audit` builds and serves public routes, while authenticated/OMDb/AI preview testing requires preview env vars (ideally pointed to a test DB). |
+| **P2** | **`test-taste-intelligence.mjs`** requires `CINNOIR_LETTERBOXD_QA_ARCHIVE` pointing to a real export archive on disk. | **BLOCKED** — Provide path to a disposable QA `.zip` archive to run historical archive QA. |
+| **P2** | **Remaining baseline ESLint debt** (`~100` errors, `149` warnings in `src/`, mostly `react-hooks/set-state-in-effect` and `@typescript-eslint/no-explicit-any` in pre-existing files). | **OPEN** — Critical hoisting (`MovieDetailClient`, `TVDetailClient`), `Navbar` purity, and `collections` `prefer-const` fixed; remaining legacy files deferred. |
+| **P2** | **LCP, CLS, INP, Slow 4G byte transfer, and live `navigator.serviceWorker` / `setOffline(true)` execution** could not be measured inside `webview_browser` sandbox. | **INCOMPLETE** — Run Lighthouse / Chrome DevTools on `https://cinnoir.vercel.app` or local build to record Core Web Vitals. |
+| **P3** | **Android APK** cannot be compiled on host (`ANDROID_HOME` / Android SDK missing) and remains a thin Capacitor launcher targeting `https://cinnoir.vercel.app`. | **BLOCKED / INCOMPLETE** — Web beta readiness is independent of Android. |

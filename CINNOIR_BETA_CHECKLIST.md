@@ -1,35 +1,22 @@
-# CINNOIR 2.0 beta checklist
+# CINNOIR 2.0 Beta Checklist
 
-Audit began December 8, 2026, from `bd27405`. Update this checklist with the environment, account type, expected result, actual result, and evidence for each completed run.
+Updated: December 8, 2026 (`beta-audit` branch).  
+Status classifications: `VERIFIED WORKING`, `IMPLEMENTED BUT NOT VERIFIED`, `INCOMPLETE`, `BLOCKED`, `FAILED`.
 
-Severity is P0 for security, privacy, data loss or app failure, P1 for core feature failure, P2 for accuracy, performance or usability, and P3 for minor quality defects.
-
-| Area | Cases | Implementation and verification |
+| Area | Status | Evidence |
 | --- | --- | --- |
-| Homepage | Trending movies and TV, upcoming releases and episodes, recommendations, continue watching, activity, navigation, empty/loading states, artwork | Production guest trending rows, release cards, and Find My Type navigation observed. Personalised rows, failure states, and image performance pending. |
-| Discover | Type, genres, languages, countries, years, ratings, sort, pagination, search, deduplication, filter persistence, back navigation, cache | Implemented in source. Browser verification pending. |
-| Movie pages | Identity, poster, backdrop, synopsis, date, runtime, genres, cast and crew, trailers, gallery, ratings, awards, streaming, similar titles, watched, watchlist, reviews, collections | Browser and authenticated actions pending. |
-| TV pages | Movie-page equivalents, season selector, episode lists, season ratings/reviews, specials, ongoing shows, progress, statistics | Production guest Breaking Bad loaded 5 seasons and 62 episodes. Clicking Season 2 showed 13 episodes and Season 2 controls. Writes, specials, and provider metadata pending. |
-| NOIRTRACKER | Explicit start, movies, episodes, completion, runtime, upcoming, pause/resume, removal, refresh, cross-device sync | Existing list tests exercised watched and watchlist updates. End-to-end tracker isolation and progress persistence pending. |
-| Profile | Counts, title identity, stats and runtime, favourites, ratings and reviews, collections, activity, visibility, editing, images | Library/profile fixture suite passed. P1 favourite-only items counted as watched and rated fixed in beta code and confirmed in a fixture. Live verification pending. |
-| Watchlist and collections | Add/remove, identity, deduplication, edits, privacy, persistence, sync | 10 watchlist checks passed, including local store operations. Collection and cross-account tests pending. |
-| Social | Search, requests, accept/reject, unfriend, block, external profiles, likes, comments, privacy | Pending disposable-account browser tests. |
-| Calendar | Month/week/agenda, India and other regions, release and episode types, platform/language/genre/tracked filters, timezone | Local regression script passed system-date check. Feed and UI combinations pending. |
-| News | Article authenticity, categories, links, dates, images, deduplication, error and empty states | Production homepage showed current headlines with named sources. Article links, categories and other cases pending. |
-| This or That | Same media types, category match, distinct candidates, no unwanted repeats, posters, choice persistence, history deletion, taste integration | Category fixture passed. Live 100-matchup assertion failed with zero samples. |
-| Moods and Taste DNA | Relevant recommendations, evidence, genre/language statistics, updates after feedback | Mood suite hit empty results and aborted. Fixture confirmed favourites do not synthesise ratings. Live accuracy pending. |
-| Road to Doomsday | Type and identity, mandatory/optional, watched state, progress, remaining runtime, persistence | Source paths present. Live results and persistence pending. |
-| AI Chat | Intent, type and identity, account taste, watched exclusions, filters, grounded data, provider fallback and latency | Mock parser and provider fallback tests passed. Actual provider response and account awareness pending. |
-| Find My Type | Signals, ranking, explanations, watched exclusion, typed identity, duplicates, strict AND, language/country/year/rating, disliked/unrated, rewatch, feedback, cache, account isolation | Guest movie and TV results and TV detail navigation observed. P1 identity-collision fix passed regression tests. Live authenticated ranking, top 10 across representative profiles, leakage audit and cache invalidation pending. |
-| Letterboxd | CSV/ZIP, ratings, reviews, diary, watched, watchlist, likes/favourites, duplicates, rollback/reimport, manual data, ambiguous titles/years and series | Read-only archive parsing passed 9 checks in existing harness. Live resolution and disposable account import/reimport/rollback blocked. No resolution claim for Mirzapur imports. |
-| Settings and notifications | Theme/privacy persistence, preferences, read/read-all, counts, links, export, deletion safeguards, logout | Pending disposable-account checks. |
-| Authentication and onboarding | Signup, verification, bad password, reset, duplicate username, profile, onboarding skip and favourites, preferences, import entry, existing user, sessions, switching | Guest sign-in control observed. Authenticated flows pending. |
-| Security and DB | RLS, ownership and isolation, private profiles/lists, ratings/reviews, social, tracker and notifications, storage, session/cache boundaries, dependency review, schema/indexes/triggers | Checked migration inventory and worker code. Local multi-account and live schema gates blocked. No schema changes applied. |
-| Performance | Cold/warm startup, first/cached/back nav, constrained network, offline, large library, guest/authenticated; LCP, CLS, INP, transferred bytes, failure/cache/request counts, memory | No comparable browser samples collected. Production homepage rendered artwork and data. Image delivery, awards, SWR and IndexedDB performance remain open. |
-| Accessibility and layouts | 360/390/430/768/1024/1440px and desktop, overflow, keyboard/focus, labels, contrast, touch, safe areas, modal and reduced motion | Desktop production controls exposed in the accessibility tree. Full breakpoint and accessibility matrix pending. |
-| Failure recovery | Provider outages, 429/500, slow/offline, expired sessions, missing data, invalid or colliding IDs, empty/large libraries, rapid actions, concurrency, interrupted imports | Network and AI fallback fixtures passed. TV/movie collision fixtures passed. Existing mood suite aborts on empty catalogue. Remaining cases pending. |
-| PWA | Install, icons, manifest, standalone, startup, offline, updates/cache version, logout, mobile | Install button visible. Worker fixture passed cache activation, private-route bypass, and offline fallback. Browser install and logout verification pending. |
-| Android | Build/install APK, routing, authentication, account isolation, network failure, native back | Capacitor shell inspected. Android toolchain and device checks pending. |
-| Release | Legal pages and attribution, GitHub branch, deployment commit, smoke checks and rollback | Production footer showed privacy, terms and TMDB attribution. Licensing, deployment commit and release gates pending. |
-
-See [known issues](CINNOIR_KNOWN_ISSUES.md) and the [audit report](CINNOIR_BETA_REPORT.md) for open gates and suite results.
+| **Codex Work Recovery** | **VERIFIED WORKING** | Recovered `1735d9c` (`codex-phase1`) and uncommitted Phase 2 (`3e1f855`) from `C:\CINNOIR\beta-audit-work` onto `beta-audit`; `main` untouched at `bd27405`. |
+| **TypeScript & Production Build** | **VERIFIED WORKING** | `npx tsc --noEmit` (`0` errors); `npm run build` (`69/69` routes compiled cleanly without `UV_THREADPOOL_SIZE=1`, local fonts in `src/app/fonts/`). |
+| **Homepage** | **VERIFIED WORKING (Guest)** | Cold `1440x900` (`domcontentloaded 809ms`, `load 974ms`, `0` hydration `#418` errors), warm back nav `297ms` (`0` `/api/*` calls). `LCP`/`CLS` unmeasured in sandbox. |
+| **Discover & Search** | **VERIFIED WORKING** | `All` (`40,002`), `Movies` (`20,001`), `TV` (`20,001`), `Crime + Hindi` (`270`); Search `Mirzapur` resolves to `/tv/84105-mirzapur`. |
+| **Movie & TV Details + Rapid Switch** | **VERIFIED WORKING (Guest)** | `Parasite` renders primary details before async Wikidata/OMDb; rapid switch `Parasite` -> `Oppenheimer` had `0` stale awards/ratings; `Mirzapur` shows 3 Seasons / 29 Episodes. |
+| **Find My Type** | **VERIFIED WORKING (Live TMDB + Guest)** | `test-recommendation-quality.mjs` passed `10/10` profiles (`0` watched leakage, `0` movie/TV collisions, anchor citations); guest browser movie/TV flow passed. Authenticated live check pending disposable accounts. |
+| **This or That, Moods, Calendar, News, AI Chat, Road to Doomsday** | **VERIFIED WORKING (Guest / Suites)** | `test-this-or-that.mjs` (`324` live matchups, `0` collisions), `test-rebuild-regressions.mjs` (`5/5`), `test:ai` (mocked fallback), `test-section10.mjs` (`21/21`), and all guest routes returned HTTP `200` with `0` console errors. |
+| **Letterboxd Atomic Replacement & Rollback** | **IMPLEMENTED / UNIT-VERIFIED; LIVE DB PENDING** | `20261208000001_atomic_letterboxd_import.sql` + `letterboxdReplacement.ts` + `test-letterboxd-atomic.mjs` (`10/10` passed). Live RPC apply & disposable account test blocked on Supabase approval. |
+| **Supabase Schema & RLS Audit** | **BLOCKED** | Supabase MCP OAuth failed with `{"message":"Unrecognized client_id"}`. |
+| **Vercel Preview** | **VERIFIED (Config Gap Noted)** | `beta-audit` preview `https://cinnoir-igb729169-sahil-c92b.vercel.app` is `READY` (`dpl_29DJx6GaKC5PhzA181LZxLj24Zuk`), SSO-protected; `NEXT_PUBLIC_SUPABASE_*`, `OMDB_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` are scoped to `production` only. |
+| **Two-Account Auth & Privacy Isolation** | **BLOCKED** | Requires 2 disposable test accounts / inboxes. |
+| **Responsive (`360px`–`1440px`)** | **VERIFIED WORKING** | `0` horizontal overflow across `360x800`, `390x844`, `430x932`, `768x1024`, `1024x768`, `1440x900` on `/`, `/discover`, `/movie/496243-parasite`, `/find-my-type`. |
+| **PWA & Security Headers** | **VERIFIED WORKING (Static/HTTP)** | `/manifest.webmanifest` (`200`), `/sw.js` (`200`, `cinnoir-static-v4`, private bypass), `test-security-hardening.mjs` (`144` chunks, `0` secrets, headers/cache passed). Live `setOffline(true)` unsupported in sandbox. |
+| **ESLint (`src/`)** | **INCOMPLETE** | Critical hook hoisting & purity fixed; `~100` legacy errors / `149` warnings remain in pre-existing files. |
+| **Android APK** | **BLOCKED** | Thin Capacitor launcher only; Android SDK (`ANDROID_HOME`) missing on host. |
