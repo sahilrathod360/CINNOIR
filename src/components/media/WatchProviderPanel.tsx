@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
 import Image from "next/image";
 import { Loader2, Tv, ExternalLink, Globe } from "lucide-react";
 import { StreamingAvailability, WatchmodeSourceItem } from "@/types";
@@ -81,13 +82,13 @@ export default function WatchProviderPanel({ mediaId, type, imdbId, title }: Wat
         });
         if (imdbId) queryParams.set("imdbId", imdbId);
 
-        const res = await fetch(`/api/media/watch-providers/${mediaId}?${queryParams.toString()}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          throw new Error(`Failed to load streaming data (${res.status})`);
-        }
-        const data: StreamingAvailability = await res.json();
+        const url = `/api/media/watch-providers/${mediaId}?${queryParams.toString()}`;
+        const { data } = await fetchPublicWithCache<StreamingAvailability>(
+          `providers:${type}:${mediaId}:${country}`,
+          url,
+          "calendar",
+          controller.signal
+        );
         clientWatchmodeCache.set(cacheKey, data);
         if (!controller.signal.aborted) {
           setAvailability(data);

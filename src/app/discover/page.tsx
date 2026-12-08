@@ -298,7 +298,7 @@ function DiscoverContent() {
           </h1>
           <p className="text-xs sm:text-sm text-[#92979E] mt-0.5">
             {totalResults > 0
-              ? `Showing ${liveMedia.length} of ${totalResults.toLocaleString()} titles`
+              ? `Showing ${liveMedia.length} of ${totalResults.toLocaleString("en-US")} titles`
               : "Browse films and television series with strict multi-genre and regional filtering."}
           </p>
         </div>

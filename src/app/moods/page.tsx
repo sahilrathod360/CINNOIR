@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { Brain, Sparkles, Filter, Loader2, RefreshCw } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 import { MediaItem } from "@/types";
 
@@ -41,22 +42,27 @@ export default function MoodDiscoveryPage() {
   const activeMood = REQUIRED_MOODS.find((m) => m.id === selectedMoodId) || REQUIRED_MOODS[0];
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
 
     const url = `/api/media/mood?mood=${encodeURIComponent(selectedMoodId)}&type=${filterType}&page=${page}&excludeWatched=${excludeWatched ? "true" : "false"}`;
+    const cacheKey = `mood:${selectedMoodId}:${filterType}:${page}:${excludeWatched}`;
 
-    fetch(url)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled) return;
+    fetchPublicWithCache<{ results?: MediaItem[]; page?: number; totalPages?: number }>(
+      cacheKey,
+      url,
+      "discover",
+      controller.signal
+    )
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
         if (data?.results && Array.isArray(data.results)) {
           if (page === 1) {
             setItems(data.results);
           } else {
-            setItems((prev) => [...prev, ...data.results]);
+            setItems((prev) => [...prev, ...data.results!]);
           }
-          setHasMore(data.page < data.totalPages && data.results.length > 0);
+          setHasMore((data.page || 1) < (data.totalPages || 1) && data.results.length > 0);
           cacheMultipleMedia(data.results);
         } else {
           if (page === 1) setItems([]);
@@ -64,17 +70,17 @@ export default function MoodDiscoveryPage() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           console.warn("Mood fetch error:", err);
           if (page === 1) setItems([]);
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [selectedMoodId, filterType, page, excludeWatched, cacheMultipleMedia]);
 

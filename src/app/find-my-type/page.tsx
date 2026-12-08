@@ -41,6 +41,19 @@ const ASK_EXAMPLES = [
   "Dark crime dramas with morally complex characters",
 ];
 
+const FIND_MY_TYPE_CACHE_TTL = 10 * 60 * 1000;
+const findMyTypeBatchCache = new Map<
+  string,
+  { results: RecommendationResult[]; page: number; totalPages: number; cachedAt: number }
+>();
+
+function invalidateFindMyTypeCacheForUser(userId?: string) {
+  const prefix = `${userId || "guest"}|`;
+  for (const key of findMyTypeBatchCache.keys()) {
+    if (key.startsWith(prefix)) findMyTypeBatchCache.delete(key);
+  }
+}
+
 const QUICK_MOODS = [
   { id: "noir", label: "Midnight Noir", movieGenres: [80, 53], tvGenres: [80, 9648] },
   { id: "crime", label: "Visceral Crime", movieGenres: [80, 18], tvGenres: [80, 18] },
@@ -51,6 +64,7 @@ const QUICK_MOODS = [
 
 export default function FindMyTypePage() {
   const {
+    currentUser,
     userProfile,
     userRatings,
     watchlist,
@@ -202,12 +216,40 @@ export default function FindMyTypePage() {
   const abortRef = useRef<AbortController | null>(null);
 
   const fetchRecommendations = useCallback(
-    async (targetPage: number = 1, overrideQuery?: string) => {
+    async (targetPage: number = 1, overrideQuery?: string, forceRefresh: boolean = false) => {
       if (abortRef.current) {
         abortRef.current.abort();
       }
       const controller = new AbortController();
       abortRef.current = controller;
+
+      const queryText =
+        (overrideQuery !== undefined ? overrideQuery : naturalQuery).trim();
+      const cacheKey = [
+        currentUser?.id || "guest",
+        mediaType,
+        selectedLanguage,
+        selectedCountry,
+        selectedGenreIds.join(","),
+        yearMin,
+        yearMax,
+        minRating,
+        hiddenGemsOnly,
+        runtimeCategory,
+        rewatchMode,
+        queryText,
+        targetPage,
+      ].join("|");
+
+      const cached = !forceRefresh ? findMyTypeBatchCache.get(cacheKey) : undefined;
+      if (cached && Date.now() - cached.cachedAt < FIND_MY_TYPE_CACHE_TTL) {
+        setResults(cached.results);
+        setPage(cached.page);
+        setTotalPages(cached.totalPages);
+        setLoading(false);
+        setLoadError(null);
+        return;
+      }
 
       setLoading(true);
       setLoadError(null);
@@ -227,8 +269,7 @@ export default function FindMyTypePage() {
             minRating,
             hiddenGemsOnly,
             runtimeCategory,
-            naturalQuery:
-              (overrideQuery !== undefined ? overrideQuery : naturalQuery).trim() || undefined,
+            naturalQuery: queryText || undefined,
             rewatchMode,
             page: targetPage,
             viewingHistory: buildViewingHistoryPayload(),
@@ -241,9 +282,22 @@ export default function FindMyTypePage() {
         }
         const data = await res.json();
         if (!controller.signal.aborted) {
-          setResults(Array.isArray(data.results) ? data.results : []);
-          setPage(data.page || targetPage);
-          setTotalPages(data.totalPages || 1);
+          const nextResults = Array.isArray(data.results) ? data.results : [];
+          const nextPage = data.page || targetPage;
+          const nextTotal = data.totalPages || 1;
+          if (findMyTypeBatchCache.size >= 20) {
+            const oldest = findMyTypeBatchCache.keys().next().value;
+            if (oldest) findMyTypeBatchCache.delete(oldest);
+          }
+          findMyTypeBatchCache.set(cacheKey, {
+            results: nextResults,
+            page: nextPage,
+            totalPages: nextTotal,
+            cachedAt: Date.now(),
+          });
+          setResults(nextResults);
+          setPage(nextPage);
+          setTotalPages(nextTotal);
         }
       } catch (err: unknown) {
         if ((err as Error)?.name !== "AbortError") {
@@ -286,6 +340,7 @@ export default function FindMyTypePage() {
     cacheMedia(item);
     recordRecommendationFeedback(item.id, "watched");
     setWatchlistStatus(item.id, "watched");
+    invalidateFindMyTypeCacheForUser(currentUser?.id);
 
     setResults((prev) => prev.filter((r) => r.media.id !== item.id));
     if (surprisePick?.media.id === item.id) {
@@ -312,6 +367,7 @@ export default function FindMyTypePage() {
 
     cacheMedia(item);
     recordRecommendationFeedback(item.id, type);
+    invalidateFindMyTypeCacheForUser(currentUser?.id);
 
     if (type === "interested") {
       setWatchlistStatus(item.id, "want_to_watch");
