@@ -1,4 +1,4 @@
-import { MediaItem, MediaType } from "@/types";
+import { MediaType } from "@/types";
 
 export interface CanonicalMediaIdentity {
   mediaType: MediaType;
@@ -52,9 +52,9 @@ export function getCanonicalKeys(item: {
   // 2. Direct string ID if format is tmdb-movie-123 or similar
   if (item.id) {
     keys.push(item.id.toLowerCase());
-    const parsedTmdb = item.id.match(/\d+/);
+    const parsedTmdb = item.id.match(/^(?:(?:tmdb-)?(?:movie|tv)-|m-|t-)?(\d+)$/i);
     if (parsedTmdb) {
-      keys.push(`tmdb:${type}:${parsedTmdb[0]}`);
+      keys.push(`tmdb:${type}:${Number(parsedTmdb[1])}`);
     }
   }
 

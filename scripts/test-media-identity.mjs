@@ -74,4 +74,23 @@ assert.equal(
 );
 
 console.log("✓ Movie/TV numeric ID collision isolation passed");
+
+const imported = new WatchedExclusionEngine({
+  letterboxdWatched: [
+    { mediaType: "tv", title: "Mirzapur", year: 2018, tmdbId: 84105 },
+    { mediaType: "movie", title: "Crash", year: 1996 },
+  ],
+  watchedMediaIds: ["letterboxd-2020-unmatched-title", "t-550"],
+});
+
+assert.equal(imported.isWatched({ type: "tv", title: "Mirzapur", tmdbId: 84105 }), true);
+assert.equal(imported.isWatched({ type: "movie", title: "Frenemies", tmdbId: 84105 }), false);
+assert.equal(imported.isWatched({ type: "movie", title: "Crash", releaseYear: 2004 }), false);
+assert.equal(imported.isWatched({ type: "movie", title: "Crash", releaseYear: 1997 }), true);
+assert.equal(imported.isWatched({ type: "tv", title: "Crash", releaseYear: 1996 }), false);
+assert.equal(imported.isWatched({ type: "movie", title: "Unrelated", tmdbId: 2020 }), false);
+assert.equal(imported.isWatched({ type: "tv", title: "Unrelated", tmdbId: 550 }), true);
+assert.equal(imported.isWatched({ type: "movie", title: "Fight Club", tmdbId: 550 }), false);
+
+console.log("Typed structured history, remakes, and legacy identifiers passed.");
 console.log("=== ALL CANONICAL MEDIA IDENTITY TESTS PASSED ===");

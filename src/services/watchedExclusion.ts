@@ -1,6 +1,14 @@
 import { MediaItem, MediaType } from "@/types";
 import { getCanonicalKeys, normalizeTitle } from "./canonicalMedia";
 
+interface WatchedTitle {
+  title: string;
+  year?: number;
+  tmdbId?: number;
+  imdbId?: string;
+  mediaType?: MediaType;
+}
+
 export interface UserViewingHistory {
   // Flat string IDs
   watchedMediaIds?: string[];
@@ -10,7 +18,7 @@ export interface UserViewingHistory {
   trackedShowIds?: string[];
   watchlistWatchedIds?: string[];
   journalWatchedIds?: string[];
-  letterboxdWatchedTitles?: Array<{ title: string; year?: number; tmdbId?: number; imdbId?: string }>;
+  letterboxdWatchedTitles?: WatchedTitle[];
   feedbackExcludedIds?: string[];
 
   // Structured history objects from UI/Store
@@ -18,7 +26,7 @@ export interface UserViewingHistory {
   tracker?: Array<{ mediaId: string; mediaType?: MediaType; isWatched?: boolean }>;
   watchlist?: Array<{ mediaId: string; status?: string }>;
   reviews?: Array<{ mediaId: string; rating?: number; content?: string }>;
-  letterboxdWatched?: Array<{ title: string; year?: number; tmdbId?: number; imdbId?: string }>;
+  letterboxdWatched?: WatchedTitle[];
   feedbackAlreadyWatched?: string[];
 }
 
@@ -87,11 +95,11 @@ export class WatchedExclusionEngine {
       this.excludedKeys.add(cleanId);
 
       // If ID has numeric TMDB format e.g. "tmdb-movie-550", "tmdb-tv-84105", or "550"
-      const numMatch = cleanId.match(/\d+/);
+      const numMatch = cleanId.match(/^(?:(?:tmdb-)?(?:movie|tv)-|m-|t-)?(\d+)$/);
       if (numMatch) {
-        const tmdbNum = parseInt(numMatch[0], 10);
+        const tmdbNum = Number(numMatch[1]);
         if (tmdbNum > 0) {
-          if (cleanId.startsWith("tmdb-tv-") || cleanId.startsWith("tv-")) {
+          if (cleanId.startsWith("tmdb-tv-") || cleanId.startsWith("tv-") || cleanId.startsWith("t-")) {
             this.excludedKeys.add(`tmdb:tv:${tmdbNum}`);
           } else if (cleanId.startsWith("tmdb-movie-") || cleanId.startsWith("movie-") || cleanId.startsWith("m-")) {
             this.excludedKeys.add(`tmdb:movie:${tmdbNum}`);
@@ -111,6 +119,24 @@ export class WatchedExclusionEngine {
 
     for (const item of lbItems) {
       if (!item) continue;
+      if (item.mediaType) {
+        if (item.tmdbId && item.tmdbId > 0) {
+          this.excludedKeys.add(`tmdb:${item.mediaType}:${item.tmdbId}`);
+        } else {
+          const title = normalizeTitle(item.title);
+          if (title) {
+            if (item.year && item.year > 1800) {
+              for (const year of [item.year - 1, item.year, item.year + 1]) {
+                this.excludedKeys.add(`title_year:${item.mediaType}:${title}:${year}`);
+              }
+            } else {
+              this.excludedKeys.add(`title:${item.mediaType}:${title}`);
+            }
+          }
+        }
+        if (item.imdbId) this.excludedKeys.add(`imdb:${item.imdbId.toLowerCase().trim()}`);
+        continue;
+      }
       if (item.tmdbId && item.tmdbId > 0) {
         this.excludedTmdbIds.add(item.tmdbId);
         this.excludedKeys.add(`tmdb:${item.tmdbId}`);
@@ -153,18 +179,21 @@ export class WatchedExclusionEngine {
     originalTitle?: string;
     releaseYear?: number;
   }): void {
+    const mediaType = item.type || item.mediaType;
     const keys = getCanonicalKeys(item);
     for (const k of keys) {
+      if (mediaType && k === `tmdb:${item.tmdbId}`) continue;
+      if (mediaType && k.startsWith("title_year:") && !k.startsWith(`title_year:${mediaType}:`)) continue;
       this.excludedKeys.add(k);
     }
-    if (item.tmdbId && item.tmdbId > 0) {
+    if (!mediaType && item.tmdbId && item.tmdbId > 0) {
       this.excludedTmdbIds.add(item.tmdbId);
     }
     if (item.imdbId) {
       this.excludedImdbIds.add(item.imdbId.toLowerCase().trim());
     }
     const norm = normalizeTitle(item.title);
-    if (norm && item.releaseYear) {
+    if (!mediaType && norm && item.releaseYear) {
       this.excludedTitleYears.add(`title_year:${norm}:${item.releaseYear}`);
     }
   }
@@ -182,6 +211,7 @@ export class WatchedExclusionEngine {
     title: string;
     originalTitle?: string;
     releaseYear?: number;
+    releaseDate?: string;
   }): boolean {
     // Check 1: Typed TMDB ID match (never collide movie and TV numeric IDs)
     const candidateType = candidate.type || candidate.mediaType;
@@ -211,7 +241,7 @@ export class WatchedExclusionEngine {
     const normTitle = normalizeTitle(candidate.title);
     const year =
       candidate.releaseYear ||
-      ((candidate as any).releaseDate ? parseInt((candidate as any).releaseDate.slice(0, 4), 10) : undefined);
+      (candidate.releaseDate ? parseInt(candidate.releaseDate.slice(0, 4), 10) : undefined);
 
     if (normTitle && year) {
       const tyKey = `title_year:${normTitle}:${year}`;

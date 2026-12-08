@@ -1,4 +1,4 @@
-const STATIC_CACHE = "cinnoir-static-v3";
+const STATIC_CACHE = "cinnoir-static-v4";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",
@@ -51,10 +51,9 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== STATIC_CACHE).map((k) => caches.delete(k)))
-    )
+      Promise.all(keys.filter((k) => k.startsWith("cinnoir-static-") && k !== STATIC_CACHE).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -85,15 +84,12 @@ self.addEventListener("fetch", (event) => {
   // Cache-first only for immutable Next.js static bundles and app icons
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
     event.respondWith(
-      caches.match(request).then((cached) => {
+      caches.open(STATIC_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
         if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        });
+        const response = await fetch(request);
+        if (response.ok) event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
+        return response;
       })
     );
   }

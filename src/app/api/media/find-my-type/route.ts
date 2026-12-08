@@ -4,6 +4,8 @@ import { FindMyTypeEngine, UserTasteIntelligence } from "@/services/findMyTypeEn
 import { FindMyTypeFilters } from "@/services/mediaFilters";
 import { UserViewingHistory } from "@/services/watchedExclusion";
 import { loadUserTasteContext } from "@/lib/supabase/userTasteContext";
+import { parseTmdbNumericId } from "@/lib/supabase/watchlistRules";
+import { inferMediaTypeFromId } from "@/lib/mediaIdentity";
 
 export async function POST(req: NextRequest) {
   try {
@@ -72,7 +74,7 @@ export async function POST(req: NextRequest) {
         viewingHistory.watchedMediaIds = Array.from(
           new Set([
             ...(viewingHistory.watchedMediaIds || []),
-            ...watchedItems.map((i) => i.mediaId),
+            ...watchedItems.filter((i) => !i.tmdbId).map((i) => i.mediaId),
             ...watchedItems
               .filter((i) => i.mediaType === filters.mediaType && i.tmdbId)
               .map((i) => `tmdb-${i.mediaType}-${i.tmdbId}`),
@@ -86,6 +88,7 @@ export async function POST(req: NextRequest) {
               title: i.title,
               year: i.releaseYear,
               tmdbId: i.tmdbId,
+              mediaType: i.mediaType,
             })),
         ];
 
@@ -113,11 +116,13 @@ export async function POST(req: NextRequest) {
             : ((profileRes.data?.favorite_movie_ids as string[]) || []);
         const favAnchorItems = favIds
           .map((fid) => {
-            const match = watchedItems.find((w) => w.mediaId === fid && w.tmdbId);
-            const num = match?.tmdbId || Number(String(fid).replace(/\D+/g, ""));
+            const id = String(fid);
+            if (inferMediaTypeFromId(id, filters.mediaType) !== filters.mediaType) return null;
+            const match = ctx.libraryItems.find((w) => w.mediaId === id && w.mediaType === filters.mediaType && w.tmdbId);
+            const num = match?.tmdbId || parseTmdbNumericId(id);
             if (!num) return null;
             return {
-              id: fid,
+              id,
               tmdbId: num,
               title: match?.title || `Favourite #${num}`,
               type: filters.mediaType,
@@ -130,7 +135,7 @@ export async function POST(req: NextRequest) {
             id: `tmdb-tv-${sr.tv_tmdb_id}`,
             tmdbId: sr.tv_tmdb_id,
             title:
-              watchedItems.find((w) => w.tmdbId === sr.tv_tmdb_id)?.title ||
+              ctx.libraryItems.find((w) => w.mediaType === "tv" && w.tmdbId === sr.tv_tmdb_id && w.title !== w.mediaId)?.title ||
               `Series #${sr.tv_tmdb_id}`,
             type: "tv" as const,
           }));

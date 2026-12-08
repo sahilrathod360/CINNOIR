@@ -221,16 +221,12 @@ export async function loadUserTasteContext(
     for (const mid of favMovies) {
       if (!mid) continue;
       const it = ensureItem(mid, "movie");
-      it.isWatched = true;
       it.isFavorite = true;
-      if (!it.rating) it.rating = 5;
     }
     for (const tid of favTvs) {
       if (!tid) continue;
       const it = ensureItem(tid, "tv");
-      it.isWatched = true;
       it.isFavorite = true;
-      if (!it.rating) it.rating = 5;
     }
   }
 
@@ -241,7 +237,7 @@ export async function loadUserTasteContext(
   const toEnrich = libraryItems
     .filter(
       (i) =>
-        i.isWatched &&
+        (i.isWatched || i.isFavorite) &&
         (!i.posterPath || !i.country || !i.directors?.length)
     )
     .sort((a, b) => (b.rating || 0) - (a.rating || 0))
@@ -325,10 +321,10 @@ export async function loadUserTasteContext(
 
   const watchedItems = libraryItems.filter((i) => i.isWatched);
   const exclusionEngine = new WatchedExclusionEngine({
-    watchedMediaIds: watchedItems.map((i) => i.mediaId),
+    watchedMediaIds: watchedItems.map((i) => i.tmdbId ? `tmdb-${i.mediaType}-${i.tmdbId}` : i.mediaId),
     ratedMediaIds: libraryItems
       .filter((i) => typeof i.rating === "number" && i.rating > 0)
-      .map((i) => i.mediaId),
+      .map((i) => i.tmdbId ? `tmdb-${i.mediaType}-${i.tmdbId}` : i.mediaId),
     trackedWatchedMovieIds: (trackedMoviesRes.data || [])
       .filter((m) => m.is_watched)
       .map((m) => m.media_id),
@@ -341,6 +337,7 @@ export async function loadUserTasteContext(
         title: i.title,
         year: i.releaseYear,
         tmdbId: i.tmdbId,
+        mediaType: i.mediaType,
       })),
   });
 
