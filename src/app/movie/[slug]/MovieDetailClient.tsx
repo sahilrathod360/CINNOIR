@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -143,6 +143,8 @@ export default function MovieDetailClient({
     return combined;
   }, [reviews, dbReviews, movie.id]);
 
+  const handleStatusChangeRef = useRef<((status: WatchlistStatus) => Promise<void>) | null>(null);
+
   // Keyboard shortcut: 'W' toggles watchlist when not typing
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -159,12 +161,12 @@ export default function MovieDetailClient({
       }
       if (e.key.toLowerCase() === "w") {
         e.preventDefault();
-        handleStatusChange("want_to_watch");
+        handleStatusChangeRef.current?.("want_to_watch");
       }
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  });
+  }, []);
 
   const handleStatusChange = async (status: WatchlistStatus) => {
     if (status === "watched") {
@@ -220,6 +222,10 @@ export default function MovieDetailClient({
       // Handled optimistically by store
     }
   };
+
+  useEffect(() => {
+    handleStatusChangeRef.current = handleStatusChange;
+  });
 
   const handleReviewSubmit = async (payload: {
     rating: number;

@@ -54,7 +54,13 @@ export default function Navbar() {
   } = useCinnoirStore();
 
   const isHydrated = useHydrated();
-  const isDoomsdayActive = isHydrated && Date.now() <= new Date("2026-12-17T23:59:59+05:30").getTime();
+  const [isDoomsdayActive, setIsDoomsdayActive] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      setIsDoomsdayActive(Date.now() <= new Date("2026-12-17T23:59:59+05:30").getTime());
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themeDropdownOpen, setThemeDropdownOpen] = useState(false);

@@ -69,7 +69,7 @@ export async function GET(
         let title = row.media_id;
         let posterUrl = "";
         let releaseYear = 0;
-        let mediaType: "movie" | "tv" = isTv ? "tv" : "movie";
+        const mediaType: "movie" | "tv" = isTv ? "tv" : "movie";
         let slug = row.media_id;
 
         if (/^\d+$/.test(numeric)) {

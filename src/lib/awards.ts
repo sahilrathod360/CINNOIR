@@ -129,7 +129,7 @@ LIMIT 100
             "User-Agent": "CINNOIR/1.0 (https://cinnoir.vercel.app)",
             Accept: "application/sparql-results+json",
           },
-          signal: AbortSignal.timeout(4000),
+          signal: AbortSignal.timeout(7000),
         }
       );
 
