@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { resolveCanonicalMediaIdentity } from "@/lib/mediaIdentity";
+import { clearPrivateSwrCache } from "@/components/providers/CinnoirDataProvider";
 import {
   StarRatingValue,
   WatchlistStatus,
@@ -772,6 +773,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           // Continue local cleanup
         }
         if (typeof window !== "undefined") {
+          void clearPrivateSwrCache();
           try {
             Object.keys(window.localStorage).forEach((k) => {
               if (k.startsWith("cinnoir_profile_cover_")) {

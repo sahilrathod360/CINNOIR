@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
+import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
 
 interface ExternalRatingsData {
   available: boolean;
@@ -35,25 +36,27 @@ export default function ExternalRatingsPanel({
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setLoading(true);
     const qs = new URLSearchParams({ type, title });
     if (tmdbId) qs.set("tmdbId", String(tmdbId));
     if (imdbId) qs.set("imdbId", imdbId);
     if (year) qs.set("year", String(year));
 
-    fetch(`/api/media/external-ratings?${qs.toString()}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: ExternalRatingsData | null) => {
-        if (active && json) setData(json);
+    const url = `/api/media/external-ratings?${qs.toString()}`;
+    const cacheKey = `ext-ratings:${type}:${tmdbId || imdbId || title}:${year || ""}`;
+
+    fetchPublicWithCache<ExternalRatingsData>(cacheKey, url, "details", controller.signal)
+      .then(({ data: json }) => {
+        if (!controller.signal.aborted && json) setData(json);
       })
       .catch(() => {})
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [type, tmdbId, imdbId, title, year]);
 

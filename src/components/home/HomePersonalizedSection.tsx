@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useMemo } from "react";
+import useSWR from "swr";
 import Link from "next/link";
 import Image from "next/image";
 import { Sparkles, ArrowUpRight, Star, SlidersHorizontal } from "lucide-react";
@@ -11,42 +12,30 @@ import { MediaItem } from "@/types";
 export default function HomePersonalizedSection() {
   const isHydrated = useHydrated();
   const { currentUser, userRatings, watchedMediaIds, thisOrThatVotes } = useCinnoirStore();
-  const [personalizedItems, setPersonalizedItems] = useState<MediaItem[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-
   const evidenceCount = isHydrated
     ? Object.keys(userRatings).length +
       Object.keys(watchedMediaIds).length +
       thisOrThatVotes.length
     : 0;
   const hasRealEvidence = Boolean(isHydrated && currentUser && evidenceCount > 0);
-
-  useEffect(() => {
-    if (!hasRealEvidence) {
-      setPersonalizedItems([]);
-      return;
-    }
-    let cancelled = false;
-    setIsLoading(true);
-    fetch("/api/media/find-my-type", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mediaType: "movie", limit: 6 }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && Array.isArray(data?.recommendations)) {
-          setPersonalizedItems(data.recommendations.slice(0, 6));
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
+  const swrKey = hasRealEvidence && currentUser?.id ? `home-personalized:${currentUser.id}` : null;
+  const { data: personalizedItems = [], isLoading } = useSWR<MediaItem[]>(
+    swrKey,
+    async () => {
+      const res = await fetch("/api/media/find-my-type", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaType: "movie", limit: 6 }),
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [hasRealEvidence]);
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (Array.isArray(data?.results)) {
+        return data.results.slice(0, 6).map((r: { media: MediaItem }) => r.media);
+      }
+      return Array.isArray(data?.recommendations) ? data.recommendations.slice(0, 6) : [];
+    },
+    { dedupingInterval: 300_000, revalidateOnFocus: false }
+  );
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
