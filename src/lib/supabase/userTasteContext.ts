@@ -8,6 +8,7 @@ import {
 import { WatchedExclusionEngine } from "@/services/watchedExclusion";
 import { MediaDataService } from "@/services/tmdb";
 import { parseTmdbNumericId } from "./watchlistRules";
+import { inferMediaTypeFromId, mediaMatchKey } from "@/lib/mediaIdentity";
 
 export interface UserTasteContext {
   userId: string;
@@ -15,8 +16,6 @@ export interface UserTasteContext {
   pairwiseChoices: PairwiseChoice[];
   tasteDna: TasteDNA2Output;
   exclusionEngine: WatchedExclusionEngine;
-  watchedKeys: Set<string>;
-  watchedTmdbIds: Set<number>;
   preferences: {
     preferredCountry: string;
     preferredLanguage: string;
@@ -46,12 +45,13 @@ function normalizePosterUrl(path?: string | null): string | undefined {
 export async function loadUserTasteContext(
   supabase: SupabaseClient,
   userId: string,
-  options?: { enrichMetadataLimit?: number; bypassCache?: boolean }
+  options?: { enrichMetadataLimit?: number; bypassCache?: boolean; requireViewingHistory?: boolean }
 ): Promise<UserTasteContext> {
-  const cached = !options?.bypassCache ? tasteContextCache.get(userId) : undefined;
+  const cached = !options?.bypassCache && !options?.requireViewingHistory ? tasteContextCache.get(userId) : undefined;
   if (cached && Date.now() - cached.timestamp < TASTE_CONTEXT_TTL_MS) {
     return cached.ctx;
   }
+  const historyCount = options?.requireViewingHistory ? { count: "exact" as const } : undefined;
   const [
     libraryRes,
     ratingsRes,
@@ -66,19 +66,26 @@ export async function loadUserTasteContext(
     profileRes,
     seasonRatingsRes,
   ] = await Promise.all([
-    supabase.from("user_library_items").select("*").eq("user_id", userId),
-    supabase.from("user_ratings").select("media_id, rating, rated_at").eq("user_id", userId),
-    supabase.from("reviews").select("media_id, rating, review_text, created_at").eq("user_id", userId),
-    supabase.from("cinema_journal_entries").select("media_id, rating, watched_on, logged_notes").eq("user_id", userId),
-    supabase.from("tracked_movies").select("media_id, is_watched, tracked_at").eq("user_id", userId),
-    supabase.from("tracked_shows").select("media_id, status, tracked_at").eq("user_id", userId),
-    supabase.from("tracked_episodes").select("media_id").eq("user_id", userId),
+    supabase.from("user_library_items").select("*", historyCount).eq("user_id", userId),
+    supabase.from("user_ratings").select("media_id, rating, rated_at", historyCount).eq("user_id", userId),
+    supabase.from("reviews").select("media_id, rating, review_text, created_at", historyCount).eq("user_id", userId),
+    supabase.from("cinema_journal_entries").select("media_id, rating, watched_on, logged_notes", historyCount).eq("user_id", userId),
+    supabase.from("tracked_movies").select("media_id, is_watched, tracked_at", historyCount).eq("user_id", userId),
+    supabase.from("tracked_shows").select("media_id, status, tracked_at", historyCount).eq("user_id", userId),
+    supabase.from("tracked_episodes").select("media_id", historyCount).eq("user_id", userId),
     supabase.from("this_or_that_choices").select("*").eq("user_id", userId).order("chosen_at", { ascending: false }).limit(200),
     supabase.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("user_taste_profiles").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("profiles").select("favorite_movie_ids, favorite_tv_ids").eq("id", userId).maybeSingle(),
     supabase.from("user_season_ratings").select("tv_tmdb_id, season_number, rating, watched_date").eq("user_id", userId),
   ]);
+
+  const historyReads = [libraryRes, ratingsRes, reviewsRes, journalRes, trackedMoviesRes, trackedShowsRes, trackedEpisodesRes];
+  if (options?.requireViewingHistory && historyReads.some(
+    (result) => result.error || (result.count ?? 0) > (result.data?.length ?? 0)
+  )) {
+    throw new Error("Viewing history is temporarily unavailable");
+  }
 
   const byKey = new Map<string, EnrichedTasteLibraryItem>();
 
@@ -89,7 +96,7 @@ export async function loadUserTasteContext(
         userId,
         mediaId: row.media_id,
         tmdbId: row.tmdb_id || parseTmdbNumericId(row.media_id) || undefined,
-        mediaType: row.media_type === "tv" ? "tv" : "movie",
+        mediaType: inferMediaTypeFromId(row.media_id, row.media_type) ?? "movie",
         title: row.title || row.media_id,
         releaseYear: row.release_year || undefined,
         posterPath: normalizePosterUrl(row.poster_path),
@@ -109,12 +116,28 @@ export async function loadUserTasteContext(
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       };
-      byKey.set(row.media_id, item);
+      const key = mediaMatchKey(item.mediaId, item.mediaType, item.tmdbId);
+      const previous = byKey.get(key);
+      if (!previous) {
+        byKey.set(key, item);
+      } else {
+        const [newest, older] = (item.updatedAt ?? "") >= (previous.updatedAt ?? "")
+          ? [item, previous] : [previous, item];
+        byKey.set(key, {
+          ...newest,
+          isWatched: newest.isWatched || older.isWatched,
+          isFavorite: newest.isFavorite || older.isFavorite,
+          isLiked: newest.isLiked || older.isLiked,
+          rating: newest.rating ?? older.rating,
+          watchedDate: newest.watchedDate ?? older.watchedDate,
+        });
+      }
     }
   }
 
   const ensureItem = (mediaId: string, mediaType: "movie" | "tv" = "movie"): EnrichedTasteLibraryItem => {
-    const existing = byKey.get(mediaId);
+    const key = mediaMatchKey(mediaId, mediaType);
+    const existing = byKey.get(key);
     if (existing) return existing;
     const tmdbId = parseTmdbNumericId(mediaId) || undefined;
     const created: EnrichedTasteLibraryItem = {
@@ -122,7 +145,7 @@ export async function loadUserTasteContext(
       userId,
       mediaId,
       tmdbId,
-      mediaType: mediaId.includes("tv") ? "tv" : mediaType,
+      mediaType: inferMediaTypeFromId(mediaId, mediaType) ?? mediaType,
       title: mediaId,
       genres: [],
       isWatched: false,
@@ -132,7 +155,7 @@ export async function loadUserTasteContext(
       rewatch: false,
       importSource: "manual",
     };
-    byKey.set(mediaId, created);
+    byKey.set(key, created);
     return created;
   };
 
@@ -341,27 +364,18 @@ export async function loadUserTasteContext(
       })),
   });
 
-  const watchedKeys = new Set<string>();
-  const watchedTmdbIds = new Set<number>();
-  for (const w of watchedItems) {
-    watchedKeys.add(w.mediaId);
-    if (w.tmdbId) watchedTmdbIds.add(w.tmdbId);
-  }
-
   const ctx: UserTasteContext = {
     userId,
     libraryItems,
     pairwiseChoices,
     tasteDna,
     exclusionEngine,
-    watchedKeys,
-    watchedTmdbIds,
     preferences: {
       preferredCountry,
       preferredLanguage,
       pacingPreference,
     },
   };
-  tasteContextCache.set(userId, { timestamp: Date.now(), ctx });
+  if (historyReads.every((result) => !result.error)) tasteContextCache.set(userId, { timestamp: Date.now(), ctx });
   return ctx;
 }

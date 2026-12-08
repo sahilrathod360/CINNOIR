@@ -17,6 +17,7 @@ import {
   Check,
   Loader2,
 } from "lucide-react";
+import { mediaMatchKey, resolveCanonicalMediaIdentity } from "@/lib/mediaIdentity";
 import MediaImage from "@/components/media/MediaImage";
 
 interface CollectionItem {
@@ -143,18 +144,14 @@ export default function CollectionDetailPage({
     void runSearch(searchQuery, searchType);
   };
 
-  const toNormalizedMediaId = (item: SearchResultItem) => {
-    const numeric = String(item.tmdbId || item.id).replace(/\D/g, "");
-    return item.type === "tv" ? `tmdb-tv-${numeric}` : `tmdb-movie-${numeric}`;
-  };
 
   const existingMediaIds = new Set(
-    (collection?.items || []).map((it) => it.mediaId)
+    (collection?.items || []).map((it) => mediaMatchKey(it.mediaId, it.mediaType))
   );
 
   const handleAddItem = async (item: SearchResultItem) => {
-    const normalizedId = toNormalizedMediaId(item);
-    if (existingMediaIds.has(normalizedId)) {
+    const normalizedId = resolveCanonicalMediaIdentity(item.id, item.type, item.tmdbId).canonicalKey;
+    if (existingMediaIds.has(mediaMatchKey(normalizedId, item.type))) {
       setActionFeedback({
         type: "error",
         text: `${item.title} is already in this collection.`,
@@ -381,8 +378,8 @@ export default function CollectionDetailPage({
               {searchResults.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {searchResults.map((resItem) => {
-                    const normalizedId = toNormalizedMediaId(resItem);
-                    const alreadyAdded = existingMediaIds.has(normalizedId);
+                    const normalizedId = resolveCanonicalMediaIdentity(resItem.id, resItem.type, resItem.tmdbId).canonicalKey;
+                    const alreadyAdded = existingMediaIds.has(mediaMatchKey(normalizedId, resItem.type));
                     const isAdding = addingId === normalizedId;
                     return (
                       <div

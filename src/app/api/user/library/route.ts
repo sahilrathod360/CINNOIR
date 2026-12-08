@@ -1,3 +1,4 @@
+import { mediaMatchKey } from "@/lib/mediaIdentity";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
@@ -442,12 +443,11 @@ export async function GET(req: NextRequest) {
       const completedTvIds = new Set<string>();
       for (const i of (allUserItems || []) as Array<LibraryAggregateRow & { media_id?: string; tmdb_id?: number | null }>) {
         if (i.is_watched && isTvAggregateRow(i)) {
-          completedTvIds.add(i.tmdb_id ? `tv:${i.tmdb_id}` : `tv:${i.media_id || ""}`);
+          completedTvIds.add(mediaMatchKey(i.media_id || "", "tv", i.tmdb_id));
         }
       }
       for (const ts of trackedTvRows || []) {
-        const num = String(ts.media_id).replace(/\D+/g, "");
-        completedTvIds.add(num ? `tv:${num}` : `tv:${ts.media_id}`);
+        completedTvIds.add(mediaMatchKey(ts.media_id, "tv"));
       }
 
       const aggregateItems = (allUserItems || []) as Array<
@@ -706,7 +706,7 @@ export async function POST(req: NextRequest) {
         supabase,
         user.id,
         mediaId,
-        tmdbId ? parseInt(String(tmdbId), 10) : null
+        tmdbId ? parseInt(String(tmdbId), 10) : null, mediaType
       );
       if (watchedCheck.isWatched) {
         effectiveInWatchlist = false;
@@ -718,7 +718,7 @@ export async function POST(req: NextRequest) {
         supabase,
         user.id,
         mediaId,
-        tmdbId ? parseInt(String(tmdbId), 10) : null
+        tmdbId ? parseInt(String(tmdbId), 10) : null, mediaType
       );
     }
 
@@ -780,7 +780,7 @@ export async function POST(req: NextRequest) {
           supabase,
           user.id,
           mediaId,
-          tmdbId ? parseInt(String(tmdbId), 10) : null
+          tmdbId ? parseInt(String(tmdbId), 10) : null, mediaType
         );
       } else if (effectiveInWatchlist) {
         await supabase.from("watchlist_items").upsert(

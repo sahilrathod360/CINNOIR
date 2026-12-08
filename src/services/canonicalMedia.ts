@@ -21,7 +21,7 @@ export function normalizeTitle(title: string): string {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "") // strip diacritics
     .replace(/^(the|a|an)\s+/i, "") // strip leading articles
-    .replace(/[^\w\s]/g, " ") // replace punctuation with spaces
+    .replace(/[^\p{L}\p{N}\s]/gu, " ") // replace punctuation with spaces
     .replace(/\s+/g, " ")
     .trim();
 }

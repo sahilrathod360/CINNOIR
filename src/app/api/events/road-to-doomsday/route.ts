@@ -1,3 +1,4 @@
+import { mediaMatchKey, resolveCanonicalMediaIdentity } from "@/lib/mediaIdentity";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { DOOMSDAY_CATALOG_SEED, getEnrichedDoomsdayCatalog } from "@/lib/roadToDoomsday";
@@ -112,7 +113,7 @@ export async function GET() {
     ] = await Promise.all([
       supabase
         .from("user_library_items")
-        .select("media_id, tmdb_id, is_watched, rating")
+        .select("media_id, media_type, tmdb_id, is_watched, rating, watched_date")
         .eq("user_id", user.id),
       supabase.from("user_ratings").select("media_id, rating").eq("user_id", user.id),
       supabase.from("tracked_movies").select("media_id, is_watched").eq("user_id", user.id),
@@ -128,40 +129,35 @@ export async function GET() {
       supabase.from("user_settings").select("preferences").eq("user_id", user.id).maybeSingle(),
     ]);
 
-    const watchedTmdbIds = new Set<number>();
     const watchedMediaIds = new Set<string>();
 
     (libraryRes.data || []).forEach((row) => {
-      if (row.is_watched || (row.rating && Number(row.rating) > 0)) {
-        watchedMediaIds.add(row.media_id);
-        if (row.tmdb_id) watchedTmdbIds.add(row.tmdb_id);
+      if (row.is_watched || row.watched_date || Number(row.rating) > 0) {
+        watchedMediaIds.add(mediaMatchKey(row.media_id, row.media_type, row.tmdb_id));
       }
     });
 
     (ratingsRes.data || []).forEach((row) => {
-      watchedMediaIds.add(row.media_id);
-      const num = Number(String(row.media_id).replace(/\D+/g, ""));
-      if (num) watchedTmdbIds.add(num);
+      if (Number(row.rating) > 0) watchedMediaIds.add(mediaMatchKey(row.media_id));
     });
 
     (trackedMoviesRes.data || []).forEach((row) => {
       if (row.is_watched) {
-        watchedMediaIds.add(row.media_id);
-        const num = Number(String(row.media_id).replace(/\D+/g, ""));
-        if (num) watchedTmdbIds.add(num);
+        watchedMediaIds.add(mediaMatchKey(row.media_id, "movie"));
       }
     });
 
     (trackedShowsRes.data || []).forEach((row) => {
       if (row.status === "completed") {
-        watchedMediaIds.add(row.media_id);
+        watchedMediaIds.add(mediaMatchKey(row.media_id, "tv"));
       }
     });
 
     const watchedEpisodes: Record<string, number[]> = {};
     for (const ep of trackedEpisodesRes.data || []) {
-      const tmdbNum = Number(String(ep.media_id || "").replace(/\D+/g, ""));
-      if (!tmdbNum) continue;
+      const episodeShow = resolveCanonicalMediaIdentity(ep.media_id, "tv");
+      const tmdbNum = episodeShow.tmdbId;
+      if (episodeShow.mediaType !== "tv" || !tmdbNum) continue;
       const key = `${tmdbNum}:${ep.season_number}`;
       const list = watchedEpisodes[key] || [];
       if (!list.includes(ep.episode_number)) {
@@ -173,8 +169,7 @@ export async function GET() {
     // Apply library reconciliation (do NOT auto-mark special edition Encore unless manually checked)
     for (const seed of DOOMSDAY_CATALOG_SEED) {
       if (seed.isSpecialEdition) continue;
-      const canonicalId = `tmdb-${seed.mediaType}-${seed.tmdbId}`;
-      if (watchedMediaIds.has(canonicalId) || watchedTmdbIds.has(seed.tmdbId)) {
+      if (watchedMediaIds.has(mediaMatchKey(String(seed.tmdbId), seed.mediaType))) {
         // For Loki, only auto-mark Season 1 if tracked_shows has it without manual override
         if (seed.itemKey === "loki-s2") continue;
         progressMap[seed.itemKey] = {

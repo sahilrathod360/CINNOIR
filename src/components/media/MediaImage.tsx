@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import { Film, Tv } from "lucide-react";
 
@@ -64,10 +64,6 @@ export default function MediaImage({
   }
 
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    setFailedSrc(null);
-  }, [resolvedSrc]);
 
   const isValidSrc =
     resolvedSrc !== "" &&

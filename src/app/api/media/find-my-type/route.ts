@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { FindMyTypeEngine, UserTasteIntelligence } from "@/services/findMyTypeEngine";
+import { FindMyTypeEngine, RecommendationCatalogueUnavailable, UserTasteIntelligence } from "@/services/findMyTypeEngine";
 import { FindMyTypeFilters } from "@/services/mediaFilters";
 import { UserViewingHistory } from "@/services/watchedExclusion";
 import { loadUserTasteContext } from "@/lib/supabase/userTasteContext";
 import { parseTmdbNumericId } from "@/lib/supabase/watchlistRules";
 import { inferMediaTypeFromId } from "@/lib/mediaIdentity";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
 
 export async function POST(req: NextRequest) {
   try {
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
       minRating: body.minRating ? Number(body.minRating) : undefined,
       maxRating: body.maxRating ? Number(body.maxRating) : undefined,
       hiddenGemsOnly: Boolean(body.hiddenGemsOnly),
-      runtimeCategory: body.runtimeCategory || "any",
+      runtimeCategory: body.runtimeCategory === "medium" ? "standard" : body.runtimeCategory === "long" ? "epic" : body.runtimeCategory || "any",
       naturalQuery: body.naturalQuery || undefined,
       rewatchMode: Boolean(body.rewatchMode),
       excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds.map(String) : undefined,
@@ -39,11 +40,16 @@ export async function POST(req: NextRequest) {
       const supabase = await createClient();
       const {
         data: { user },
+        error: authError,
       } = await supabase.auth.getUser();
+      if (authError && authError.name !== "AuthSessionMissingError") throw authError;
+      if ("accountId" in body && body.accountId !== (user?.id ?? null)) {
+        return NextResponse.json({ error: "Your session changed. Please retry." }, { status: 409, headers: PRIVATE_NO_STORE_HEADERS });
+      }
 
       if (user) {
         const [ctx, tasteRes, choicesRes, profileRes, seasonRatingsRes] = await Promise.all([
-          loadUserTasteContext(supabase, user.id, { enrichMetadataLimit: 4 }),
+          loadUserTasteContext(supabase, user.id, { enrichMetadataLimit: 4, requireViewingHistory: true }),
           supabase
             .from("user_taste_profiles")
             .select("top_genres, favorite_themes, disliked_themes")
@@ -238,15 +244,17 @@ export async function POST(req: NextRequest) {
         };
       }
     } catch {
-      // Non-blocking enrichment
+      return NextResponse.json({ error: "Viewing history is temporarily unavailable. Please retry." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
     }
 
     const response = await FindMyTypeEngine.execute(filters, viewingHistory, tasteIntelligence);
 
-    return NextResponse.json(response);
+    return NextResponse.json(response, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to execute Find My Type recommendation engine";
+    if (err instanceof RecommendationCatalogueUnavailable) {
+      return NextResponse.json({ error: "The media catalogue is temporarily unavailable. Please retry." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
     console.error("Find My Type Engine Error:", err);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: "Unable to load recommendations." }, { status: 500, headers: PRIVATE_NO_STORE_HEADERS });
   }
 }

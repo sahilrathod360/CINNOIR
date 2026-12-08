@@ -1,5 +1,3 @@
-import { MediaType } from "@/types";
-
 export interface LanguageOption {
   code: string;
   name: string;
@@ -115,7 +113,7 @@ export interface FindMyTypeFilters {
   minRating?: number; // 0 to 10
   maxRating?: number; // 0 to 10
   hiddenGemsOnly?: boolean; // prioritizes high rating + low vote count
-  runtimeCategory?: "any" | "short" | "standard" | "epic"; // <90m, 90-130m, >130m
+  runtimeCategory?: "any" | "short" | "standard" | "epic"; // <100m, 100–140m, >140m
   minSeasons?: number;
   maxSeasons?: number;
   naturalQuery?: string;
@@ -144,7 +142,7 @@ export function buildTMDBDiscoverParams(filters: FindMyTypeFilters): Record<stri
   }
 
   // 3. Genres
-  const genres = filters.genreIds || (filters.genreId ? [filters.genreId] : []);
+  const genres = [...new Set([...(filters.genreIds ?? []), ...(filters.genreId ? [filters.genreId] : [])])];
   if (genres.length > 0) {
     params["with_genres"] = genres.join(",");
   }
@@ -181,12 +179,12 @@ export function buildTMDBDiscoverParams(filters: FindMyTypeFilters): Record<stri
   // 7. Runtime for Movies
   if (filters.mediaType === "movie" && filters.runtimeCategory && filters.runtimeCategory !== "any") {
     if (filters.runtimeCategory === "short") {
-      params["with_runtime.lte"] = 95;
+      params["with_runtime.lte"] = 99;
     } else if (filters.runtimeCategory === "standard") {
-      params["with_runtime.gte"] = 95;
-      params["with_runtime.lte"] = 135;
+      params["with_runtime.gte"] = 100;
+      params["with_runtime.lte"] = 140;
     } else if (filters.runtimeCategory === "epic") {
-      params["with_runtime.gte"] = 135;
+      params["with_runtime.gte"] = 141;
     }
   }
 

@@ -3,6 +3,7 @@ import { fetchFromTMDB, normalizeTMDBMovie, normalizeTMDBTV, TMDBMovieDTO, TMDBT
 import { FindMyTypeFilters, buildTMDBDiscoverParams } from "./mediaFilters";
 import { WatchedExclusionEngine, UserViewingHistory } from "./watchedExclusion";
 import { aiService, ParsedDiscoveryIntent } from "./aiProvider";
+import { mediaMatchKey } from "@/lib/mediaIdentity";
 
 export interface TasteAnchor {
   id?: string;
@@ -69,6 +70,8 @@ export interface FindMyTypeResponse {
   };
 }
 
+export class RecommendationCatalogueUnavailable extends Error {}
+
 export class FindMyTypeEngine {
   /**
    * Main recommendation pipeline execution
@@ -111,6 +114,14 @@ export class FindMyTypeEngine {
     // 2a. Primary Discover Query
     const tmdbParams = buildTMDBDiscoverParams(mergedFilters);
     const endpoint = isTV ? "/discover/tv" : "/discover/movie";
+    const activeGenreIds = new Set([
+      ...(mergedFilters.genreIds || []),
+      ...(mergedFilters.genreId ? [mergedFilters.genreId] : []),
+    ]);
+    const country = mergedFilters.country && mergedFilters.country !== "all"
+      ? mergedFilters.country.trim().toUpperCase()
+      : undefined;
+    const hasRuntimeFilter = !isTV && Boolean(mergedFilters.runtimeCategory && mergedFilters.runtimeCategory !== "any");
 
     const getTenPointRating = (item: MediaItem): number => {
       if (typeof item.tmdbVoteAverage === "number" && item.tmdbVoteAverage > 0) {
@@ -129,6 +140,25 @@ export class FindMyTypeEngine {
       }
       if (mergedFilters.maxRating && mergedFilters.maxRating > 0 && rating > mergedFilters.maxRating) {
         return false;
+      }
+      return true;
+    };
+    const meetsCatalogueFilters = (item: MediaItem, raw: TMDBMovieDTO & TMDBTVShowDTO) => {
+      if (item.type !== mediaType || !item.posterUrl || !meetsRatingBounds(item)) return false;
+      const language = mergedFilters.language?.trim().toLowerCase();
+      if (language && language !== "all" && raw.original_language !== language) return false;
+      const genres = raw.genre_ids ?? raw.genres?.map((genre) => genre.id) ?? [];
+      if ([...activeGenreIds].some((id) => !genres.includes(id))) return false;
+      if (mergedFilters.yearMin && (!item.releaseYear || item.releaseYear < mergedFilters.yearMin)) return false;
+      if (mergedFilters.yearMax && (!item.releaseYear || item.releaseYear > mergedFilters.yearMax)) return false;
+      const origins = raw.origin_country?.length
+        ? raw.origin_country
+        : raw.production_countries?.map((entry) => entry.iso_3166_1);
+      if (country && origins?.length && !origins.includes(country)) return false;
+      if (mergedFilters.hiddenGemsOnly && (raw.vote_count < 80 || raw.vote_count > 1500)) return false;
+      if (hasRuntimeFilter && raw.runtime) {
+        if (raw.runtime < Number(tmdbParams["with_runtime.gte"] ?? 0)) return false;
+        if (raw.runtime > Number(tmdbParams["with_runtime.lte"] ?? Infinity)) return false;
       }
       return true;
     };
@@ -198,18 +228,19 @@ export class FindMyTypeEngine {
       total_pages?: number;
       total_results?: number;
     }>(endpoint, tmdbParams, 1800);
+    if (!discoverRes) throw new RecommendationCatalogueUnavailable("TMDB catalogue unavailable");
 
     const rawResults = discoverRes?.results || [];
     for (const raw of rawResults) {
       const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-      if (item.type === mediaType && item.posterUrl && meetsRatingBounds(item)) {
+      if (meetsCatalogueFilters(item, raw)) {
         candidatesMap.set(item.id, item);
       }
     }
 
     // 2b. Secondary Discover Queries (Up to 2 extra pages if candidate pool is under 40)
     let extraPage = (Number(tmdbParams.page) || 1) + 1;
-    while (candidatesMap.size < 40 && extraPage <= (Number(tmdbParams.page) || 1) + 2) {
+    while (candidatesMap.size < 40 && extraPage <= Math.min(discoverRes?.total_pages ?? 0, (Number(tmdbParams.page) || 1) + 2)) {
       const nextParams = { ...tmdbParams, page: extraPage };
       const nextRes = await fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
         endpoint,
@@ -220,7 +251,7 @@ export class FindMyTypeEngine {
       if (nextRows.length === 0) break;
       for (const raw of nextRows) {
         const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-        if (item.type === mediaType && item.posterUrl && meetsRatingBounds(item)) {
+        if (meetsCatalogueFilters(item, raw)) {
           candidatesMap.set(item.id, item);
         }
       }
@@ -228,28 +259,9 @@ export class FindMyTypeEngine {
     }
 
     // 2c. Anchor-Based Candidate Retrieval (page 1 only, respecting active language/genre/year/country filters)
-    const activeGenreIds = new Set<number>([
-      ...(mergedFilters.genreIds || []),
-      ...(mergedFilters.genreId ? [mergedFilters.genreId] : []),
-    ]);
-    const meetsAnchorFilters = (item: MediaItem, raw: TMDBMovieDTO & TMDBTVShowDTO): boolean => {
-      if (item.type !== mediaType || !item.posterUrl || !meetsRatingBounds(item)) return false;
-      if (mergedFilters.language && mergedFilters.language !== "all") {
-        if (item.language.toLowerCase() !== mergedFilters.language.toLowerCase()) return false;
-      }
-      if (activeGenreIds.size > 0) {
-        const rawGenreIds = raw.genre_ids || [];
-        if (!Array.from(activeGenreIds).every((gid) => rawGenreIds.includes(gid))) return false;
-      }
-      if (mergedFilters.yearMin && item.releaseYear && item.releaseYear < mergedFilters.yearMin) return false;
-      if (mergedFilters.yearMax && item.releaseYear && item.releaseYear > mergedFilters.yearMax) return false;
-      return true;
-    };
-
     const anchorProvenanceMap = new Map<string, string>();
-    const hasCountryFilter = Boolean(mergedFilters.country && mergedFilters.country !== "all");
     if (
-      !hasCountryFilter &&
+      !country && !hasRuntimeFilter &&
       tasteIntelligence?.tasteAnchors &&
       tasteIntelligence.tasteAnchors.length > 0
     ) {
@@ -270,7 +282,7 @@ export class FindMyTypeEngine {
           );
           for (const raw of (recRes?.results || []).slice(0, 10)) {
             const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-            if (meetsAnchorFilters(item, raw)) {
+            if (meetsCatalogueFilters(item, raw)) {
               candidatesMap.set(item.id, item);
               if (!anchorProvenanceMap.has(item.id)) {
                 anchorProvenanceMap.set(item.id, anchor.title);
@@ -286,7 +298,7 @@ export class FindMyTypeEngine {
             );
             for (const raw of (similarRes?.results || []).slice(0, 6)) {
               const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
-              if (meetsAnchorFilters(item, raw)) {
+              if (meetsCatalogueFilters(item, raw)) {
                 candidatesMap.set(item.id, item);
                 if (!anchorProvenanceMap.has(item.id)) {
                   anchorProvenanceMap.set(item.id, anchor.title);
@@ -329,38 +341,13 @@ export class FindMyTypeEngine {
       ...(tasteIntelligence?.avoidedGenres || []),
       ...(tasteIntelligence?.avoidedTropes || []),
     ];
-    const normalizeFeedbackId = (id: string) => id.replace(/^tmdb:(movie|tv):/, "");
+    const normalizeFeedbackId = (id: string) => mediaMatchKey(id.replace(/^tmdb:(movie|tv):/, "tmdb-$1-"));
     const notMyTypeSet = new Set((tasteIntelligence?.feedbackNotMyTypeIds || []).map(normalizeFeedbackId));
     const lovedSet = new Set((tasteIntelligence?.feedbackLovedIds || []).map(normalizeFeedbackId));
 
-    const activeGenreNames = new Set<string>();
-    for (const gid of activeGenreIds) {
-      for (const [gName, gIdVal] of Object.entries(GENRE_NAME_TO_ID)) {
-        if (gIdVal === gid && gName !== "sci-fi") activeGenreNames.add(gName);
-      }
-    }
-
     for (const item of unWatchedCandidates) {
-      // Strict combined hard filters across ALL candidate sources
-      if (mergedFilters.language && mergedFilters.language !== "all") {
-        if (item.language.toLowerCase() !== mergedFilters.language.toLowerCase()) continue;
-      }
-      if (activeGenreNames.size > 0) {
-        const itemGenreLowers = item.genres.map((g) => g.toLowerCase());
-        const hasAllGenres = Array.from(activeGenreNames).every((g) =>
-          itemGenreLowers.some((ig) => ig === g || ig.includes(g))
-        );
-        if (!hasAllGenres) continue;
-      }
-      if (mergedFilters.yearMin && item.releaseYear && item.releaseYear < mergedFilters.yearMin) continue;
-      if (mergedFilters.yearMax && item.releaseYear && item.releaseYear > mergedFilters.yearMax) continue;
-      if (mergedFilters.minRating && mergedFilters.minRating > 0) {
-        if (getTenPointRating(item) < mergedFilters.minRating) continue;
-      }
-      if (mergedFilters.maxRating && mergedFilters.maxRating > 0 && mergedFilters.maxRating < 10) {
-        const rt = getTenPointRating(item);
-        if (rt > 0 && rt > mergedFilters.maxRating) continue;
-      }
+      const itemKey = mediaMatchKey(item.id, item.type, item.tmdbId);
+      if (notMyTypeSet.has(itemKey)) continue;
 
       let score = 55; // Base neutral calibration
 
@@ -383,9 +370,9 @@ export class FindMyTypeEngine {
 
       // D. Critical Rating / Quality (up to +15 points)
       const voteAvg = getTenPointRating(item) || 7.0;
-      if (voteAvg >= 8.2) score += 15;
-      else if (voteAvg >= 7.6) score += 10;
-      else if (voteAvg >= 7.0) score += 5;
+      if (voteAvg >= 8.2) score += 8;
+      else if (voteAvg >= 7.6) score += 5;
+      else if (voteAvg >= 7.0) score += 3;
       else if (voteAvg < 6.0) score -= 15;
 
       // E. Language & Country Precision (explicit filter + demonstrated user affinity)
@@ -428,11 +415,10 @@ export class FindMyTypeEngine {
       }
 
       // G. Feedback & Anchor Provenance Boost
-      if (notMyTypeSet.has(item.id)) score -= 40;
-      if (lovedSet.has(item.id)) score += 15;
-      if (anchorProvenanceMap.has(item.id)) score += 10;
+      if (lovedSet.has(itemKey)) score += 15;
+      if (anchorProvenanceMap.has(item.id)) score += 16;
 
-      const finalScore = Math.max(35, Math.min(98, Math.round(score)));
+      const finalScore = Math.round(score);
 
       scoredCandidates.push({
         item,
@@ -513,7 +499,7 @@ export class FindMyTypeEngine {
 
         return {
           media: item,
-          matchScore: score,
+          matchScore: Math.max(35, Math.min(98, score)),
           alignmentLabel,
           evidenceBasis,
           whyItMatches,

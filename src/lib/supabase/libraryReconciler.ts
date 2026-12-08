@@ -1,5 +1,6 @@
+import { exactCatalogueMatches, mediaMatchKey } from "@/lib/mediaIdentity";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchFromTMDB, MediaDataService, slugMatchesTitle } from "@/services/tmdb";
+import { fetchFromTMDB, MediaDataService } from "@/services/tmdb";
 
 const TMDB_GENRES: Record<number, string> = {
   28: "Action",
@@ -41,9 +42,6 @@ interface TMDBCandidate {
   backdropPath: string | null;
   overview: string;
   genres: string[];
-  voteCount: number;
-  popularity: number;
-  score: number;
 }
 
 export interface LibraryRowForReconcile {
@@ -121,42 +119,6 @@ function normalizeCmp(s: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
-function scoreCandidate(
-  queryTitle: string,
-  queryYear: number | null | undefined,
-  candTitle: string,
-  candOrigTitle: string,
-  candYear: number | null,
-  voteCount: number,
-  popularity: number
-): number {
-  const qNorm = normalizeCmp(queryTitle);
-  const tNorm = normalizeCmp(candTitle);
-  const oNorm = normalizeCmp(candOrigTitle);
-
-  const exactTitle = qNorm.length > 0 && (qNorm === tNorm || qNorm === oNorm);
-  const fuzzyTitle = slugMatchesTitle(queryTitle, candTitle, candOrigTitle);
-
-  if (!exactTitle && !fuzzyTitle) return -1;
-
-  let score = exactTitle ? 100 : 65;
-
-  if (queryYear && candYear) {
-    const diff = Math.abs(queryYear - candYear);
-    if (diff === 0) score += 50;
-    else if (diff === 1) score += 30;
-    else if (diff <= 2) score += 10;
-    else return -1; // Year mismatch too large for safe automated reclassification
-  } else if (queryYear && !candYear) {
-    score -= 10;
-  }
-
-  // Popularity & vote_count confidence bonus (capped so title+year stays primary)
-  score += Math.min(25, Math.log10(Math.max(1, voteCount)) * 6);
-  score += Math.min(10, Math.log10(Math.max(1, popularity)) * 3);
-  return score;
-}
-
 export async function resolveBestMediaMatch(
   title: string,
   releaseYear?: number | null
@@ -209,123 +171,56 @@ export async function resolveBestMediaMatch(
   let tvResults = tvYearRes?.results || [];
 
   // Fallback without year filter if year-filtered search returned nothing
+  if (!movieYearRes || !tvYearRes) {
+    return { status: "unmatched", reason: "TMDB could not verify both catalogue media types" };
+  }
+
   if (releaseYear && movieResults.length === 0 && tvResults.length === 0) {
     const [m2, t2] = await Promise.all([
       fetchFromTMDB<typeof movieYearRes>("/search/movie", { query: cleanTitle }),
       fetchFromTMDB<typeof tvYearRes>("/search/tv", { query: cleanTitle }),
     ]);
-    movieResults = m2?.results || [];
-    tvResults = t2?.results || [];
+    if (!m2 || !t2) return { status: "unmatched", reason: "TMDB title lookup is unavailable" };
+    movieResults = m2.results || [];
+    tvResults = t2.results || [];
   }
 
   const candidates: TMDBCandidate[] = [];
 
-  for (const m of movieResults.slice(0, 6)) {
+  for (const m of movieResults) {
     const candYear = m.release_date ? parseInt(m.release_date.slice(0, 4), 10) : null;
-    const score = scoreCandidate(
-      cleanTitle,
-      releaseYear,
-      m.title || "",
-      m.original_title || "",
-      Number.isFinite(candYear) ? candYear : null,
-      m.vote_count || 0,
-      m.popularity || 0
-    );
-    if (score >= 70) {
-      candidates.push({
-        mediaType: "movie",
-        tmdbId: m.id,
-        title: m.title || cleanTitle,
-        originalTitle: m.original_title || m.title || cleanTitle,
-        releaseYear: Number.isFinite(candYear) ? candYear : null,
-        posterPath: m.poster_path || null,
-        backdropPath: m.backdrop_path || null,
-        overview: m.overview || "",
-        genres: (m.genre_ids || []).map((id) => TMDB_GENRES[id]).filter(Boolean),
-        voteCount: m.vote_count || 0,
-        popularity: m.popularity || 0,
-        score,
-      });
-    }
+    candidates.push({
+      mediaType: "movie",
+      tmdbId: m.id,
+      title: m.title || cleanTitle,
+      originalTitle: m.original_title || m.title || cleanTitle,
+      releaseYear: Number.isFinite(candYear) ? candYear : null,
+      posterPath: m.poster_path || null,
+      backdropPath: m.backdrop_path || null,
+      overview: m.overview || "",
+      genres: (m.genre_ids || []).map((id) => TMDB_GENRES[id]).filter(Boolean),
+    });
   }
 
-  for (const t of tvResults.slice(0, 6)) {
+  for (const t of tvResults) {
     const candYear = t.first_air_date ? parseInt(t.first_air_date.slice(0, 4), 10) : null;
-    let score = scoreCandidate(
-      cleanTitle,
-      releaseYear,
-      t.name || "",
-      t.original_name || "",
-      Number.isFinite(candYear) ? candYear : null,
-      t.vote_count || 0,
-      t.popularity || 0
-    );
-    // Catch TMDB TV alternative-title search hits (e.g. "Strangers from Hell" -> "Hell Is Other People" 2019)
-    if (
-      score < 0 &&
-      t === tvResults[0] &&
-      releaseYear &&
-      candYear === releaseYear &&
-      (t.vote_count || 0) >= 50
-    ) {
-      score = 135;
-    }
-    if (score >= 70) {
-      candidates.push({
-        mediaType: "tv",
-        tmdbId: t.id,
-        title: t.name || cleanTitle,
-        originalTitle: t.original_name || t.name || cleanTitle,
-        releaseYear: Number.isFinite(candYear) ? candYear : null,
-        posterPath: t.poster_path || null,
-        backdropPath: t.backdrop_path || null,
-        overview: t.overview || "",
-        genres: (t.genre_ids || []).map((id) => TMDB_GENRES[id]).filter(Boolean),
-        voteCount: t.vote_count || 0,
-        popularity: t.popularity || 0,
-        score,
-      });
-    }
+    candidates.push({
+      mediaType: "tv",
+      tmdbId: t.id,
+      title: t.name || cleanTitle,
+      originalTitle: t.original_name || t.name || cleanTitle,
+      releaseYear: Number.isFinite(candYear) ? candYear : null,
+      posterPath: t.poster_path || null,
+      backdropPath: t.backdrop_path || null,
+      overview: t.overview || "",
+      genres: (t.genre_ids || []).map((id) => TMDB_GENRES[id]).filter(Boolean),
+    });
   }
 
-  if (candidates.length === 0) {
-    return { status: "unmatched", reason: "No high-confidence TMDB movie or TV match" };
-  }
-
-  candidates.sort((a, b) => b.score - a.score || b.voteCount - a.voteCount);
-  let top = candidates[0];
-  const bestTv = candidates.find((c) => c.mediaType === "tv");
-  const bestMovie = candidates.find((c) => c.mediaType === "movie");
-
-  // Prefer high-confidence TV match when TV has substantially stronger vote evidence than an obscure same-year film
-  if (
-    bestTv &&
-    bestMovie &&
-    top.mediaType === "movie" &&
-    ((bestTv.voteCount >= 40 && bestMovie.voteCount < 20) || bestTv.voteCount >= bestMovie.voteCount * 2.5)
-  ) {
-    top = bestTv;
-  }
-
-  const second = candidates.find((c) => c !== top);
-
-  // If top movie and top TV are both close in score and votes, mark ambiguous rather than guessing
-  if (
-    second &&
-    second.mediaType !== top.mediaType &&
-    Math.abs(top.score - second.score) < 4 &&
-    top.voteCount > 20 &&
-    second.voteCount > 20 &&
-    !(top.mediaType === "tv" && top.voteCount >= second.voteCount * 2.5)
-  ) {
-    return {
-      status: "ambiguous",
-      best: top,
-      reason: `Close movie (${top.mediaType === "movie" ? top.tmdbId : second.tmdbId}) and TV (${top.mediaType === "tv" ? top.tmdbId : second.tmdbId}) match`,
-    };
-  }
-
-  return { status: "matched", best: top };
+  const matches = exactCatalogueMatches(cleanTitle, releaseYear, candidates);
+  if (!matches.length) return { status: "unmatched", reason: "No exact movie or TV title/year match" };
+  if (matches.length > 1) return { status: "ambiguous", reason: "Multiple exact catalogue matches" };
+  return { status: "matched", best: matches[0] };
 }
 
 async function mapWithConcurrency<T, R>(
@@ -568,12 +463,11 @@ export async function reconcileUserLibrary(
 
   for (const r of tvRows) {
     if (r.is_watched || (r.rating !== null && Number(r.rating) > 0)) {
-      completedTvSet.add(r.tmdb_id ? `tv:${r.tmdb_id}` : `tv:${r.media_id}`);
+      completedTvSet.add(mediaMatchKey(r.media_id, "tv", r.tmdb_id));
     }
   }
   for (const ts of trackedShows) {
-    const num = String(ts.media_id || "").replace(/\D+/g, "");
-    const k = num ? `tv:${num}` : `tv:${ts.media_id}`;
+    const k = mediaMatchKey(ts.media_id, "tv");
     if (ts.status === "completed") {
       completedTvSet.add(k);
       watchingTvSet.delete(k);

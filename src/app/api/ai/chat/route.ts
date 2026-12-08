@@ -1,3 +1,4 @@
+import { mediaMatchKey } from "@/lib/mediaIdentity";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { MediaDataService } from "@/services/tmdb";
@@ -214,7 +215,6 @@ export async function POST(req: NextRequest) {
 
     // 1. Gather authenticated user's complete CINNOIR taste, watched history & AI feedback
     const watchedIds = new Set<string>();
-    const watchedTmdbIds = new Set<number>();
     const notInterestedIds = new Set<string>();
     const sessionExcludedIds = new Set<string>(excludeIds);
     const favoriteTitles: string[] = [];
@@ -241,7 +241,7 @@ export async function POST(req: NextRequest) {
         supabase.from("user_ratings").select("media_id, rating").eq("user_id", user.id),
         supabase
           .from("user_library_items")
-          .select("media_id, tmdb_id, title, rating, is_watched, genres")
+          .select("media_id, media_type, tmdb_id, title, rating, is_watched, watched_date, genres")
           .eq("user_id", user.id),
         supabase.from("watchlist_items").select("media_id, status").eq("user_id", user.id),
         supabase.from("tracked_shows").select("media_id").eq("user_id", user.id),
@@ -279,15 +279,12 @@ export async function POST(req: NextRequest) {
       });
 
       (ratingsRes.data || []).forEach((r) => {
-        watchedIds.add(r.media_id);
-        const num = Number(String(r.media_id).replace(/\D+/g, ""));
-        if (num) watchedTmdbIds.add(num);
+        if (Number(r.rating) > 0) watchedIds.add(mediaMatchKey(r.media_id));
       });
 
       (libraryRes.data || []).forEach((item) => {
-        if (item.is_watched || (item.rating && Number(item.rating) > 0)) {
-          watchedIds.add(item.media_id);
-          if (item.tmdb_id) watchedTmdbIds.add(item.tmdb_id);
+        if (item.is_watched || item.watched_date || Number(item.rating) > 0) {
+          watchedIds.add(mediaMatchKey(item.media_id, item.media_type, item.tmdb_id));
         }
         if (item.rating && Number(item.rating) >= 4 && item.title) {
           favoriteTitles.push(item.title);
@@ -301,38 +298,30 @@ export async function POST(req: NextRequest) {
 
       (watchlistRes.data || []).forEach((w) => {
         if (w.status === "watched" || w.status === "completed") {
-          watchedIds.add(w.media_id);
-          const num = Number(String(w.media_id).replace(/\D+/g, ""));
-          if (num) watchedTmdbIds.add(num);
+          watchedIds.add(mediaMatchKey(w.media_id));
         } else {
           watchlistTitles.push(w.media_id);
         }
       });
 
       (trackedShowsRes.data || []).forEach((s) => {
-        watchedIds.add(s.media_id);
-        const num = Number(String(s.media_id).replace(/\D+/g, ""));
-        if (num) watchedTmdbIds.add(num);
+        watchedIds.add(mediaMatchKey(s.media_id, "tv"));
       });
 
       (trackedMoviesRes.data || []).forEach((m) => {
         if (m.is_watched) {
-          watchedIds.add(m.media_id);
-          const num = Number(String(m.media_id).replace(/\D+/g, ""));
-          if (num) watchedTmdbIds.add(num);
+          watchedIds.add(mediaMatchKey(m.media_id, "movie"));
         }
       });
 
       (reviewsRes.data || []).forEach((rev) => {
         reviewCount++;
-        watchedIds.add(rev.media_id);
-        const num = Number(String(rev.media_id).replace(/\D+/g, ""));
-        if (num) watchedTmdbIds.add(num);
+        watchedIds.add(mediaMatchKey(rev.media_id));
       });
 
       const prefs = (settingsRes.data?.preferences as Record<string, unknown>) || {};
       if (Array.isArray(prefs.aiWatchedIds)) {
-        (prefs.aiWatchedIds as string[]).forEach((id) => watchedIds.add(id));
+        (prefs.aiWatchedIds as string[]).forEach((id) => watchedIds.add(mediaMatchKey(id)));
       }
       if (Array.isArray(prefs.aiNotInterestedIds)) {
         (prefs.aiNotInterestedIds as string[]).forEach((id) => notInterestedIds.add(id));
@@ -403,7 +392,7 @@ export async function POST(req: NextRequest) {
           if (notInterestedIds.has(item.id)) return false;
           if (respectSessionExclude && sessionExcludedIds.has(item.id)) return false;
           if (!includeWatched) {
-            if (watchedIds.has(item.id) || (item.tmdbId && watchedTmdbIds.has(item.tmdbId))) {
+            if (watchedIds.has(mediaMatchKey(item.id, item.type, item.tmdbId))) {
               return false;
             }
           }

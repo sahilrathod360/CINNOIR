@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import JSZip from "jszip";
+import { requireLiveTmdb } from "./live-tmdb-preflight.mjs";
 
 // Load .env.local
 const envPath = path.resolve(".env.local");
@@ -59,8 +60,13 @@ async function runTestSuite() {
   // -------------------------------------------------------------
   // TEST 1: Letterboxd Archive Ingestion on Real User Uploaded ZIP
   // -------------------------------------------------------------
-  const zipPath = "C:/Users/sahil rathod/.gemini/antigravity/brain/753cd80d-42f5-48c9-90e1-e2ad84190f48/.user_uploaded/media_1794727998974_ac831498.zip";
-  assert(fs.existsSync(zipPath), 1, "User Archive Existence", "Actual Letterboxd archive ZIP located at user upload path");
+  await requireLiveTmdb();
+  const zipPath = process.env.CINNOIR_LETTERBOXD_QA_ARCHIVE;
+  if (!zipPath || !fs.existsSync(zipPath)) {
+    console.error("[BLOCKED] Set CINNOIR_LETTERBOXD_QA_ARCHIVE to the archive used by this historical acceptance suite.");
+    process.exit(2);
+  }
+  assert(fs.existsSync(zipPath), 1, "User Archive Existence", "Letterboxd QA archive is readable");
 
   const zipBuffer = fs.readFileSync(zipPath);
   const zip = await JSZip.loadAsync(zipBuffer);

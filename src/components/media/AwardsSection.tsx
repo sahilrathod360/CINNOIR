@@ -20,38 +20,37 @@ export default function AwardsSection({
   entityType: "movie" | "tv" | "person";
   tmdbId: string | number;
 }) {
-  const [data, setData] = useState<AwardsSummaryResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const cleanId = String(tmdbId).trim();
+  return <AwardsForTitle key={`${entityType}:${cleanId}`} entityType={entityType} id={cleanId} />;
+}
+
+function AwardsForTitle({ entityType, id }: { entityType: "movie" | "tv" | "person"; id: string }) {
+  const validId = /^[1-9]\d*$/.test(id);
+  const [data, setData] = useState<AwardsSummaryResponse | null | undefined>(undefined);
+  const isLoading = validId && data === undefined;
   const [selectedGroup, setSelectedGroup] = useState<"All" | AwardGroup>("All");
 
   useEffect(() => {
     const controller = new AbortController();
-    const cleanId = String(tmdbId).replace(/\D+/g, "");
-    if (!cleanId) {
-      setIsLoading(false);
-      return;
-    }
-
-    setIsLoading(true);
-    const url = `/api/media/awards?type=${entityType}&id=${cleanId}`;
+    if (!validId) return;
+    const url = `/api/media/awards?type=${entityType}&id=${id}`;
     fetchPublicWithCache<AwardsSummaryResponse>(
-      `awards:${entityType}:${cleanId}`,
+      `awards:${entityType}:${id}`,
       url,
       "details",
       controller.signal
     )
       .then(({ data: json }) => {
-        if (!controller.signal.aborted && json) setData(json);
+        if (!controller.signal.aborted) setData(json ?? null);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) setData(null);
       });
 
     return () => {
       controller.abort();
     };
-  }, [entityType, tmdbId]);
+  }, [entityType, id, validId]);
 
   const grouped = useMemo(() => {
     if (!data?.items?.length) return [];
@@ -101,7 +100,7 @@ export default function AwardsSection({
         <div className="py-6 px-4 rounded-2xl bg-[#09090B]/60 border border-white/5 text-xs text-[#77777F] flex items-center gap-2.5">
           <Sparkles className="w-4 h-4 text-[#C5A46D] shrink-0" />
           <span>
-            {data && !data.available
+            {validId && (!data || !data.available)
               ? "Awards archive is temporarily unavailable. Check back shortly."
               : "No verified awards or nominations are currently listed for this entry in Wikidata."}
           </span>

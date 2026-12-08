@@ -6,6 +6,7 @@ import {
   buildValidatedMatchups,
 } from "../src/lib/thisOrThatPairing";
 import { MediaDataService } from "../src/services/tmdb";
+import { requireLiveTmdb } from "./live-tmdb-preflight.mjs";
 
 function testCategoryRules() {
   console.log("1. Testing category normalization and matching rules...");
@@ -123,6 +124,11 @@ async function testLive100Matchups() {
 
 async function main() {
   testCategoryRules();
+  if (!process.argv.includes("--live")) {
+    console.log("Deterministic category checks passed. Use --live for the 100-matchup acceptance test.");
+    return;
+  }
+  await requireLiveTmdb();
   await testLive100Matchups();
   console.log("ALL THIS OR THAT ACCURACY TESTS PASSED");
 }

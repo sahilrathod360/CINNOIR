@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
 
     // Rating a title establishes it as watched: remove from Watchlist automatically
     // while preserving rating, review, journal, and catalogue records.
-    await removeMediaFromWatchlist(supabase, user.id, mediaId, parsed.data.tmdbId);
+    await removeMediaFromWatchlist(supabase, user.id, mediaId, parsed.data.tmdbId, parsed.data.mediaType);
 
     // Synchronize rating to unified user_library_items
     await syncLibraryItem(supabase, {

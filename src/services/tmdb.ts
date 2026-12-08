@@ -1,3 +1,4 @@
+import { extractTmdbIdFromMediaId, mediaMatchKey } from "@/lib/mediaIdentity";
 import {
   MediaItem,
   TVSeason,
@@ -23,14 +24,6 @@ const universalSearchCache = new Map<
 >();
 const personDetailsCache = new Map<number, { expiresAt: number; payload: PersonDetails }>();
 
-const LEGACY_ID_TO_TMDB: Record<string, number> = {
-  "m-1": 11324,
-  "m-2": 550,
-  "m-11": 934051,
-  "m-13": 1003596, // Avengers: Doomsday
-  "tv-1": 1396,
-  "tv-2": 70523,
-};
 
 // --- TMDB DTOs ---
 
@@ -1035,7 +1028,7 @@ export const MediaDataService = {
     if (cached) return cached;
 
     // 1. Check legacy ID map, cache, or parse numeric ID
-    let tmdbId: number | null = LEGACY_ID_TO_TMDB[slugOrId] || null;
+    let tmdbId: number | null = extractTmdbIdFromMediaId(slugOrId);
     if (!tmdbId) {
       if (slugToTmdbIdCache.has(slugOrId)) {
         tmdbId = slugToTmdbIdCache.get(slugOrId)!;
@@ -1171,7 +1164,7 @@ export const MediaDataService = {
     if (cached) return cached;
 
     // 1. Check legacy ID map, cache, or parse numeric ID
-    let tmdbId: number | null = LEGACY_ID_TO_TMDB[slugOrId] || null;
+    let tmdbId: number | null = extractTmdbIdFromMediaId(slugOrId);
     if (!tmdbId) {
       if (slugToTmdbIdCache.has(slugOrId)) {
         tmdbId = slugToTmdbIdCache.get(slugOrId)!;
@@ -2135,14 +2128,15 @@ export const MediaDataService = {
       ]);
     }
 
+    const excluded = new Set([...excludedIds].map((id) => mediaMatchKey(id)));
     const items: MediaItem[] = [];
     const rawMovies = (movieData?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id) && !excludedIds.has(String(m.tmdbId))));
+      .filter((m) => Boolean(m.posterUrl && !excluded.has(mediaMatchKey(m.id, m.type, m.tmdbId))));
 
     const rawTVs = (tvData?.results || [])
       .map((t) => normalizeTMDBTV(t))
-      .filter((t) => Boolean(t.posterUrl && !excludedIds.has(t.id) && !excludedIds.has(String(t.tmdbId))));
+      .filter((t) => Boolean(t.posterUrl && !excluded.has(mediaMatchKey(t.id, t.type, t.tmdbId))));
 
     if (type === "movie") {
       items.push(...rawMovies);

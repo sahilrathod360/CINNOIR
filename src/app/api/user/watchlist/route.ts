@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
     // If a caller marks a title as watched/completed, remove it from Watchlist
     // and preserve/set its watched status in user_library_items.
     if (status === "watched" || status === "completed") {
-      await removeMediaFromWatchlist(supabase, user.id, mediaId, parsed.data.tmdbId);
+      await removeMediaFromWatchlist(supabase, user.id, mediaId, parsed.data.tmdbId, parsed.data.mediaType);
       await syncLibraryItem(supabase, {
         userId: user.id,
         mediaId,
@@ -134,7 +134,8 @@ export async function POST(req: NextRequest) {
       supabase,
       user.id,
       mediaId,
-      parsed.data.tmdbId
+      parsed.data.tmdbId,
+      parsed.data.mediaType
     );
     if (watchedCheck.isWatched) {
       return NextResponse.json(

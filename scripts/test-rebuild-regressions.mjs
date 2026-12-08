@@ -1,5 +1,6 @@
 import { MediaDataService } from "../src/services/tmdb";
 import fs from "fs";
+import { requireLiveTmdb } from "./live-tmdb-preflight.mjs";
 
 let passed = 0;
 let failed = 0;
@@ -47,8 +48,29 @@ async function run() {
   );
 
   // 3. Moods daily deterministic rotation + watched exclusion
+  if (process.argv.includes("--live")) {
+    await requireLiveTmdb();
+  } else {
+    console.log("Using deterministic mood catalogue fixtures. Use --live for TMDB acceptance.");
+    process.env.TMDB_READ_ACCESS_TOKEN = "test-fixture";
+    globalThis.fetch = async (input) => {
+      const url = new URL(input);
+      if (url.pathname !== "/3/discover/movie") throw new Error(`Unexpected fixture request: ${url.pathname}`);
+      return Response.json({
+        results: [70001, 70002].map((id) => ({
+          id, title: `Fixture ${id}`, overview: "Science fiction mystery", poster_path: "/fixture.jpg",
+          original_language: "en", genre_ids: [878, 9648], vote_average: 8, vote_count: 300,
+        })),
+        total_results: 2,
+        total_pages: 3,
+      });
+    };
+  }
   const mood1 = await MediaDataService.getMoodTitles("mind-bending", "movie", 1, new Set());
   const mood2 = await MediaDataService.getMoodTitles("mind-bending", "movie", 1, new Set());
+  if (mood1.results.length === 0 || mood2.results.length === 0) {
+    throw new Error("Mood returned an empty catalogue after a successful preflight; candidate assertions could not run.");
+  }
   assert(
     mood1.results.length > 0 && mood1.results[0].id === mood2.results[0].id,
     `Moods deterministic daily rotation stable within same day (Top: ${mood1.results[0]?.title})`
@@ -65,4 +87,7 @@ async function run() {
   if (failed > 0) process.exit(1);
 }
 
-run();
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

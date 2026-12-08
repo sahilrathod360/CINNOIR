@@ -1,3 +1,4 @@
+import { extractTmdbIdFromMediaId } from "@/lib/mediaIdentity";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,7 +17,7 @@ type CanonicalLibraryRow = {
 };
 
 function buildMediaSlug(title: string | null, mediaId: string, tmdbId: number | null): string {
-  const numericId = tmdbId || Number(String(mediaId).replace(/\D+/g, "")) || 0;
+  const numericId = tmdbId ?? extractTmdbIdFromMediaId(mediaId);
   const cleanTitle = (title || "title")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

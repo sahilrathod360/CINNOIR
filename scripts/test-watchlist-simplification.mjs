@@ -204,15 +204,12 @@ async function main() {
       "tmdb-movie-400",
     ]);
 
-    const tmdbMatch = checkWatchedInSets(
-      {
-        watchedMediaIds: new Set(["tmdb-movie-100"]),
-        watchedTmdbIds: new Set([100]),
-        reasons: new Map([["tmdb:100", "Already in your watched history."]]),
-      },
-      "100"
-    );
-    assert.equal(tmdbMatch.isWatched, true);
+    const typedHistory = {
+      reasons: new Map([["tmdb-movie-100", "Already in your watched history."]]),
+    };
+    assert.equal(checkWatchedInSets(typedHistory, "100", undefined, "movie").isWatched, true);
+    assert.equal(checkWatchedInSets(typedHistory, "100", undefined, "tv").isWatched, false);
+    assert.equal(checkWatchedInSets(typedHistory, "100").isWatched, false);
   });
 
   // 10. UI & Letterboxd source checks

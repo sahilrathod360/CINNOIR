@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cinzel, Plus_Jakarta_Sans } from "next/font/google";
+import "./fonts/fonts.css";
 import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
@@ -9,19 +9,6 @@ import GlobalModals from "@/components/layout/GlobalModals";
 import PwaInstallPrompt from "@/components/pwa/PwaInstallPrompt";
 import CinnoirDataProvider from "@/components/providers/CinnoirDataProvider";
 
-const cinzel = Cinzel({
-  variable: "--font-cinzel",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  display: "swap",
-});
-
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: "--font-jakarta",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://cinnoir.vercel.app"),
@@ -83,7 +70,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cinzel.variable} ${plusJakarta.variable} dark antialiased overflow-x-clip max-w-full`}
+      className="dark antialiased overflow-x-clip max-w-full"
       data-theme="obsidian"
       suppressHydrationWarning
     >

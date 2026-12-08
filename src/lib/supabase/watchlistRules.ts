@@ -1,26 +1,12 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { parseIdFromSlug } from "@/services/tmdb";
+import { CanonicalMediaType, extractTmdbIdFromMediaId, inferMediaTypeFromId, mediaMatchKey } from "@/lib/mediaIdentity";
 
 export interface WatchedIdentitySets {
-  watchedMediaIds: Set<string>;
-  watchedTmdbIds: Set<number>;
   reasons: Map<string, string>;
 }
 
 export function parseTmdbNumericId(mediaId: string): number | null {
-  if (!mediaId) return null;
-  if (/^\d+$/.test(mediaId)) {
-    const n = Number(mediaId);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  }
-  const stripped = mediaId
-    .replace(/^tmdb-(movie|tv)-/, "")
-    .replace(/^[mtv]-/, "");
-  if (/^\d+$/.test(stripped)) {
-    const n = Number(stripped);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  }
-  return parseIdFromSlug(mediaId);
+  return extractTmdbIdFromMediaId(mediaId);
 }
 
 /**
@@ -34,31 +20,18 @@ export async function getWatchedIdentitySets(
   supabase: SupabaseClient,
   userId: string
 ): Promise<WatchedIdentitySets> {
-  const watchedMediaIds = new Set<string>();
-  const watchedTmdbIds = new Set<number>();
   const reasons = new Map<string, string>();
 
-  const markWatched = (mediaId: string | null | undefined, tmdbId: number | null | undefined, reason: string) => {
-    if (mediaId) {
-      watchedMediaIds.add(mediaId);
-      if (!reasons.has(mediaId)) reasons.set(mediaId, reason);
-      const parsed = parseTmdbNumericId(mediaId);
-      if (parsed) {
-        watchedTmdbIds.add(parsed);
-        if (!reasons.has(`tmdb:${parsed}`)) reasons.set(`tmdb:${parsed}`, reason);
-      }
-    }
-    if (tmdbId && Number.isFinite(tmdbId) && tmdbId > 0) {
-      watchedTmdbIds.add(tmdbId);
-      if (!reasons.has(`tmdb:${tmdbId}`)) reasons.set(`tmdb:${tmdbId}`, reason);
-    }
+  const markWatched = (mediaId: string, tmdbId: number | null, reason: string, mediaType?: CanonicalMediaType) => {
+    const key = mediaMatchKey(mediaId, mediaType, tmdbId);
+    if (!reasons.has(key)) reasons.set(key, reason);
   };
 
   const [libraryRes, ratingsRes, journalRes, trackedMoviesRes, trackedShowsRes] =
     await Promise.all([
       supabase
         .from("user_library_items")
-        .select("media_id, tmdb_id, is_watched, rating, watched_date")
+        .select("media_id, media_type, tmdb_id, is_watched, rating, watched_date")
         .eq("user_id", userId),
       supabase
         .from("user_ratings")
@@ -90,7 +63,7 @@ export async function getWatchedIdentitySets(
           : hasRating
           ? "Already rated as watched."
           : "Already logged with a watch date.";
-        markWatched(row.media_id, row.tmdb_id, reason);
+        markWatched(row.media_id, row.tmdb_id, reason, row.media_type);
       }
     }
   }
@@ -112,7 +85,7 @@ export async function getWatchedIdentitySets(
   if (Array.isArray(trackedMoviesRes.data)) {
     for (const row of trackedMoviesRes.data) {
       if (row.is_watched) {
-        markWatched(row.media_id, null, "Already marked as watched in your tracker.");
+        markWatched(row.media_id, null, "Already marked as watched in your tracker.", "movie");
       }
     }
   }
@@ -120,40 +93,33 @@ export async function getWatchedIdentitySets(
   if (Array.isArray(trackedShowsRes.data)) {
     for (const row of trackedShowsRes.data) {
       if (row.status === "completed") {
-        markWatched(row.media_id, null, "Already completed in your TV tracker.");
+        markWatched(row.media_id, null, "Already completed in your TV tracker.", "tv");
       }
     }
   }
 
-  return { watchedMediaIds, watchedTmdbIds, reasons };
+  return { reasons };
 }
 
 export function checkWatchedInSets(
   sets: WatchedIdentitySets,
   mediaId: string,
-  tmdbId?: number | null
+  tmdbId?: number | null,
+  mediaType?: CanonicalMediaType
 ): { isWatched: boolean; reason?: string } {
-  if (sets.watchedMediaIds.has(mediaId)) {
-    return { isWatched: true, reason: sets.reasons.get(mediaId) || "Already watched." };
-  }
-  const resolvedTmdb = tmdbId ?? parseTmdbNumericId(mediaId);
-  if (resolvedTmdb && sets.watchedTmdbIds.has(resolvedTmdb)) {
-    return {
-      isWatched: true,
-      reason: sets.reasons.get(`tmdb:${resolvedTmdb}`) || "Already watched.",
-    };
-  }
-  return { isWatched: false };
+  const reason = sets.reasons.get(mediaMatchKey(mediaId, mediaType, tmdbId));
+  return reason ? { isWatched: true, reason } : { isWatched: false };
 }
 
 export async function isMediaWatchedForUser(
   supabase: SupabaseClient,
   userId: string,
   mediaId: string,
-  tmdbId?: number | null
+  tmdbId?: number | null,
+  mediaType?: CanonicalMediaType
 ): Promise<{ isWatched: boolean; reason?: string }> {
   const sets = await getWatchedIdentitySets(supabase, userId);
-  return checkWatchedInSets(sets, mediaId, tmdbId);
+  return checkWatchedInSets(sets, mediaId, tmdbId, mediaType);
 }
 
 /**
@@ -164,21 +130,17 @@ export async function removeMediaFromWatchlist(
   supabase: SupabaseClient,
   userId: string,
   mediaId: string,
-  tmdbId?: number | null
+  tmdbId?: number | null,
+  mediaType?: CanonicalMediaType
 ): Promise<void> {
   const candidateIds = new Set<string>([mediaId]);
   const resolvedTmdb = tmdbId ?? parseTmdbNumericId(mediaId);
-  const isTv = /^tmdb-tv-|^tv-/i.test(mediaId);
-  const isMovie = /^tmdb-movie-|^movie-|^m-/i.test(mediaId);
+  const type = inferMediaTypeFromId(mediaId, mediaType);
   if (resolvedTmdb) {
-    if (isTv) {
-      candidateIds.add(`tmdb-tv-${resolvedTmdb}`);
-      candidateIds.add(`tv-${resolvedTmdb}`);
-    } else if (isMovie) {
-      candidateIds.add(`tmdb-movie-${resolvedTmdb}`);
-      candidateIds.add(`m-${resolvedTmdb}`);
-    } else {
-      candidateIds.add(String(resolvedTmdb));
+    if (type) {
+      candidateIds.add(`tmdb-${type}-${resolvedTmdb}`);
+      candidateIds.add(`${type}-${resolvedTmdb}`);
+      candidateIds.add(`${type === "tv" ? "t" : "m"}-${resolvedTmdb}`);
     }
   }
 

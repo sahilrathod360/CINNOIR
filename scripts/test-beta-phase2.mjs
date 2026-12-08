@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import JSZip from "jszip";
+import { exactCatalogueMatches, mediaMatchKey } from "../src/lib/mediaIdentity";
+import { loadUserTasteContext } from "../src/lib/supabase/userTasteContext";
+import { FindMyTypeEngine, RecommendationCatalogueUnavailable } from "../src/services/findMyTypeEngine";
+import { parseLetterboxdArchive } from "../src/services/letterboxdImport";
+import { WatchedExclusionEngine } from "../src/services/watchedExclusion";
+import { MediaDataService } from "../src/services/tmdb";
+import { resolveBestMediaMatch } from "../src/lib/supabase/libraryReconciler";
+
+assert.equal(mediaMatchKey("m-2"), "tmdb-movie-550");
+assert.equal(mediaMatchKey("tv-1"), "tmdb-tv-1396");
+assert.notEqual(mediaMatchKey("tmdb-tv-550"), mediaMatchKey("tmdb-movie-550"));
+assert.notEqual(mediaMatchKey("letterboxd-film-2018", "movie"), mediaMatchKey("tmdb-movie-2018"));
+assert.equal(mediaMatchKey("84105-mirzapur", "tv"), "tmdb-tv-84105");
+assert.notEqual(mediaMatchKey("550"), mediaMatchKey("550", "movie"));
+
+const mirzapur = { title: "Mirzapur", releaseYear: 2018, tmdbId: 84105, mediaType: "tv" };
+const otherMovie = { title: "Frenemies", releaseYear: 2018, tmdbId: 84105, mediaType: "movie" };
+assert.deepEqual(exactCatalogueMatches("Mirzapur", 2018, [otherMovie, mirzapur, mirzapur]), [mirzapur]);
+assert.equal(exactCatalogueMatches("Mirzapur", 2018, [mirzapur, { ...mirzapur, mediaType: "movie" }]).length, 2);
+assert.deepEqual(exactCatalogueMatches("Mirzapur", 2019, [mirzapur]), []);
+
+const watched = new WatchedExclusionEngine({
+  watchedMediaIds: ["550", "m-2"],
+  trackedShowIds: ["77100"],
+  letterboxdWatched: [{ title: "Example Film", year: 2020, tmdbId: 52 }],
+});
+assert.equal(watched.isWatched({ type: "movie", tmdbId: 550, title: "Fight Club" }), true);
+assert.equal(watched.isWatched({ type: "tv", tmdbId: 550, title: "Same number" }), false);
+assert.equal(watched.isWatched({ type: "tv", tmdbId: 77100, title: "Example Series" }), true);
+assert.equal(watched.isWatched({ type: "movie", tmdbId: 77100, title: "Same number" }), false);
+assert.equal(watched.isWatched({ type: "tv", tmdbId: 52, title: "Example Film", releaseYear: 2020 }), false);
+
+const accounts = {
+  a: [{ id: "A", media_id: "tmdb-movie-550", media_type: "movie", tmdb_id: 550, title: "Fight Club", is_watched: true }],
+  b: [{ id: "B", media_id: "tmdb-tv-550", media_type: "tv", tmdb_id: 550, title: "Fixture series", is_watched: true }],
+};
+let historyFailure = false;
+let historyCount = 1;
+const supabase = {
+  from(table) {
+    let account;
+    const query = {
+      select: () => query,
+      eq: (_column, value) => { account = value; return query; },
+      order: () => query,
+      limit: () => query,
+      maybeSingle: async () => ({ data: null }),
+      then: (resolve) => {
+        const isLibrary = table === "user_library_items";
+        return Promise.resolve({
+          data: isLibrary ? accounts[account] : [],
+          count: isLibrary ? historyCount : 0,
+          error: isLibrary && historyFailure ? { message: "Fixture unavailable" } : null,
+        }).then(resolve);
+      },
+    };
+    return query;
+  },
+};
+const read = { requireViewingHistory: true, enrichMetadataLimit: 0 };
+const [first, second] = await Promise.all([loadUserTasteContext(supabase, "a", read), loadUserTasteContext(supabase, "b", read)]);
+assert.equal(first.libraryItems[0].id, "A");
+assert.equal(second.libraryItems[0].id, "B");
+accounts.a = [];
+historyCount = 0;
+assert.equal((await loadUserTasteContext(supabase, "a", read)).libraryItems.length, 0);
+historyFailure = true;
+await assert.rejects(loadUserTasteContext(supabase, "a", read), /Viewing history is temporarily unavailable/);
+historyFailure = false;
+historyCount = 1;
+await assert.rejects(loadUserTasteContext(supabase, "a", read), /Viewing history is temporarily unavailable/);
+
+const archive = new JSZip();
+const heading = "Date,Name,Year,Letterboxd URI";
+for (const file of ["watched", "watchlist", "likes/films"]) {
+  archive.file(`${file}.csv`, `${heading}\n2026-01-01,Mirzapur,2018,https://boxd.it/example\n`);
+}
+archive.file("ratings.csv", `${heading},Rating\n2026-01-01,Mirzapur,2018,https://boxd.it/example,4.5\n`);
+archive.file("diary.csv", `${heading},Rating,Rewatch,Tags,Watched Date\n2026-01-01,Mirzapur,2018,https://boxd.it/example,4.5,Yes,,2026-01-01\n`);
+archive.file("reviews.csv", `${heading},Rating,Rewatch,Review,Tags,Watched Date\n2026-01-01,Mirzapur,2018,https://boxd.it/example,4.5,Yes,"A review, with punctuation",,2026-01-01\n`);
+const parsed = await parseLetterboxdArchive(await archive.generateAsync({ type: "arraybuffer" }));
+assert.equal(parsed.watched.length, 1);
+assert.equal(parsed.ratings[0].rating, 4.5);
+assert.equal(parsed.watchlist.length, 1);
+assert.equal(parsed.diary.length, 1);
+assert.equal(parsed.likedFilms.length, 1);
+assert.equal(parsed.reviews[0].review, "A review, with punctuation");
+
+process.env.TMDB_READ_ACCESS_TOKEN = "test-fixture";
+const movie = {
+  overview: "A dark character study about obsession and revenge.", poster_path: "/fixture.jpg",
+  original_language: "ko", origin_country: ["KR"], genre_ids: [80, 53],
+  vote_average: 8.1, vote_count: 400, runtime: 110, release_date: "2020-01-01",
+};
+const rows = [
+  { ...movie, id: 84105, title: "Opposite type remains eligible" },
+  { ...movie, id: 70, title: "Already watched" },
+  { ...movie, id: 71, title: "Rejected feedback" },
+  { ...movie, id: 72, title: "Wrong genres", genre_ids: [80] },
+  { ...movie, id: 73, title: "Wrong runtime", runtime: 151 },
+  { ...movie, id: 74, title: "Wrong country", origin_country: ["US"] },
+  { ...movie, id: 75, title: "Wrong language", original_language: "en" },
+  { ...movie, id: 76, title: "Without year", release_date: "" },
+];
+function catalogue(results) {
+  return Response.json({ results, total_pages: 1, total_results: results.length });
+}
+globalThis.fetch = async (input) => {
+  const url = new URL(input);
+  const { pathname, searchParams } = url;
+  if (pathname === "/3/search/movie") return catalogue([{ ...movie, id: 84105, title: "Frenemies", release_date: "2018-01-01" }]);
+  if (pathname === "/3/search/tv") return catalogue([{ ...movie, id: 84105, name: "Mirzapur", first_air_date: "2018-01-01" }]);
+  if (pathname === "/3/discover/tv") {
+    return catalogue([{ ...movie, id: 84105, name: "Mirzapur", first_air_date: "2018-01-01" }]);
+  }
+  if (pathname === "/3/discover/movie") {
+    if (searchParams.get("page") === "9") return new Response(null, { status: 403 });
+    if (searchParams.get("page") === "8") return catalogue([]);
+    return catalogue(rows);
+  }
+  throw new Error(`Unexpected fixture request: ${pathname}`);
+};
+const matched = await resolveBestMediaMatch("Mirzapur", 2018);
+assert.equal(matched.best?.mediaType, "tv");
+assert.equal(matched.best?.tmdbId, 84105);
+
+const mixedMood = await MediaDataService.getMoodTitles("mind-bending", "all", 1, new Set(["tmdb-tv-84105"]));
+assert.ok(mixedMood.results.some((item) => item.id === "tmdb-movie-84105"));
+assert.ok(!mixedMood.results.some((item) => item.id === "tmdb-tv-84105"));
+
+const results = await FindMyTypeEngine.execute(
+  { mediaType: "movie", genreId: 80, genreIds: [53], language: "ko", country: "KR", runtimeCategory: "standard", yearMin: 2019 },
+  { watchedMediaIds: ["tmdb-tv-84105", "tmdb-movie-70"] },
+  { primaryGenres: [], secondaryGenres: [], avoidedGenres: [], favoriteThemes: [], preferredStorytellingTraits: [],
+    avoidedTropes: [], feedbackNotMyTypeIds: ["tmdb:movie:71"] },
+);
+assert.deepEqual(results.results.map((item) => item.media.id), ["tmdb-movie-84105"]);
+assert.deepEqual((await FindMyTypeEngine.execute({ mediaType: "movie", page: 8 })).results, []);
+await assert.rejects(FindMyTypeEngine.execute({ mediaType: "movie", page: 9 }), RecommendationCatalogueUnavailable);
+console.log("Phase 2 fixtures passed: canonical and legacy IDs, watched isolation, fresh session history, Letterboxd parsing, Mirzapur matching, mood exclusion, strict filters and provider failures.");

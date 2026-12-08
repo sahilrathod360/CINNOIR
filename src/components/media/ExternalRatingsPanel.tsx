@@ -17,27 +17,26 @@ interface ExternalRatingsData {
   boxOffice: string | null;
 }
 
-export default function ExternalRatingsPanel({
-  type,
-  tmdbId,
-  imdbId,
-  tmdbScore,
-  title,
-  year,
-}: {
+interface ExternalRatingsProps {
   type: "movie" | "tv";
   tmdbId?: number;
   imdbId?: string | null;
   tmdbScore?: number;
   title: string;
   year?: number;
-}) {
-  const [data, setData] = useState<ExternalRatingsData | null>(null);
-  const [loading, setLoading] = useState(true);
+}
+
+export default function ExternalRatingsPanel(props: ExternalRatingsProps) {
+  const { type, tmdbId, imdbId, title, year } = props;
+  return <RatingsForTitle key={JSON.stringify([type, tmdbId, imdbId, title, year])} {...props} />;
+}
+
+function RatingsForTitle({ type, tmdbId, imdbId, tmdbScore, title, year }: ExternalRatingsProps) {
+  const [data, setData] = useState<ExternalRatingsData | null | undefined>(undefined);
+  const loading = data === undefined;
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     const qs = new URLSearchParams({ type, title });
     if (tmdbId) qs.set("tmdbId", String(tmdbId));
     if (imdbId) qs.set("imdbId", imdbId);
@@ -48,11 +47,10 @@ export default function ExternalRatingsPanel({
 
     fetchPublicWithCache<ExternalRatingsData>(cacheKey, url, "details", controller.signal)
       .then(({ data: json }) => {
-        if (!controller.signal.aborted && json) setData(json);
+        if (!controller.signal.aborted) setData(json ?? null);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) setData(null);
       });
 
     return () => {

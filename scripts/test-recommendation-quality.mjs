@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import nextEnv from "@next/env";
 import { FindMyTypeEngine } from "../src/services/findMyTypeEngine";
+import { requireLiveTmdb } from "./live-tmdb-preflight.mjs";
 
 nextEnv.loadEnvConfig(process.cwd());
 
 async function runEvaluation() {
+  await requireLiveTmdb();
   console.log("=== CINNOIR RECOMMENDATION QUALITY EVALUATION ===");
 
   const viewingHistory = {
@@ -214,8 +216,9 @@ async function runEvaluation() {
       p.taste
     );
     assert.equal(res.mediaType, p.mediaType, `${p.name}: mediaType mismatch`);
-    assert.ok(res.results.length > 0, `${p.name}: expected results`);
+    assert.ok(res.results.length >= 10, `${p.name}: expected ten recommendations; got ${res.results.length}`);
     const ids = res.results.map((r) => r.media.id);
+    assert.equal(new Set(ids).size, ids.length, `${p.name}: duplicate recommendations`);
     for (const w of p.watched) {
       assert.ok(!ids.includes(w), `${p.name}: watched item ${w} leaked into recommendations`);
     }
@@ -232,6 +235,12 @@ async function runEvaluation() {
       (r.whyItMatches || "").split(/\s+/).some((w) => p.expectedGenreTerms.some((g) => w.includes(g)))
     );
     assert.ok(hasGenreMatch, `${p.name}: expected genre alignment`);
+    console.table(res.results.slice(0, 10).map((r, index) => ({
+      rank: index + 1,
+      title: r.media.title,
+      reason: r.whyItMatches,
+      evidence: r.evidenceBasis.join(", "),
+    })));
     console.log(`✓ ${p.name} profile eval passed (${res.results.length} results, anchor citations present, 0 watched leakage)`);
   }
 

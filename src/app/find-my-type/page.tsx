@@ -63,6 +63,11 @@ const QUICK_MOODS = [
 ];
 
 export default function FindMyTypePage() {
+  const accountId = useCinnoirStore((state) => state.currentUser?.id ?? null);
+  return <FindMyTypeSession key={accountId ?? "guest"} accountId={accountId} />;
+}
+
+function FindMyTypeSession({ accountId }: { accountId: string | null }) {
   const {
     currentUser,
     userProfile,
@@ -119,15 +124,18 @@ export default function FindMyTypePage() {
   const [serverWatchedCount, setServerWatchedCount] = useState<number | null>(null);
 
   useEffect(() => {
-    fetch("/api/user/taste-dna")
+    if (!accountId) return;
+    const controller = new AbortController();
+    fetch("/api/user/taste-dna", { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (typeof d?.tasteDna?.evidence?.watchedCount === "number") {
+        if (!controller.signal.aborted && typeof d?.tasteDna?.evidence?.watchedCount === "number") {
           setServerWatchedCount(d.tasteDna.evidence.watchedCount);
         }
       })
       .catch(() => {});
-  }, []);
+    return () => controller.abort();
+  }, [accountId]);
 
   const currentGenres = useMemo(
     () => (mediaType === "movie" ? MOVIE_GENRES : TV_GENRES),
@@ -176,10 +184,11 @@ export default function FindMyTypePage() {
       tracker: trackerArray,
       watchlist: watchlistArray,
       reviews: reviewsArray,
+      watchedMediaIds: Object.keys(watchedMediaIds).filter((id) => watchedMediaIds[id]),
       letterboxdWatched: letterboxdImport?.items || [],
       feedbackAlreadyWatched,
     };
-  }, [userRatings, trackedMovies, trackedShows, watchlist, reviews, letterboxdImport, recommendationFeedback]);
+  }, [userRatings, trackedMovies, trackedShows, watchlist, reviews, watchedMediaIds, letterboxdImport, recommendationFeedback]);
 
   const buildTastePayload = useCallback(() => {
     const feedbackLovedIds: string[] = [];
@@ -227,7 +236,7 @@ export default function FindMyTypePage() {
       const queryText =
         (overrideQuery !== undefined ? overrideQuery : naturalQuery).trim();
       const cacheKey = [
-        currentUser?.id || "guest",
+        accountId || "guest",
         mediaType,
         selectedLanguage,
         selectedCountry,
@@ -242,7 +251,7 @@ export default function FindMyTypePage() {
         targetPage,
       ].join("|");
 
-      const cached = !forceRefresh ? findMyTypeBatchCache.get(cacheKey) : undefined;
+      const cached = !accountId && !forceRefresh && !rewatchMode ? findMyTypeBatchCache.get(cacheKey) : undefined;
       if (cached && Date.now() - cached.cachedAt < FIND_MY_TYPE_CACHE_TTL) {
         const filteredCached = rewatchMode
           ? cached.results
@@ -270,6 +279,7 @@ export default function FindMyTypePage() {
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
+            accountId,
             mediaType,
             language: selectedLanguage !== "all" ? selectedLanguage : undefined,
             country: selectedCountry !== "all" ? selectedCountry : undefined,
@@ -295,11 +305,11 @@ export default function FindMyTypePage() {
           const nextResults = Array.isArray(data.results) ? data.results : [];
           const nextPage = data.page || targetPage;
           const nextTotal = data.totalPages || 1;
-          if (findMyTypeBatchCache.size >= 20) {
+          if (!accountId && findMyTypeBatchCache.size >= 20) {
             const oldest = findMyTypeBatchCache.keys().next().value;
             if (oldest) findMyTypeBatchCache.delete(oldest);
           }
-          findMyTypeBatchCache.set(cacheKey, {
+          if (!accountId && !rewatchMode) findMyTypeBatchCache.set(cacheKey, {
             results: nextResults,
             page: nextPage,
             totalPages: nextTotal,
@@ -310,7 +320,9 @@ export default function FindMyTypePage() {
           setTotalPages(nextTotal);
         }
       } catch (err: unknown) {
-        if ((err as Error)?.name !== "AbortError") {
+        if (!controller.signal.aborted && !(err instanceof Error && err.name === "AbortError")) {
+          setResults([]);
+          setSurprisePick(null);
           setLoadError("Unable to load recommendations right now. Please try again.");
         }
       } finally {
@@ -320,6 +332,7 @@ export default function FindMyTypePage() {
       }
     },
     [
+      accountId,
       mediaType,
       selectedLanguage,
       selectedCountry,
@@ -331,6 +344,9 @@ export default function FindMyTypePage() {
       runtimeCategory,
       naturalQuery,
       rewatchMode,
+      watchedMediaIds,
+      userRatings,
+      recommendationFeedback,
       buildViewingHistoryPayload,
       buildTastePayload,
     ]
@@ -390,7 +406,6 @@ export default function FindMyTypePage() {
         notes: "More like this",
       });
       showToast("Taste Updated", `More picks like ${item.title} will be prioritised.`, "gold");
-      fetchRecommendations(1);
     } else if (type === "not_for_me") {
       setResults((prev) => prev.filter((r) => r.media.id !== item.id));
       if (surprisePick?.media.id === item.id) {
