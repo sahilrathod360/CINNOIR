@@ -5,7 +5,10 @@
 - Restored the homepage, rotating hero and footer from the commit immediately before the mobile homepage redesign. The homepage styles, hero and footer match the pre-redesign production source. Poster list links defer route loading until clicked or tapped.
 - Find My Type ranks synopsis-backed plot matches ahead of broader results and keeps movie and television This or That signals separate. The homepage binds personalised requests to the current account and filters newly watched titles out of cached results.
 - Concurrent news category requests share one RSS refresh per process. A cold-cache feed outage returns an uncached service-unavailable response so later requests can recover.
+- The hosted preview returned 200 on 17 guest pages, the manifest and service worker. Live Movie discovery returned 20 results. Guest requests to the private Library and Friends endpoints returned 401. The Casting feed no longer included the retrospective that surfaced in the production comparison.
 - The isolated QA database passed the rollback and two-account data isolation fixture with zero fixture users remaining. The six production tables inspected for the import have RLS enabled, and the production import RPC is pending migration approval.
+- The social lookup permissions migration passed in isolated QA. Signed-out visitors retained public profile access, existing followers retained access under the profile policy, and client roles lost access to the unused privileged friendship lookup. The fixture left zero test users. Production still requires approval for this migration.
+- The production build generated 69 routes. The client bundle scanner checked 144 chunks against configured secrets and found no matches. Repository-wide lint still reported 100 errors and 137 warnings, while lint passed for the modified application files.
 - Production release still requires authenticated app and email flow verification, live-provider checks, and migration approval. The table below records earlier verification history.
 
 ## December 10, 2026 verification
