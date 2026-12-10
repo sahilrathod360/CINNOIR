@@ -164,20 +164,19 @@ function classifyArticle(
     categories.add(defaultMedium);
   }
 
-  let primaryCategory: Exclude<NewsCategory, "All News" | "Trending"> = defaultMedium;
+  let primaryCategory = categories.has(defaultMedium)
+    ? defaultMedium
+    : categories.values().next().value ?? defaultMedium;
 
   if (/\b(trailer|teaser|first look|sneak peek|official clip|promo)\b/i.test(haystack)) {
     categories.add("Trailers");
     if (/\b(trailer|teaser|first look)\b/i.test(titleLower)) primaryCategory = "Trailers";
   }
 
-  if (
-    /\b(casting|cast as|joins the cast|joins cast|to star|set to star|attached to star|starring|boards|recast|tapped to play|set to play|in talks to play|cast in)\b/i.test(
-      haystack
-    )
-  ) {
+  const castingNews = /\b(casting|casts|cast as|joins (?:the )?cast|to star|recast|tapped to play|set to play|in talks to play|cast in)\b/i;
+  if (castingNews.test(`${title} ${summary}`)) {
     categories.add("Casting");
-    if (/\b(casting|cast as|joins|starring|to star|boards|recast)\b/i.test(titleLower)) {
+    if (castingNews.test(titleLower)) {
       primaryCategory = "Casting";
     }
   }

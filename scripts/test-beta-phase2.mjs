@@ -24,6 +24,11 @@ globalThis.fetch = async (input) => {
     <link>https://cinema.example/article</link>
     <description>The actor joins the cast of the upcoming movie.</description>
     <pubDate>Thu, 10 Dec 2026 09:00:00 GMT</pubDate>
+    </item><item>
+    <title>A legal drama is worth streaming after six seasons</title>
+    <link>https://cinema.example/retrospective</link>
+    <description>The series premiered in 2017, starring a well-known actor.</description>
+    <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
     </item></channel></rss>`);
 };
 const [castingNews, awardsNews] = await Promise.all([
@@ -33,7 +38,10 @@ const [castingNews, awardsNews] = await Promise.all([
 assert.ok(feedUrlCounts.size > 1);
 assert.ok([...feedUrlCounts.values()].every((count) => count === 1));
 assert.equal(castingNews.items.length, 1);
+assert.equal(castingNews.items[0].url, "https://cinema.example/article");
 assert.equal(awardsNews.items.length, 0);
+const televisionNews = await getCinemaNews({ category: "Television" });
+assert.equal(televisionNews.items[0].primaryCategory, "Television");
 
 assert.equal(mediaMatchKey("m-2"), "tmdb-movie-550");
 assert.equal(mediaMatchKey("tv-1"), "tmdb-tv-1396");
