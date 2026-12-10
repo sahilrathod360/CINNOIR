@@ -138,7 +138,7 @@ LIMIT 100
       }
 
       const json = await res.json();
-      const bindings: any[] = json?.results?.bindings || [];
+      const bindings: Array<Record<string, { value?: string }>> = json?.results?.bindings || [];
 
       const dedup = new Map<string, AwardRecordItem>();
       for (const b of bindings) {

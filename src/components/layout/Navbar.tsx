@@ -94,7 +94,8 @@ export default function Navbar() {
 
   // Close mobile drawer on route change
   useEffect(() => {
-    setMobileMenuOpen(false);
+    const id = requestAnimationFrame(() => setMobileMenuOpen(false));
+    return () => cancelAnimationFrame(id);
   }, [pathname]);
 
   // Lock body scroll when mobile drawer is open
