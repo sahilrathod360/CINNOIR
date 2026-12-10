@@ -375,6 +375,38 @@ function deduplicateArticles(items: NewsArticleItem[]): NewsArticleItem[] {
   return deduped;
 }
 
+async function refreshBaseNews() {
+  const results = await Promise.allSettled(
+    RSS_FEEDS.map(async (feed) => {
+      const res = await fetch(feed.url, {
+        headers: { "User-Agent": "CINNOIR-News/1.0 (https://cinnoir.vercel.app)" },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) throw new Error(`${feed.name} HTTP ${res.status}`);
+      const xml = await res.text();
+      return { source: feed.name, items: parseRssXml(xml, feed) };
+    })
+  );
+
+  const activeSet = new Set<string>();
+  const rawCombined: NewsArticleItem[] = [];
+  for (const r of results) {
+    if (r.status === "fulfilled" && r.value.items.length > 0) {
+      activeSet.add(r.value.source);
+      rawCombined.push(...r.value.items);
+    }
+  }
+
+  rawCombined.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+  const items = scoreAndRankArticles(deduplicateArticles(rawCombined)).slice(0, 220);
+  const sourcesActive = Array.from(activeSet);
+  if (items.length === 0) return null;
+  cachedBaseNews = { items, sourcesActive, fetchedAt: Date.now() };
+  return cachedBaseNews;
+}
+
+let newsRefresh: ReturnType<typeof refreshBaseNews> | null = null;
+
 export async function getCinemaNews(options?: {
   category?: NewsCategory;
   query?: string;
@@ -401,33 +433,10 @@ export async function getCinemaNews(options?: {
     sourcesActive = cachedBaseNews.sourcesActive;
     cached = true;
   } else {
-    const results = await Promise.allSettled(
-      RSS_FEEDS.map(async (feed) => {
-        const res = await fetch(feed.url, {
-          headers: { "User-Agent": "CINNOIR-News/1.0 (https://cinnoir.vercel.app)" },
-          signal: AbortSignal.timeout(6000),
-        });
-        if (!res.ok) throw new Error(`${feed.name} HTTP ${res.status}`);
-        const xml = await res.text();
-        return { source: feed.name, items: parseRssXml(xml, feed) };
-      })
-    );
-
-    const activeSet = new Set<string>();
-    const rawCombined: NewsArticleItem[] = [];
-    for (const r of results) {
-      if (r.status === "fulfilled" && r.value.items.length > 0) {
-        activeSet.add(r.value.source);
-        rawCombined.push(...r.value.items);
-      }
-    }
-
-    rawCombined.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
-    allItems = scoreAndRankArticles(deduplicateArticles(rawCombined)).slice(0, 220);
-    sourcesActive = Array.from(activeSet);
-
-    if (allItems.length > 0) {
-      cachedBaseNews = { items: allItems, fetchedAt: now, sourcesActive };
+    const fresh = await (newsRefresh ??= refreshBaseNews().finally(() => { newsRefresh = null; }));
+    if (fresh) {
+      allItems = fresh.items;
+      sourcesActive = fresh.sourcesActive;
     } else if (cachedBaseNews) {
       allItems = cachedBaseNews.items;
       sourcesActive = cachedBaseNews.sourcesActive;

@@ -7,6 +7,33 @@ import { parseLetterboxdArchive } from "../src/services/letterboxdImport";
 import { WatchedExclusionEngine } from "../src/services/watchedExclusion";
 import { MediaDataService } from "../src/services/tmdb";
 import { resolveBestMediaMatch } from "../src/lib/supabase/libraryReconciler";
+import { getCinemaNews } from "../src/lib/news";
+import { GET as getNewsResponse } from "../src/app/api/news/route";
+
+const request = new Request("https://cinnoir.example/api/news?category=Casting");
+globalThis.fetch = async () => new Response(null, { status: 503 });
+const failedNews = await getNewsResponse(request);
+assert.equal(failedNews.status, 503);
+assert.equal(failedNews.headers.get("cache-control"), "no-store");
+
+const feedUrlCounts = new Map();
+globalThis.fetch = async (input) => {
+  feedUrlCounts.set(input, (feedUrlCounts.get(input) ?? 0) + 1);
+  return new Response(`<rss><channel><item>
+    <title>New film casts a lead actor</title>
+    <link>https://cinema.example/article</link>
+    <description>The actor joins the cast of the upcoming movie.</description>
+    <pubDate>Thu, 10 Dec 2026 09:00:00 GMT</pubDate>
+    </item></channel></rss>`);
+};
+const [castingNews, awardsNews] = await Promise.all([
+  getCinemaNews({ category: "Casting" }),
+  getCinemaNews({ category: "Awards" }),
+]);
+assert.ok(feedUrlCounts.size > 1);
+assert.ok([...feedUrlCounts.values()].every((count) => count === 1));
+assert.equal(castingNews.items.length, 1);
+assert.equal(awardsNews.items.length, 0);
 
 assert.equal(mediaMatchKey("m-2"), "tmdb-movie-550");
 assert.equal(mediaMatchKey("tv-1"), "tmdb-tv-1396");
@@ -147,7 +174,7 @@ assert.deepEqual(results.results.map((item) => item.media.id), ["tmdb-movie-8410
 const plotRequest = await FindMyTypeEngine.execute({ mediaType: "tv", page: 3, naturalQuery: "Korean crime series about detectives" });
 assert.deepEqual(plotRequest.results.map((item) => item.media.id), ["tmdb-tv-82", "tmdb-tv-81"]);
 assert.match(plotRequest.results[0].whyItMatches, /synopsis points to a criminal investigation/);
-assert.match(plotRequest.results[1].whyItMatches, /synopsis doesn't confirm/);
+assert.match(plotRequest.results[1].whyItMatches, /broader catalogue match/i);
 const watchedPlot = await FindMyTypeEngine.execute({ mediaType: "tv", page: 3, naturalQuery: "Korean crime series about detectives" }, { watchedMediaIds: ["tmdb-tv-82"] });
 assert.deepEqual(watchedPlot.results.map((item) => item.media.id), ["tmdb-tv-81"]);
 assert.deepEqual((await FindMyTypeEngine.execute({ mediaType: "movie", page: 8 })).results, []);

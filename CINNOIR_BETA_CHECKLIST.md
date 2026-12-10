@@ -1,11 +1,12 @@
 # CINNOIR 2.0 Beta Checklist
 
-## Mobile and discovery update
+## Design restoration and follow-up verification
 
-- The homepage now uses a single server-rendered featured title, visible shortcuts, and separate Film and TV shelves with swipe scrolling on phones. Removed the rotating image timer, pointer-driven effects, and background personalised request from the homepage. It requests two catalogue feeds instead of five.
-- Verified the existing production homepage at a 390 px viewport override. The main content was 8,105 px tall and contained 24 images. Use the same browser viewport when checking the new preview.
-- Find My Type now boosts titles with synopsis evidence for specific detective, courtroom, or heist requests. The regression fixtures confirm that this boost cannot override watched-title exclusion and that broader matches are labelled as such.
-- The homepage, footer and ranking changes go through the protected beta preview. The existing authentication, app-level privacy, and import release gates below still apply.
+- Restored the homepage, rotating hero and footer from the commit immediately before the mobile homepage redesign. The homepage styles, hero and footer match the pre-redesign production source. Poster list links defer route loading until clicked or tapped.
+- Find My Type ranks synopsis-backed plot matches ahead of broader results and keeps movie and television This or That signals separate. The homepage binds personalised requests to the current account and filters newly watched titles out of cached results.
+- Concurrent news category requests share one RSS refresh per process. A cold-cache feed outage returns an uncached service-unavailable response so later requests can recover.
+- The isolated QA database passed the rollback and two-account data isolation fixture with zero fixture users remaining. The six production tables inspected for the import have RLS enabled, and the production import RPC is pending migration approval.
+- Production release still requires authenticated app and email flow verification, live-provider checks, and migration approval. The table below records earlier verification history.
 
 ## December 10, 2026 verification
 
@@ -19,7 +20,7 @@ The December 8 table below records the earlier audit. Use this section for the c
 | Identity and watched exclusion | Canonical identity, both beta regression suites, watchlist rules, and library/profile fixtures passed. The live recommendation-quality suite stopped at TMDB DNS preflight. | Fixture coverage passed |
 | Letterboxd | The 10-case simulator suite passed. `scripts/test-letterboxd-postgres.sql` passed in CINNOIR QA and left zero fixture users. A real constraint failure preserved the pre-failure snapshots of library, watchlist, ratings, reviews, profile and taste. Half-stars, historical rows and manual edits were preserved. Two database sessions confirmed the import lock blocked the same account and allowed a different account. | PostgreSQL rollback and locking passed. Browser archive/API flow and published-review interactions pending. |
 | Database schema, indexes, and RLS | Production catalog inspection found RLS enabled on all 11 inspected tables, the expected matching unique indexes, and no `replace_letterboxd_import` RPC. Migration history is incomplete relative to the actual schema. | Catalog verified, runtime policy and rollback pending |
-| Isolated QA | `CINNOIR QA` (`vbtzrszprtuacatrvtvc`) is active in Mumbai at ?0/month. The baseline schema and updated import migration were applied to QA with explicit approval. | Ready for app-level QA |
+| Isolated QA | `CINNOIR QA` (`vbtzrszprtuacatrvtvc`) is active in Mumbai at ₹0/month. The baseline schema and updated import migration were applied to QA with explicit approval. | Ready for app-level QA |
 | Preview environment | Branch-scoped QA Supabase settings were added before the `READY` preview for `3d7d952` (`cinnoir-472vs7y9n-sahil-c92b.vercel.app`). Preview has TMDB credentials. OMDb, Gemini and Groq are production-scoped. | Authenticated app testing pending Vercel sign-in |
 | Browser timing | Existing production homepage rendered 24 loaded images. One Parasite navigation rendered the heading by 1.125 s and award text by 2.426 s. Poster images had loaded by the follow-up check. | One production sample, beta and Core Web Vitals pending |
 | Auth, onboarding, and privacy | Executed the import RPC with the `authenticated` role under two separate QA database identities. Each could see its own library, and the anonymous role lacked RPC execution. App signup, email, onboarding, account switch, and cross-account API tests are pending. | Database fixture passed, app workflows pending |
@@ -43,7 +44,7 @@ Status classifications: `VERIFIED WORKING`, `IMPLEMENTED BUT NOT VERIFIED`, `INC
 | **Supabase Schema & RLS Audit** | **BLOCKED** | Supabase MCP OAuth failed with `{"message":"Unrecognized client_id"}`. |
 | **Vercel Preview** | **VERIFIED (Config Gap Noted)** | `beta-audit` preview `https://cinnoir-igb729169-sahil-c92b.vercel.app` is `READY` (`dpl_29DJx6GaKC5PhzA181LZxLj24Zuk`), SSO-protected; `NEXT_PUBLIC_SUPABASE_*`, `OMDB_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` are scoped to `production` only. |
 | **Two-Account Auth & Privacy Isolation** | **BLOCKED** | Requires 2 disposable test accounts / inboxes. |
-| **Responsive (`360px`-`1440px`)** | **VERIFIED WORKING** | `0` horizontal overflow across `360x800`, `390x844`, `430x932`, `768x1024`, `1024x768`, `1440x900` on `/`, `/discover`, `/movie/496243-parasite`, `/find-my-type`. |
+| **Responsive (`360px`–`1440px`)** | **VERIFIED WORKING** | `0` horizontal overflow across `360x800`, `390x844`, `430x932`, `768x1024`, `1024x768`, `1440x900` on `/`, `/discover`, `/movie/496243-parasite`, `/find-my-type`. |
 | **PWA & Security Headers** | **VERIFIED WORKING (Static/HTTP)** | `/manifest.webmanifest` (`200`), `/sw.js` (`200`, `cinnoir-static-v4`, private bypass), `test-security-hardening.mjs` (`144` chunks, `0` secrets, headers/cache passed). Live `setOffline(true)` unsupported in sandbox. |
 | **ESLint (`src/`)** | **INCOMPLETE** | Critical hook hoisting & purity fixed; `~100` legacy errors / `149` warnings remain in pre-existing files. |
 | **Android APK** | **BLOCKED** | Thin Capacitor launcher only; Android SDK (`ANDROID_HOME`) missing on host. |

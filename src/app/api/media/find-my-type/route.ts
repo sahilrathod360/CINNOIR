@@ -59,6 +59,7 @@ export async function POST(req: NextRequest) {
             .from("this_or_that_choices")
             .select("category, media_type")
             .eq("user_id", user.id)
+            .eq("media_type", filters.mediaType)
             .order("chosen_at", { ascending: false })
             .limit(30),
           supabase

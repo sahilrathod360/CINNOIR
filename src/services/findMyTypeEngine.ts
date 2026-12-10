@@ -440,7 +440,9 @@ export class FindMyTypeEngine {
     }
 
     // Sort by descending match score
-    scoredCandidates.sort((a, b) => b.score - a.score);
+    scoredCandidates.sort((a, b) =>
+      Number(Boolean(b.matchedPlotTopic)) - Number(Boolean(a.matchedPlotTopic)) || b.score - a.score
+    );
 
     const hasStrongEvidence =
       tasteIntelligence?.evidenceStrength === "strong" ||
@@ -488,19 +490,19 @@ export class FindMyTypeEngine {
           .slice(0, 2);
 
         let whyItMatches =
-          "Acclaimed catalogue pick - rate a few favourites to personalize your matches.";
+          "Acclaimed catalogue pick — rate a few favourites to personalize your matches.";
         if (matchedPlotTopic) {
           whyItMatches = `The synopsis points to a ${matchedPlotTopic}, matching what you asked for.`;
+        } else if (requestedPlotTopics.length > 0) {
+          whyItMatches = "A broader catalogue match. The available synopsis doesn't confirm the plot topic you requested.";
         } else if (matchedAnchorTitle) {
           whyItMatches = `Recommended because you loved ${matchedAnchorTitle}${
             matchedGenres.length ? ` (${matchedGenres.slice(0, 2).join(" & ")})` : ""
           }.`;
         } else if (evidenceBasis.length > 0 && evidenceSample.length > 0) {
-          whyItMatches = `${evidenceBasis.slice(0, 2).join(" � ")} - aligned with your ratings for ${evidenceSample.join(" & ")}.`;
+          whyItMatches = `${evidenceBasis.slice(0, 2).join(" · ")} — aligned with your ratings for ${evidenceSample.join(" & ")}.`;
         } else if (evidenceBasis.length > 0) {
-          whyItMatches = `Matches your ${evidenceBasis.slice(0, 2).join(" � ")} taste profile.`;
-        } else if (requestedPlotTopics.length > 0) {
-          whyItMatches = "A broader catalogue match. The available synopsis doesn't confirm the plot topic you requested.";
+          whyItMatches = `Matches your ${evidenceBasis.slice(0, 2).join(" · ")} taste profile.`;
         } else if (filters.naturalQuery?.trim()) {
           whyItMatches = `Catalogue match based on the available filters (${item.genres.slice(0, 2).join(", ") || mediaType.toUpperCase()}).`;
         }
