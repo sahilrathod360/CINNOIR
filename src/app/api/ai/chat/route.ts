@@ -1,4 +1,5 @@
 import { mediaMatchKey } from "@/lib/mediaIdentity";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { MediaDataService } from "@/services/tmdb";
@@ -78,7 +79,12 @@ export async function GET(req: NextRequest) {
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
+
+    if (authError && authError.name !== "AuthSessionMissingError") {
+      return NextResponse.json({ error: "Your session could not be verified." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
 
     if (!user) {
       return NextResponse.json({ conversations: [], messages: [], authenticated: false });
@@ -180,7 +186,12 @@ export async function POST(req: NextRequest) {
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
+
+    if (authError && authError.name !== "AuthSessionMissingError") {
+      return NextResponse.json({ error: "Your session could not be verified." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
 
     // Persist user feedback ("watched" or "not_interested") cleanly into user_settings.preferences
     if (user && feedbackAction && feedbackMediaId) {
@@ -216,7 +227,8 @@ export async function POST(req: NextRequest) {
     // 1. Gather authenticated user's complete CINNOIR taste, watched history & AI feedback
     const watchedIds = new Set<string>();
     const notInterestedIds = new Set<string>();
-    const sessionExcludedIds = new Set<string>(excludeIds);
+    const sessionExcludedIds = new Set(excludeIds.map((id) => mediaMatchKey(id)));
+    const wantsRecommendations = isRecommendationIntent(message);
     const favoriteTitles: string[] = [];
     const dislikedTitles: string[] = [];
     const watchlistTitles: string[] = [];
@@ -267,6 +279,12 @@ export async function POST(req: NextRequest) {
           .order("chosen_at", { ascending: false })
           .limit(25),
       ]);
+
+      if (wantsRecommendations && !includeWatched && [
+        ratingsRes, libraryRes, watchlistRes, trackedShowsRes, trackedMoviesRes, reviewsRes, settingsRes,
+      ].some(({ error }) => Boolean(error))) {
+        return NextResponse.json({ error: "Viewing history is temporarily unavailable." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+      }
 
       if (tasteProfileRes.data?.archetype) {
         tasteArchetype = tasteProfileRes.data.archetype;
@@ -324,13 +342,13 @@ export async function POST(req: NextRequest) {
         (prefs.aiWatchedIds as string[]).forEach((id) => watchedIds.add(mediaMatchKey(id)));
       }
       if (Array.isArray(prefs.aiNotInterestedIds)) {
-        (prefs.aiNotInterestedIds as string[]).forEach((id) => notInterestedIds.add(id));
+        (prefs.aiNotInterestedIds as string[]).forEach((id) => notInterestedIds.add(mediaMatchKey(id)));
       }
 
       for (const m of (prevMsgsRes.data || []) as { recommendations?: { id?: string }[] }[]) {
         if (Array.isArray(m.recommendations)) {
           m.recommendations.forEach((r) => {
-            if (r?.id) sessionExcludedIds.add(r.id);
+            if (r?.id) sessionExcludedIds.add(mediaMatchKey(r.id));
           });
         }
       }
@@ -361,7 +379,6 @@ export async function POST(req: NextRequest) {
 - Lower-rated titles (≤2★): ${dislikedTitles.length > 0 ? dislikedTitles.slice(0, 5).join(", ") : "None recorded"}`
       : "User is currently browsing as a guest (not signed in).";
 
-    const wantsRecommendations = isRecommendationIntent(message);
     let recommendations: MediaItem[] = [];
     let assistantReply = "";
     let respondingProvider: "gemini" | "groq" | "deterministic" =
@@ -387,12 +404,14 @@ export async function POST(req: NextRequest) {
         const seen = new Set<string>();
         return list.filter((item) => {
           if (item.type !== intent.interpretedMediaType) return false;
-          if (seen.has(item.id)) return false;
-          seen.add(item.id);
-          if (notInterestedIds.has(item.id)) return false;
-          if (respectSessionExclude && sessionExcludedIds.has(item.id)) return false;
+          if (intent.languageCode && item.language.toLowerCase() !== intent.languageCode.toLowerCase()) return false;
+          const key = mediaMatchKey(item.id, item.type, item.tmdbId);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          if (notInterestedIds.has(key) || notInterestedIds.has(item.id)) return false;
+          if (respectSessionExclude && sessionExcludedIds.has(key)) return false;
           if (!includeWatched) {
-            if (watchedIds.has(mediaMatchKey(item.id, item.type, item.tmdbId))) {
+            if (watchedIds.has(key)) {
               return false;
             }
           }

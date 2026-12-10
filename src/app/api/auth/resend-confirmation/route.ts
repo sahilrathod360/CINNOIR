@@ -31,6 +31,9 @@ export async function POST(req: NextRequest) {
     const { error } = await supabase.auth.resend({
       type: "signup",
       email,
+      options: {
+        emailRedirectTo: new URL("/api/auth/callback", req.nextUrl.origin).href,
+      },
     });
 
     if (error) {

@@ -30,12 +30,21 @@ function openCatalogDb(): Promise<IDBDatabase | null> {
   }
   return new Promise((resolve) => {
     try {
-      const req = window.indexedDB.open(DB_NAME, 1);
+      const req = window.indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           const store = db.createObjectStore(STORE_NAME, { keyPath: "key" });
           store.createIndex("storedAt", "storedAt", { unique: false });
+        } else {
+          const store = req.transaction?.objectStore(STORE_NAME);
+          const cursorRequest = store?.openCursor(IDBKeyRange.bound("mood:", "mood:￿"));
+          if (cursorRequest) cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            cursor.delete();
+            cursor.continue();
+          };
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -142,6 +151,7 @@ export async function fetchPublicWithCache<T>(
   signal?: AbortSignal
 ): Promise<{ data: T; fromCache: boolean; isStale: boolean }> {
   const cached = await getCachedPublicData<T>(key, category);
+  signal?.throwIfAborted();
   if (cached && cached.isFresh) {
     return { data: cached.data, fromCache: true, isStale: false };
   }
@@ -150,7 +160,9 @@ export async function fetchPublicWithCache<T>(
     const existing = inFlightRequests.get(key) as Promise<T> | undefined;
     if (existing) return existing;
 
-    const reqPromise = fetch(url, { signal })
+    // One navigation can abandon its result without cancelling a request shared
+    // by another mounted consumer or the background cache refresh.
+    const reqPromise = fetch(url, { signal: AbortSignal.timeout(10_000) })
       .then(async (res) => {
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
@@ -174,5 +186,6 @@ export async function fetchPublicWithCache<T>(
   }
 
   const freshData = await doFetch();
+  signal?.throwIfAborted();
   return { data: freshData, fromCache: false, isStale: false };
 }

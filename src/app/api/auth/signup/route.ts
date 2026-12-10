@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
       email,
       password,
       options: {
+        emailRedirectTo: new URL("/api/auth/callback", req.nextUrl.origin).href,
         data: {
           username: username.toLowerCase(),
           display_name: displayName || username,

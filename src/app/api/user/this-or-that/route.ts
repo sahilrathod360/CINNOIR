@@ -168,7 +168,7 @@ export async function POST(req: NextRequest) {
     ]);
 
     if (libRes.data && libRes.data.length > 0) {
-      const items: UserLibraryItem[] = libRes.data.map((r: any) => ({
+      const items: UserLibraryItem[] = libRes.data.map((r) => ({
         id: r.id,
         userId: r.user_id,
         mediaId: r.media_id,
@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
         importSource: r.import_source,
       }));
 
-      const choices: PairwiseChoice[] = (choicesRes.data || []).map((c: any) => ({
+      const choices: PairwiseChoice[] = (choicesRes.data || []).map((c) => ({
         id: c.id,
         userId: c.user_id,
         itemAId: c.item_a_id,

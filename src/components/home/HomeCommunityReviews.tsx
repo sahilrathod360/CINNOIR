@@ -126,7 +126,7 @@ export default function HomeCommunityReviews() {
                     </div>
                   ) : (
                     <p className="text-xs text-[#EDEAE3]/80 leading-relaxed line-clamp-4">
-                      "{rev.reviewText}"
+                      &quot;{rev.reviewText}&quot;
                     </p>
                   )}
                 </div>

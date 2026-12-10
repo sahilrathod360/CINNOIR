@@ -9,6 +9,7 @@ import { MediaDataService } from "../src/services/tmdb";
 import { resolveBestMediaMatch } from "../src/lib/supabase/libraryReconciler";
 import { getCinemaNews } from "../src/lib/news";
 import { GET as getNewsResponse } from "../src/app/api/news/route";
+import { fetchPublicWithCache } from "../src/lib/publicCatalogCache";
 
 const request = new Request("https://cinnoir.example/api/news?category=Casting");
 globalThis.fetch = async () => new Response(null, { status: 503 });
@@ -124,6 +125,23 @@ assert.equal(parsed.likedFilms.length, 1);
 assert.equal(parsed.reviews[0].review, "A review, with punctuation");
 
 process.env.TMDB_READ_ACCESS_TOKEN = "test-fixture";
+let releaseCatalogueResponse;
+const pendingCatalogueResponse = new Promise((resolve) => { releaseCatalogueResponse = resolve; });
+let publicRequests = 0;
+globalThis.fetch = async () => {
+  publicRequests++;
+  return pendingCatalogueResponse;
+};
+const obsolete = new AbortController();
+const priorConsumer = fetchPublicWithCache("qa:catalogue-race", "/api/media/discover", "discover", obsolete.signal);
+const newConsumer = fetchPublicWithCache("qa:catalogue-race", "/api/media/discover", "discover");
+await Promise.resolve();
+obsolete.abort();
+releaseCatalogueResponse(Response.json({ results: ["fixture title"] }));
+await assert.rejects(priorConsumer, { name: "AbortError" });
+assert.deepEqual((await newConsumer).data.results, ["fixture title"]);
+assert.equal(publicRequests, 1);
+
 const movie = {
   overview: "A dark character study about obsession and revenge.", poster_path: "/fixture.jpg",
   original_language: "ko", origin_country: ["KR"], genre_ids: [80, 53],
@@ -171,6 +189,12 @@ assert.equal(matched.best?.tmdbId, 84105);
 const mixedMood = await MediaDataService.getMoodTitles("mind-bending", "all", 1, new Set(["tmdb-tv-84105"]));
 assert.ok(mixedMood.results.some((item) => item.id === "tmdb-movie-84105"));
 assert.ok(!mixedMood.results.some((item) => item.id === "tmdb-tv-84105"));
+const watchedLegacy = new WatchedExclusionEngine({ watchedMediaIds: ["movie-84105", "movie-70", "tv-84105"] });
+const moodWithHistory = await MediaDataService.getMoodTitles("mind-bending", "all", 1, new Set(), watchedLegacy);
+assert.ok(moodWithHistory.results.every((item) => !watchedLegacy.isWatched(item)));
+const tasteShelves = await MediaDataService.getPersonalizedRecommendations(["Crime"], [], [], new Set(), watchedLegacy);
+assert.ok(tasteShelves.movies.length > 0);
+assert.ok(Object.values(tasteShelves).flat().every(({ media }) => !watchedLegacy.isWatched(media)));
 
 const results = await FindMyTypeEngine.execute(
   { mediaType: "movie", genreId: 80, genreIds: [53], language: "ko", country: "KR", runtimeCategory: "standard", yearMin: 2019 },

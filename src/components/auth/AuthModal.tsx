@@ -448,7 +448,7 @@ export default function AuthModal({
                       <label className="text-xs text-[#92979E] block">Primary Interest</label>
                       <select
                         value={preferredFormat}
-                        onChange={(e) => setPreferredFormat(e.target.value as any)}
+                        onChange={(e) => setPreferredFormat(e.target.value as typeof preferredFormat)}
                         className="w-full px-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
                       >
                         <option value="all">Movies &amp; TV</option>
@@ -529,7 +529,7 @@ export default function AuthModal({
                 {onboardingStep > 1 ? (
                   <button
                     type="button"
-                    onClick={() => setOnboardingStep((s) => (s - 1) as any)}
+                    onClick={() => setOnboardingStep((step) => step === 4 ? 3 : step === 3 ? 2 : 1)}
                     className="px-3 py-2 text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
                   >
                     Back
@@ -540,7 +540,7 @@ export default function AuthModal({
                 {onboardingStep < 4 ? (
                   <button
                     type="button"
-                    onClick={() => setOnboardingStep((s) => (s + 1) as any)}
+                    onClick={() => setOnboardingStep((step) => step === 1 ? 2 : step === 2 ? 3 : 4)}
                     className="px-4 py-2 rounded-lg bg-[#791B24] hover:bg-[#8E202B] text-white text-xs font-semibold cursor-pointer"
                   >
                     Continue

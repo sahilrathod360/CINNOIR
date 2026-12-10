@@ -24,7 +24,7 @@ const REQUIRED_MOODS = [
 ];
 
 export default function MoodDiscoveryPage() {
-  const { userRatings, watchlist, cacheMultipleMedia } = useCinnoirStore();
+  const { currentUser, cacheMultipleMedia } = useCinnoirStore();
   const [selectedMoodId, setSelectedMoodId] = useState(() => {
     if (typeof window !== "undefined") {
       const m = new URLSearchParams(window.location.search).get("mood");
@@ -34,55 +34,69 @@ export default function MoodDiscoveryPage() {
   });
   const [filterType, setFilterType] = useState<"all" | "movie" | "tv">("all");
   const [excludeWatched, setExcludeWatched] = useState(true);
-  const [items, setItems] = useState<MediaItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
+  const accountId = currentUser?.id;
+  const filterKey = JSON.stringify([selectedMoodId, filterType, excludeWatched, accountId]);
+  const [result, setResult] = useState<{
+    key: string;
+    page: number;
+    items: MediaItem[];
+    hasMore: boolean;
+  } | null>(null);
+  const matchingResult = result?.key === filterKey ? result : null;
+  const items = matchingResult?.items ?? [];
+  const loading = matchingResult?.page !== page;
+  const hasMore = matchingResult?.hasMore ?? true;
 
   const activeMood = REQUIRED_MOODS.find((m) => m.id === selectedMoodId) || REQUIRED_MOODS[0];
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    type MoodResponse = { results?: MediaItem[]; page?: number; totalPages?: number };
+    const personalized = Boolean(accountId && excludeWatched);
+    const url = `/api/media/mood?mood=${encodeURIComponent(selectedMoodId)}&type=${filterType}&page=${page}&excludeWatched=${personalized}${personalized ? `&accountId=${encodeURIComponent(accountId!)}` : ""}`;
+    const request = personalized
+      ? fetch(url, { signal: controller.signal, cache: "no-store" }).then(async (response) => {
+          if (!response.ok) throw new Error(`Mood request failed (${response.status})`);
+          return (await response.json()) as MoodResponse;
+        })
+      : fetchPublicWithCache<MoodResponse>(
+          `public-mood:${selectedMoodId}:${filterType}:${page}`,
+          url,
+          "discover",
+          controller.signal,
+        ).then(({ data }) => data);
 
-    const url = `/api/media/mood?mood=${encodeURIComponent(selectedMoodId)}&type=${filterType}&page=${page}&excludeWatched=${excludeWatched ? "true" : "false"}`;
-    const cacheKey = `mood:${selectedMoodId}:${filterType}:${page}:${excludeWatched}`;
-
-    fetchPublicWithCache<{ results?: MediaItem[]; page?: number; totalPages?: number }>(
-      cacheKey,
-      url,
-      "discover",
-      controller.signal
-    )
-      .then(({ data }) => {
+    request
+      .then((data) => {
         if (controller.signal.aborted) return;
-        if (data?.results && Array.isArray(data.results)) {
-          if (page === 1) {
-            setItems(data.results);
-          } else {
-            setItems((prev) => [...prev, ...data.results!]);
-          }
-          setHasMore((data.page || 1) < (data.totalPages || 1) && data.results.length > 0);
-          cacheMultipleMedia(data.results);
-        } else {
-          if (page === 1) setItems([]);
-          setHasMore(false);
-        }
+        const results = Array.isArray(data?.results) ? data.results : [];
+        setResult((previous) => ({
+          key: filterKey,
+          page,
+          items: page > 1 && previous?.key === filterKey && previous.page < page
+            ? [...previous.items, ...results]
+            : results,
+          hasMore: (data?.page || page) < (data?.totalPages || 1) && results.length > 0,
+        }));
+        cacheMultipleMedia(results);
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
           console.warn("Mood fetch error:", err);
-          if (page === 1) setItems([]);
+          setResult((previous) => ({
+            key: filterKey,
+            page,
+            items: page > 1 && previous?.key === filterKey ? previous.items : [],
+            hasMore: false,
+          }));
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
       controller.abort();
     };
-  }, [selectedMoodId, filterType, page, excludeWatched, cacheMultipleMedia]);
+  }, [accountId, selectedMoodId, filterType, page, excludeWatched, filterKey, cacheMultipleMedia]);
 
   const handleSelectMood = (id: string) => {
     setSelectedMoodId(id);

@@ -1083,7 +1083,7 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
                   <label className="text-xs font-medium text-[#E4E5E7] block">Runtime</label>
                   <select
                     value={runtimeCategory}
-                    onChange={(e) => setRuntimeCategory(e.target.value as any)}
+                    onChange={(e) => setRuntimeCategory(e.target.value as typeof runtimeCategory)}
                     className="w-full px-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
                   >
                     <option value="any">Any Runtime</option>

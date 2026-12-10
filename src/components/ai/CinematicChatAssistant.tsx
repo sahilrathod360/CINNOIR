@@ -111,7 +111,7 @@ export default function CinematicChatAssistant({
     if (!textOverride) setInput("");
 
     const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
+      id: `u-${crypto.randomUUID()}`,
       role: "user",
       content: query,
     };
@@ -159,7 +159,7 @@ export default function CinematicChatAssistant({
       }
 
       const assistantMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
+        id: `a-${crypto.randomUUID()}`,
         role: "assistant",
         content: data.reply,
         provider: data.provider,

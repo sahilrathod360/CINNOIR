@@ -1,3 +1,4 @@
+import type { WatchedExclusionEngine } from "./watchedExclusion";
 import { extractTmdbIdFromMediaId, mediaMatchKey } from "@/lib/mediaIdentity";
 import {
   MediaItem,
@@ -10,6 +11,7 @@ import {
   PersonDetails,
   EpisodeSearchResult,
   ThisOrThatItem,
+  ThisOrThatMatchup,
 } from "@/types";
 import {
   CATEGORY_MAP,
@@ -230,6 +232,15 @@ export interface TMDBSeasonDTO {
     air_date: string;
     vote_average: number;
   }>;
+}
+
+interface PersonalizedCatalogueMatch {
+  media: MediaItem;
+  category: "movie" | "tv" | "hidden_gem" | "strongest_match" | "outside_taste";
+  matchScore: number;
+  whyMatch: string;
+  potentialDislike: string;
+  explanation: string;
 }
 
 // --- TMDB Image Paths ---
@@ -1956,7 +1967,8 @@ export const MediaDataService = {
     moodKey: string,
     type: "all" | "movie" | "tv" = "all",
     page: number = 1,
-    excludedIds: Set<string> = new Set()
+    excludedIds: Set<string> = new Set(),
+    viewingHistory?: WatchedExclusionEngine,
   ): Promise<{ results: MediaItem[]; totalResults: number; totalPages: number; page: number }> {
     const normalizedKey = moodKey.toLowerCase().replace(/\s+/g, "-");
     const MOOD_CONFIGS: Record<
@@ -2129,14 +2141,16 @@ export const MediaDataService = {
     }
 
     const excluded = new Set([...excludedIds].map((id) => mediaMatchKey(id)));
+    const isExcluded = (item: MediaItem) =>
+      excluded.has(mediaMatchKey(item.id, item.type, item.tmdbId)) || viewingHistory?.isWatched(item);
     const items: MediaItem[] = [];
     const rawMovies = (movieData?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excluded.has(mediaMatchKey(m.id, m.type, m.tmdbId))));
+      .filter((m) => Boolean(m.posterUrl && !isExcluded(m)));
 
     const rawTVs = (tvData?.results || [])
       .map((t) => normalizeTMDBTV(t))
-      .filter((t) => Boolean(t.posterUrl && !excluded.has(mediaMatchKey(t.id, t.type, t.tmdbId))));
+      .filter((t) => Boolean(t.posterUrl && !isExcluded(t)));
 
     if (type === "movie") {
       items.push(...rawMovies);
@@ -2169,7 +2183,7 @@ export const MediaDataService = {
     type: "all" | "movie" | "tv" = "all",
     page: number = 1,
     rawCategory: string = "All"
-  ): Promise<any[]> {
+  ): Promise<ThisOrThatMatchup[]> {
     const isTV = type === "tv";
     const isMovie = type === "movie";
     const category: ThisOrThatCategory = normalizeCategory(rawCategory);
@@ -2239,13 +2253,14 @@ export const MediaDataService = {
     topGenres: string[] = ["Thriller", "Drama", "Mystery"],
     preferredThemes: string[] = ["Identity", "Morality"],
     avoidedGenres: string[] = [],
-    excludedIds: Set<string> = new Set()
+    excludedIds: Set<string> = new Set(),
+    viewingHistory?: WatchedExclusionEngine,
   ): Promise<{
-    movies: any[];
-    tvShows: any[];
-    hiddenGems: any[];
-    strongestMatches: any[];
-    outsideUsualTaste: any[];
+    movies: PersonalizedCatalogueMatch[];
+    tvShows: PersonalizedCatalogueMatch[];
+    hiddenGems: PersonalizedCatalogueMatch[];
+    strongestMatches: PersonalizedCatalogueMatch[];
+    outsideUsualTaste: PersonalizedCatalogueMatch[];
   }> {
     const genreMap: Record<string, number> = {
       Action: 28,
@@ -2314,7 +2329,7 @@ export const MediaDataService = {
 
     const formatRec = (
       media: MediaItem,
-      category: "movie" | "tv" | "hidden_gem" | "strongest_match" | "outside_taste",
+      category: PersonalizedCatalogueMatch["category"],
       baseScore: number
     ) => {
       const genreMatches = media.genres.filter((g) => topGenres.includes(g));
@@ -2345,21 +2360,27 @@ export const MediaDataService = {
       };
     };
 
+    const excluded = new Set([...excludedIds].map((id) => mediaMatchKey(id)));
+    const isEligible = (item: MediaItem) =>
+      Boolean(item.posterUrl) &&
+      !excluded.has(mediaMatchKey(item.id, item.type, item.tmdbId)) &&
+      !viewingHistory?.isWatched(item);
+
     const moviesList = (popMovies?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .filter(isEligible)
       .slice(0, 6)
       .map((m) => formatRec(m, "movie", 84));
 
     const tvList = (popTV?.results || [])
       .map((t) => normalizeTMDBTV(t))
-      .filter((t) => Boolean(t.posterUrl && !excludedIds.has(t.id)))
+      .filter(isEligible)
       .slice(0, 6)
       .map((t) => formatRec(t, "tv", 86));
 
     const hiddenGemsList = (gemsMovie?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .filter(isEligible)
       .slice(0, 6)
       .map((m) => formatRec(m, "hidden_gem", 89));
 
@@ -2370,7 +2391,7 @@ export const MediaDataService = {
 
     const outsideList = (altMovie?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .filter(isEligible)
       .slice(0, 6)
       .map((m) => formatRec(m, "outside_taste", 78));
 
