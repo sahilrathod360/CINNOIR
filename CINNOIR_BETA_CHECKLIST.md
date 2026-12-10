@@ -1,5 +1,12 @@
 # CINNOIR 2.0 Beta Checklist
 
+## Mobile and discovery update
+
+- The homepage now uses a single server-rendered featured title, visible shortcuts, and separate Film and TV shelves with swipe scrolling on phones. Removed the rotating image timer, pointer-driven effects, and background personalised request from the homepage. It requests two catalogue feeds instead of five.
+- Verified the existing production homepage at a 390 px viewport override. The main content was 8,105 px tall and contained 24 images. Use the same browser viewport when checking the new preview.
+- Find My Type now boosts titles with synopsis evidence for specific detective, courtroom, or heist requests. The regression fixtures confirm that this boost cannot override watched-title exclusion and that broader matches are labelled as such.
+- The homepage, footer and ranking changes go through the protected beta preview. The existing authentication, app-level privacy, and import release gates below still apply.
+
 ## December 10, 2026 verification
 
 The December 8 table below records the earlier audit. Use this section for the current release gates.
@@ -10,13 +17,14 @@ The December 8 table below records the earlier audit. Use this section for the c
 | Provider connections | GitHub, Vercel, and Supabase respond. The local shell cannot resolve TMDB and other public hosts. The browser can reach production and Vercel SSO. | Partial |
 | Build and types | TypeScript passed. The production build generated 69/69 pages with `UV_THREADPOOL_SIZE=1`. Provider-dependent prerenders logged DNS failures. | Build passed, live content pending |
 | Identity and watched exclusion | Canonical identity, both beta regression suites, watchlist rules, and library/profile fixtures passed. The live recommendation-quality suite stopped at TMDB DNS preflight. | Fixture coverage passed |
-| Letterboxd | The 10-case simulator suite passed. `scripts/test-letterboxd-postgres.sql` passed in CINNOIR QA and left zero fixture users. A real constraint failure preserved the pre-failure snapshots of library, watchlist, ratings, reviews, profile and taste. Half-stars, historical rows and manual edits were preserved. | PostgreSQL rollback passed, archive/API flow and concurrent sessions pending |
+| Letterboxd | The 10-case simulator suite passed. `scripts/test-letterboxd-postgres.sql` passed in CINNOIR QA and left zero fixture users. A real constraint failure preserved the pre-failure snapshots of library, watchlist, ratings, reviews, profile and taste. Half-stars, historical rows and manual edits were preserved. Two database sessions confirmed the import lock blocked the same account and allowed a different account. | PostgreSQL rollback and locking passed. Browser archive/API flow and published-review interactions pending. |
 | Database schema, indexes, and RLS | Production catalog inspection found RLS enabled on all 11 inspected tables, the expected matching unique indexes, and no `replace_letterboxd_import` RPC. Migration history is incomplete relative to the actual schema. | Catalog verified, runtime policy and rollback pending |
 | Isolated QA | `CINNOIR QA` (`vbtzrszprtuacatrvtvc`) is active in Mumbai at ?0/month. The baseline schema and updated import migration were applied to QA with explicit approval. | Ready for app-level QA |
-| Preview environment | Added the QA Supabase URL and publishable key to the `beta-audit` preview scope. Preview has TMDB credentials. OMDb, Gemini and Groq remain production-scoped. A new deployment is needed for the QA settings to take effect. | Browser SSO confirmed, authenticated app testing pending |
+| Preview environment | Branch-scoped QA Supabase settings were added before the `READY` preview for `3d7d952` (`cinnoir-472vs7y9n-sahil-c92b.vercel.app`). Preview has TMDB credentials. OMDb, Gemini and Groq are production-scoped. | Authenticated app testing pending Vercel sign-in |
 | Browser timing | Existing production homepage rendered 24 loaded images. One Parasite navigation rendered the heading by 1.125 s and award text by 2.426 s. Poster images had loaded by the follow-up check. | One production sample, beta and Core Web Vitals pending |
 | Auth, onboarding, and privacy | Executed the import RPC with the `authenticated` role under two separate QA database identities. Each could see its own library, and the anonymous role lacked RPC execution. App signup, email, onboarding, account switch, and cross-account API tests are pending. | Database fixture passed, app workflows pending |
-| Lint and remaining suites | Repository lint reported 100 errors and 149 warnings. Local build scanned 144 JS chunks without a credential match. The HTTP stage was blocked by loopback access. The live AI script exited 0 while reporting failures for both providers. | Release gate open |
+| Lint and remaining suites | Repository lint reported 100 errors and 149 warnings. Local build scanned 144 JS chunks without a credential match. The HTTP stage was blocked by loopback access. The live AI script now reports a failing exit when a configured provider fails. | Release gate open |
+| Recommendation relevance | A production guest query for Korean psychological thrillers returned Movie links, including *Forgotten* and *Memoir of a Murderer*. The detective query returned only TV links, including *Stranger*, *Beyond Evil*, and *Signal*, but also ranked less detective-focused results higher. | Guest separation passed. Intent precision and personalised watched exclusion still open. |
 | Cache and Android | PWA cache activation and public offline fallback fixtures passed. Browser offline and account-switch isolation are pending. Android is an independent release gate. | Partial |
 
 Updated: December 8, 2026 (`beta-audit` branch).  

@@ -72,6 +72,12 @@ export interface FindMyTypeResponse {
 
 export class RecommendationCatalogueUnavailable extends Error {}
 
+const plotTopics = [
+  { label: "criminal investigation", query: /\b(detectives?|sleuths?|police procedurals?|murder investigations?)\b/i, synopsis: /\b(detectives?|sleuths?|homicide (?:unit|squad)|investigat(?:es?|ed|ing|ions?) (?:a |the )?(?:murder|killings?|crime|case))\b/i },
+  { label: "courtroom drama", query: /\b(courtrooms?|legal dramas?|court trials?)\b/i, synopsis: /\b(courtrooms?|court cases?|defen[cs]e (?:lawyers?|attorneys?)|prosecutors?|stands? trial|on trial)\b/i },
+  { label: "heist", query: /\b(heists?|bank robber(?:y|ies))\b/i, synopsis: /\b(heists?|bank robber(?:y|ies)|robs? (?:a |the )?bank)\b/i },
+];
+
 export class FindMyTypeEngine {
   /**
    * Main recommendation pipeline execution
@@ -327,6 +333,7 @@ export class FindMyTypeEngine {
       score: number;
       matchedThemes: string[];
       matchedTraits: string[];
+      matchedPlotTopic?: string;
     }> = [];
 
     const userThemes = [
@@ -344,6 +351,7 @@ export class FindMyTypeEngine {
     const normalizeFeedbackId = (id: string) => mediaMatchKey(id.replace(/^tmdb:(movie|tv):/, "tmdb-$1-"));
     const notMyTypeSet = new Set((tasteIntelligence?.feedbackNotMyTypeIds || []).map(normalizeFeedbackId));
     const lovedSet = new Set((tasteIntelligence?.feedbackLovedIds || []).map(normalizeFeedbackId));
+    const requestedPlotTopics = plotTopics.filter(({ query }) => query.test(filters.naturalQuery ?? ""));
 
     for (const item of unWatchedCandidates) {
       const itemKey = mediaMatchKey(item.id, item.type, item.tmdbId);
@@ -417,6 +425,8 @@ export class FindMyTypeEngine {
       // G. Feedback & Anchor Provenance Boost
       if (lovedSet.has(itemKey)) score += 15;
       if (anchorProvenanceMap.has(item.id)) score += 16;
+      const matchedPlotTopic = requestedPlotTopics.find(({ synopsis }) => synopsis.test(item.synopsis ?? ""))?.label;
+      if (matchedPlotTopic) score += 18;
 
       const finalScore = Math.round(score);
 
@@ -425,6 +435,7 @@ export class FindMyTypeEngine {
         score: finalScore,
         matchedThemes,
         matchedTraits,
+        matchedPlotTopic,
       });
     }
 
@@ -443,7 +454,7 @@ export class FindMyTypeEngine {
 
     // 5. Generate Grounded Explanations (Dual AI with fallback)
     const results: RecommendationResult[] = await Promise.all(
-      topBatch.map(async ({ item, score, matchedThemes, matchedTraits }) => {
+      topBatch.map(async ({ item, score, matchedThemes, matchedTraits, matchedPlotTopic }) => {
         const evidenceBasis: string[] = [];
         const matchedGenres = item.genres.filter((g) =>
           (tasteIntelligence?.primaryGenres || []).includes(g)
@@ -477,17 +488,21 @@ export class FindMyTypeEngine {
           .slice(0, 2);
 
         let whyItMatches =
-          "Acclaimed catalogue pick — rate a few favourites to personalize your matches.";
-        if (matchedAnchorTitle) {
+          "Acclaimed catalogue pick - rate a few favourites to personalize your matches.";
+        if (matchedPlotTopic) {
+          whyItMatches = `The synopsis points to a ${matchedPlotTopic}, matching what you asked for.`;
+        } else if (matchedAnchorTitle) {
           whyItMatches = `Recommended because you loved ${matchedAnchorTitle}${
             matchedGenres.length ? ` (${matchedGenres.slice(0, 2).join(" & ")})` : ""
           }.`;
         } else if (evidenceBasis.length > 0 && evidenceSample.length > 0) {
-          whyItMatches = `${evidenceBasis.slice(0, 2).join(" · ")} — aligned with your ratings for ${evidenceSample.join(" & ")}.`;
+          whyItMatches = `${evidenceBasis.slice(0, 2).join(" � ")} - aligned with your ratings for ${evidenceSample.join(" & ")}.`;
         } else if (evidenceBasis.length > 0) {
-          whyItMatches = `Matches your ${evidenceBasis.slice(0, 2).join(" · ")} taste profile.`;
+          whyItMatches = `Matches your ${evidenceBasis.slice(0, 2).join(" � ")} taste profile.`;
+        } else if (requestedPlotTopics.length > 0) {
+          whyItMatches = "A broader catalogue match. The available synopsis doesn't confirm the plot topic you requested.";
         } else if (filters.naturalQuery?.trim()) {
-          whyItMatches = `Matched to your request (${item.genres.slice(0, 2).join(", ") || mediaType.toUpperCase()}).`;
+          whyItMatches = `Catalogue match based on the available filters (${item.genres.slice(0, 2).join(", ") || mediaType.toUpperCase()}).`;
         }
 
         const alignmentLabel: RecommendationResult["alignmentLabel"] =

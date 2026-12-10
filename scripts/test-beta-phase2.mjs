@@ -113,6 +113,13 @@ globalThis.fetch = async (input) => {
   if (pathname === "/3/search/movie") return catalogue([{ ...movie, id: 84105, title: "Frenemies", release_date: "2018-01-01" }]);
   if (pathname === "/3/search/tv") return catalogue([{ ...movie, id: 84105, name: "Mirzapur", first_air_date: "2018-01-01" }]);
   if (pathname === "/3/discover/tv") {
+    if (searchParams.get("page") === "3") {
+      const tv = { ...movie, genre_ids: [80, 18, 9648], first_air_date: "2020-01-01" };
+      return catalogue([
+        { ...tv, id: 81, name: "Popular crime series", overview: "Two brothers inherit an empire.", vote_average: 9 },
+        { ...tv, id: 82, name: "Procedural series", overview: "A detective investigates a murder in a small town.", vote_average: 7 },
+      ]);
+    }
     return catalogue([{ ...movie, id: 84105, name: "Mirzapur", first_air_date: "2018-01-01" }]);
   }
   if (pathname === "/3/discover/movie") {
@@ -137,6 +144,12 @@ const results = await FindMyTypeEngine.execute(
     avoidedTropes: [], feedbackNotMyTypeIds: ["tmdb:movie:71"] },
 );
 assert.deepEqual(results.results.map((item) => item.media.id), ["tmdb-movie-84105"]);
+const plotRequest = await FindMyTypeEngine.execute({ mediaType: "tv", page: 3, naturalQuery: "Korean crime series about detectives" });
+assert.deepEqual(plotRequest.results.map((item) => item.media.id), ["tmdb-tv-82", "tmdb-tv-81"]);
+assert.match(plotRequest.results[0].whyItMatches, /synopsis points to a criminal investigation/);
+assert.match(plotRequest.results[1].whyItMatches, /synopsis doesn't confirm/);
+const watchedPlot = await FindMyTypeEngine.execute({ mediaType: "tv", page: 3, naturalQuery: "Korean crime series about detectives" }, { watchedMediaIds: ["tmdb-tv-82"] });
+assert.deepEqual(watchedPlot.results.map((item) => item.media.id), ["tmdb-tv-81"]);
 assert.deepEqual((await FindMyTypeEngine.execute({ mediaType: "movie", page: 8 })).results, []);
 await assert.rejects(FindMyTypeEngine.execute({ mediaType: "movie", page: 9 }), RecommendationCatalogueUnavailable);
 console.log("Phase 2 fixtures passed: canonical and legacy IDs, watched isolation, fresh session history, Letterboxd parsing, Mirzapur matching, mood exclusion, strict filters and provider failures.");

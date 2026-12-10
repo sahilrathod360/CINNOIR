@@ -25,11 +25,13 @@ console.log("Gemini Key Configured:", Boolean(geminiKey && geminiKey.length > 5)
 console.log("Groq Key Configured:  ", Boolean(groqKey && groqKey.length > 5));
 
 async function runLiveTests() {
+  const geminiConfigured = geminiKey.length > 5;
+  const groqConfigured = groqKey.length > 5;
   let geminiSuccess = false;
   let groqSuccess = false;
 
   // Test 1: Live Gemini
-  if (geminiKey && geminiKey.length > 5) {
+  if (geminiConfigured) {
     try {
       console.log("\n[TEST 1] Testing live Gemini API with gemini-3.5-flash-lite...");
       const gemini = new GeminiProvider(geminiKey);
@@ -38,7 +40,7 @@ async function runLiveTests() {
         "movie"
       );
       if (res && res.isAiGenerated && res.providerName === "gemini") {
-        console.log("✓ Gemini Live API returned valid parsed discovery intent:");
+        console.log("� Gemini Live API returned valid parsed discovery intent:");
         console.log("  - Language detected:", res.languageCode);
         console.log("  - Primary genre IDs:", res.primaryGenreIds);
         console.log("  - Themes:", res.themes);
@@ -46,17 +48,17 @@ async function runLiveTests() {
         console.log("  - Summary explanation:", res.explanation);
         geminiSuccess = true;
       } else {
-        console.error("✗ Gemini did not return a valid response object.");
+        console.error("? Gemini did not return a valid response object.");
       }
     } catch (e) {
-      console.error("✗ Gemini Live test failed with error:", e instanceof Error ? e.message : e);
+      console.error("? Gemini Live test failed with error:", e instanceof Error ? e.message : e);
     }
   } else {
     console.log("\n[TEST 1] Gemini Key not configured. Skipping live test.");
   }
 
   // Test 2: Live Groq
-  if (groqKey && groqKey.length > 5) {
+  if (groqConfigured) {
     try {
       console.log("\n[TEST 2] Testing live Groq API with openai/gpt-oss-20b...");
       const groq = new GroqProvider(groqKey);
@@ -65,25 +67,33 @@ async function runLiveTests() {
         "movie"
       );
       if (res && res.isAiGenerated && res.providerName === "groq") {
-        console.log("✓ Groq Live API returned valid parsed discovery intent:");
+        console.log("� Groq Live API returned valid parsed discovery intent:");
         console.log("  - Primary genre IDs:", res.primaryGenreIds);
         console.log("  - Themes:", res.themes);
         console.log("  - Storytelling traits:", res.storytellingPreferences);
         console.log("  - Summary explanation:", res.explanation);
         groqSuccess = true;
       } else {
-        console.error("✗ Groq did not return a valid response object.");
+        console.error("? Groq did not return a valid response object.");
       }
     } catch (e) {
-      console.error("✗ Groq Live test failed with error:", e instanceof Error ? e.message : e);
+      console.error("? Groq Live test failed with error:", e instanceof Error ? e.message : e);
     }
   } else {
     console.log("\n[TEST 2] Groq Key not configured. Skipping live test.");
   }
 
   console.log("\n=== LIVE AI INTEGRATION SUMMARY ===");
-  console.log("Gemini Status:", geminiSuccess ? "PASS" : geminiKey ? "FAIL" : "NOT VERIFIED (No key)");
-  console.log("Groq Status:  ", groqSuccess ? "PASS" : groqKey ? "FAIL" : "NOT VERIFIED (No key)");
+  console.log("Gemini Status:", geminiSuccess ? "PASS" : geminiConfigured ? "FAIL" : "NOT VERIFIED (No key)");
+  console.log("Groq Status:  ", groqSuccess ? "PASS" : groqConfigured ? "FAIL" : "NOT VERIFIED (No key)");
+  if ((geminiConfigured && !geminiSuccess) || (groqConfigured && !groqSuccess)) {
+    process.exitCode = 1;
+  } else if (!geminiConfigured || !groqConfigured) {
+    process.exitCode = 2;
+  }
 }
 
-runLiveTests().catch(console.error);
+runLiveTests().catch((error) => {
+  console.error(error instanceof Error ? error.message : "Unexpected live AI test error.");
+  process.exitCode = 1;
+});
