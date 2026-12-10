@@ -60,9 +60,9 @@ function makePreviousLetterboxdRow(overrides = {}) {
 
 const sampleArchive = {
   watched: [{ name: "Parasite", year: 2019, uri: "https://letterboxd.com/film/parasite-2019/" }],
-  ratings: [{ name: "Parasite", year: 2019, rating: 5, uri: "https://letterboxd.com/film/parasite-2019/" }],
+  ratings: [{ name: "Parasite", year: 2019, rating: 4.5, uri: "https://letterboxd.com/film/parasite-2019/" }],
   diary: [],
-  reviews: [{ name: "Parasite", year: 2019, rating: 5, review: "Sharp social thriller.", uri: "https://letterboxd.com/film/parasite-2019/" }],
+  reviews: [{ name: "Parasite", year: 2019, rating: 4.5, review: "Sharp social thriller.", uri: "https://letterboxd.com/film/parasite-2019/" }],
   likedFilms: [{ name: "Parasite", year: 2019, uri: "https://letterboxd.com/film/parasite-2019/" }],
   watchlist: [{ name: "Cure", year: 1997, uri: "https://letterboxd.com/film/cure/" }],
   favoriteFilms: [{ name: "Parasite", year: 2019, uri: "https://letterboxd.com/film/parasite-2019/" }],
@@ -199,13 +199,15 @@ async function runTests() {
   assert.equal(firstPrep.requiresReplacement, false);
   assert.equal(firstPrep.preservedManualCount, 1);
   assert.equal(firstPrep.resolvedCount, 2);
+  assert.equal(firstPrep.rpcPayload.p_rating_items[0].rating, 4.5);
+  assert.equal(firstPrep.rpcPayload.p_review_items[0].rating, 4.5);
   db.runAtomicRpc(firstPrep.rpcPayload);
   const afterFirst = db.getState();
   assert.equal(afterFirst.library.length, 3); // 1 manual + Parasite + Cure
   assert.ok(afterFirst.library.some((r) => r.media_id === "tmdb-movie-155" && r.import_source === "manual"));
   assert.ok(afterFirst.library.some((r) => r.media_id === "tmdb-movie-496243" && r.import_source === "letterboxd"));
   assert.ok(afterFirst.watchlist.some((r) => r.media_id === "tmdb-movie-36095" && r.import_source === "letterboxd"));
-  console.log("✓ 1. Successful first import passed (manual data preserved)");
+  console.log("� 1. Successful first import passed (manual data preserved)");
 
   // 2. Repeated identical import without replaceExisting -> 409 replacement guard
   const repeatGuard = await prepareLetterboxdReplacementDataset({
@@ -217,7 +219,7 @@ async function runTests() {
   });
   assert.equal(repeatGuard.requiresReplacement, true);
   assert.equal(repeatGuard.existingCount, 2);
-  console.log("✓ 2. Replacement guard triggers cleanly without touching DB");
+  console.log("� 2. Replacement guard triggers cleanly without touching DB");
 
   // 3. Database failure during replacement -> complete rollback preserving previous Letterboxd + manual rows
   const replaceArchive = {
@@ -243,7 +245,7 @@ async function runTests() {
     /Simulated PostgreSQL constraint failure/
   );
   assert.deepEqual(db.getState(), beforeFailedReplace);
-  console.log("✓ 3. Simulated mid-transaction DB failure rolled back completely (0 lost rows)");
+  console.log("� 3. Simulated mid-transaction DB failure rolled back completely (0 lost rows)");
 
   // 4. Successful replacement (preserves manual Dark Knight, replaces Parasite/Cure with Mirzapur TV)
   db.runAtomicRpc(replacePrep.rpcPayload);
@@ -252,7 +254,7 @@ async function runTests() {
   assert.ok(afterReplace.library.some((r) => r.media_id === "tmdb-movie-155" && r.import_source === "manual"));
   assert.ok(afterReplace.library.some((r) => r.media_id === "tmdb-tv-84105" && r.media_type === "tv" && r.import_source === "letterboxd"));
   assert.ok(!afterReplace.library.some((r) => r.media_id === "tmdb-movie-496243"));
-  console.log("✓ 4. Successful atomic replacement + movie/TV separation + manual preservation passed");
+  console.log("� 4. Successful atomic replacement + movie/TV separation + manual preservation passed");
 
   // 5. Repeated identical replacement is idempotent
   const idempotentPrep = await prepareLetterboxdReplacementDataset({
@@ -264,7 +266,7 @@ async function runTests() {
   });
   db.runAtomicRpc(idempotentPrep.rpcPayload);
   assert.equal(db.getState().library.length, 2);
-  console.log("✓ 5. Repeated identical replacement is idempotent");
+  console.log("� 5. Repeated identical replacement is idempotent");
 
   // 6. Invalid / empty archive rejects BEFORE DB mutation
   await assert.rejects(
@@ -278,7 +280,7 @@ async function runTests() {
       }),
     (err) => err instanceof LetterboxdImportError && err.code === "EMPTY_ARCHIVE"
   );
-  console.log("✓ 6. Invalid/empty archive rejected cleanly before DB writes");
+  console.log("� 6. Invalid/empty archive rejected cleanly before DB writes");
 
   // 7. Provider failure during resolution aborts BEFORE DB mutation
   await assert.rejects(
@@ -294,7 +296,7 @@ async function runTests() {
       }),
     (err) => err instanceof LetterboxdImportError && err.code === "PROVIDER_FAILURE"
   );
-  console.log("✓ 7. Provider failure during resolution aborts cleanly before DB writes");
+  console.log("� 7. Provider failure during resolution aborts cleanly before DB writes");
 
   // 8. Interrupted import (AbortSignal) aborts BEFORE DB mutation
   const controller = new AbortController();
@@ -311,7 +313,7 @@ async function runTests() {
       }),
     (err) => err instanceof LetterboxdImportError && err.code === "IMPORT_ABORTED"
   );
-  console.log("✓ 8. Interrupted import aborts cleanly before DB writes");
+  console.log("� 8. Interrupted import aborts cleanly before DB writes");
 
   // 9. Ambiguous & unresolved title reporting
   const ambigPrep = await prepareLetterboxdReplacementDataset({
@@ -330,7 +332,7 @@ async function runTests() {
   });
   assert.deepEqual(ambigPrep.ambiguousTitles, ["Ambiguous Film (2020)"]);
   assert.deepEqual(ambigPrep.unresolvedTitles, ["Unknown Indie (2021)"]);
-  console.log("✓ 9. Ambiguous and unresolved titles tracked accurately");
+  console.log("� 9. Ambiguous and unresolved titles tracked accurately");
 
   // 10. Migration & route concurrency/security checks
   const migSql = fs.readFileSync(
@@ -340,7 +342,7 @@ async function runTests() {
   assert.ok(migSql.includes("pg_advisory_xact_lock"));
   assert.ok(migSql.includes("SECURITY INVOKER"));
   assert.ok(migSql.includes("import_source = 'letterboxd'"));
-  console.log("✓ 10. Migration contains advisory lock, SECURITY INVOKER, and provenance checks");
+  console.log("� 10. Migration contains advisory lock, SECURITY INVOKER, and provenance checks");
 
   console.log("=== ALL 10 LETTERBOXD ATOMICITY & ROLLBACK TESTS PASSED ===");
 }

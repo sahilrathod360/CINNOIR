@@ -3,8 +3,8 @@
 -- user_ratings, and reviews, plus a single transactional PostgreSQL RPC
 -- function for atomic Letterboxd archive replacement with advisory locking.
 
--- 1. Add import_source provenance columns (defaulting existing rows to 'manual'
---    so existing user-created records are strictly preserved during Letterboxd replacements).
+-- Older importers never recorded provenance in these three tables. Keep their
+-- existing rows protected. A matching library ID does not establish ownership.
 ALTER TABLE public.watchlist_items
   ADD COLUMN IF NOT EXISTS import_source VARCHAR(50) DEFAULT 'manual' NOT NULL;
 
@@ -25,6 +25,45 @@ CREATE INDEX IF NOT EXISTS idx_user_ratings_user_import_source
 
 CREATE INDEX IF NOT EXISTS idx_reviews_user_import_source
   ON public.reviews (user_id, import_source);
+
+-- The application and older production clients write to these tables directly.
+-- Preserve any imported record that the user subsequently edits or re-saves.
+CREATE OR REPLACE FUNCTION public.preserve_edited_letterboxd_record()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF OLD.import_source = 'letterboxd' THEN
+    NEW.import_source := 'manual';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.preserve_edited_letterboxd_record() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE TRIGGER preserve_edited_letterboxd_watchlist
+  BEFORE UPDATE OF status, priority, note, category, mood ON public.watchlist_items
+  FOR EACH ROW EXECUTE FUNCTION public.preserve_edited_letterboxd_record();
+
+CREATE OR REPLACE TRIGGER preserve_edited_letterboxd_library
+  BEFORE UPDATE OF is_watched, is_liked, is_favorite, in_watchlist, rating, watched_date, rewatch, review_text
+  ON public.user_library_items
+  FOR EACH ROW
+  WHEN ((OLD.is_watched, OLD.is_liked, OLD.is_favorite, OLD.in_watchlist, OLD.rating,
+    OLD.watched_date, OLD.rewatch, OLD.review_text) IS DISTINCT FROM
+    (NEW.is_watched, NEW.is_liked, NEW.is_favorite, NEW.in_watchlist, NEW.rating,
+    NEW.watched_date, NEW.rewatch, NEW.review_text))
+  EXECUTE FUNCTION public.preserve_edited_letterboxd_record();
+
+CREATE OR REPLACE TRIGGER preserve_edited_letterboxd_rating
+  BEFORE UPDATE OF rating, rated_at ON public.user_ratings
+  FOR EACH ROW EXECUTE FUNCTION public.preserve_edited_letterboxd_record();
+
+CREATE OR REPLACE TRIGGER preserve_edited_letterboxd_review
+  BEFORE UPDATE OF rating, review_title, review_text, contains_spoilers, tags ON public.reviews
+  FOR EACH ROW EXECUTE FUNCTION public.preserve_edited_letterboxd_record();
 
 -- 2. Transactional RPC for atomic Letterboxd import & replacement.
 --    Runs as SECURITY INVOKER so RLS remains strictly enforced for auth.uid().
@@ -63,6 +102,17 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF jsonb_typeof(p_library_items) IS DISTINCT FROM 'array'
+    OR jsonb_typeof(p_watchlist_items) IS DISTINCT FROM 'array'
+    OR jsonb_typeof(p_rating_items) IS DISTINCT FROM 'array'
+    OR jsonb_typeof(p_review_items) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Letterboxd import requires JSON arrays.' USING ERRCODE = '22023';
+  END IF;
+
+  IF jsonb_array_length(p_library_items) = 0 THEN
+    RAISE EXCEPTION 'Letterboxd import requires at least one library item.' USING ERRCODE = '22023';
+  END IF;
+
   -- Serialize concurrent imports for the same user across all serverless instances
   PERFORM pg_advisory_xact_lock(hashtext('letterboxd_import:' || v_user_id::text));
 
@@ -71,6 +121,12 @@ BEGIN
     FROM public.user_library_items
     WHERE user_id = v_user_id
       AND import_source = 'letterboxd'
+    UNION ALL
+    SELECT 1 FROM public.watchlist_items WHERE user_id = v_user_id AND import_source = 'letterboxd'
+    UNION ALL
+    SELECT 1 FROM public.user_ratings WHERE user_id = v_user_id AND import_source = 'letterboxd'
+    UNION ALL
+    SELECT 1 FROM public.reviews WHERE user_id = v_user_id AND import_source = 'letterboxd'
   ) INTO v_has_previous;
 
   IF v_has_previous AND NOT COALESCE(p_replace_existing, false) THEN
@@ -102,7 +158,7 @@ BEGIN
     GET DIAGNOSTICS v_deleted_library = ROW_COUNT;
   END IF;
 
-  -- Upsert user_library_items, preserving existing manual/tmdb rows on conflict
+  -- Imported library rows were removed above. Preserve existing manual/tmdb rows.
   IF jsonb_typeof(p_library_items) = 'array' AND jsonb_array_length(p_library_items) > 0 THEN
     INSERT INTO public.user_library_items (
       user_id,
@@ -157,29 +213,7 @@ BEGIN
       'letterboxd',
       NOW()
     FROM jsonb_array_elements(p_library_items) AS item
-    ON CONFLICT (user_id, media_id) DO UPDATE SET
-      tmdb_id = COALESCE(EXCLUDED.tmdb_id, public.user_library_items.tmdb_id),
-      media_type = EXCLUDED.media_type,
-      title = EXCLUDED.title,
-      release_year = COALESCE(EXCLUDED.release_year, public.user_library_items.release_year),
-      poster_path = COALESCE(EXCLUDED.poster_path, public.user_library_items.poster_path),
-      backdrop_path = COALESCE(EXCLUDED.backdrop_path, public.user_library_items.backdrop_path),
-      overview = COALESCE(EXCLUDED.overview, public.user_library_items.overview),
-      genres = CASE
-        WHEN cardinality(EXCLUDED.genres) > 0 THEN EXCLUDED.genres
-        ELSE public.user_library_items.genres
-      END,
-      is_watched = EXCLUDED.is_watched,
-      is_liked = EXCLUDED.is_liked,
-      is_favorite = EXCLUDED.is_favorite,
-      in_watchlist = EXCLUDED.in_watchlist,
-      rating = EXCLUDED.rating,
-      watched_date = EXCLUDED.watched_date,
-      rewatch = EXCLUDED.rewatch,
-      review_text = EXCLUDED.review_text,
-      letterboxd_uri = EXCLUDED.letterboxd_uri,
-      updated_at = NOW()
-    WHERE public.user_library_items.import_source = 'letterboxd';
+    ON CONFLICT (user_id, media_id) DO NOTHING;
 
     GET DIAGNOSTICS v_library_count = ROW_COUNT;
 
@@ -198,7 +232,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- Upsert watchlist_items (only for items without an existing manual watchlist entry)
+  -- Imported watchlist rows were removed above. Any conflict belongs to a protected record.
   IF jsonb_typeof(p_watchlist_items) = 'array' AND jsonb_array_length(p_watchlist_items) > 0 THEN
     INSERT INTO public.watchlist_items (
       user_id,
@@ -218,10 +252,7 @@ BEGIN
       NOW(),
       NOW()
     FROM jsonb_array_elements(p_watchlist_items) AS w
-    ON CONFLICT (user_id, media_id) DO UPDATE SET
-      status = 'want_to_watch',
-      updated_at = NOW()
-    WHERE public.watchlist_items.import_source = 'letterboxd';
+    ON CONFLICT (user_id, media_id) DO NOTHING;
 
     GET DIAGNOSTICS v_watchlist_count = ROW_COUNT;
   END IF;
@@ -239,16 +270,12 @@ BEGIN
     SELECT
       v_user_id,
       r->>'media_id',
-      LEAST(5, GREATEST(1, ROUND((r->>'rating')::NUMERIC)::SMALLINT)),
+      (r->>'rating')::NUMERIC(3,1),
       COALESCE(NULLIF(r->>'rated_at', '')::TIMESTAMPTZ, NOW()),
       'letterboxd',
       NOW()
     FROM jsonb_array_elements(p_rating_items) AS r
-    ON CONFLICT (user_id, media_id) DO UPDATE SET
-      rating = EXCLUDED.rating,
-      rated_at = EXCLUDED.rated_at,
-      updated_at = NOW()
-    WHERE public.user_ratings.import_source = 'letterboxd';
+    ON CONFLICT (user_id, media_id) DO NOTHING;
 
     GET DIAGNOSTICS v_ratings_count = ROW_COUNT;
   END IF;
@@ -268,7 +295,7 @@ BEGIN
     SELECT
       v_user_id,
       rv->>'media_id',
-      LEAST(5, GREATEST(1, ROUND(COALESCE(NULLIF(rv->>'rating', '')::NUMERIC, 5))::SMALLINT)),
+      COALESCE(NULLIF(rv->>'rating', '')::NUMERIC(3,1), 5),
       TRIM(rv->>'review_text'),
       false,
       'letterboxd',
