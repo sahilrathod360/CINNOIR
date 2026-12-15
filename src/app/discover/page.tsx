@@ -289,7 +289,7 @@ function DiscoverContent() {
   };
 
   return (
-    <div className="w-full min-h-screen bg-[#08090A] text-[#E4E5E7] pb-24">
+    <div className="w-full min-h-screen bg-transparent text-[#F2EFE9] pb-24">
       {/* Compact Header */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
@@ -626,7 +626,7 @@ export default function DiscoverPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#08090A] flex items-center justify-center text-xs text-[#92979E]">
+        <div className="min-h-screen bg-transparent flex items-center justify-center text-xs text-[#969BA3]">
           Loading Discover...
         </div>
       }

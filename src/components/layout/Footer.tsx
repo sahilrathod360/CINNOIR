@@ -4,35 +4,23 @@ import InstallCinnoirButton from "@/components/pwa/InstallCinnoirButton";
 
 export default function Footer() {
   return (
-    <footer className="w-full bg-[#09090B] border-t border-white/8 pt-16 pb-24 lg:pb-16 text-[#77777F] relative overflow-hidden">
-      {/* Subtle gold gradient accent on footer top */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-[1px] bg-gradient-to-r from-transparent via-[#C5A46D]/30 to-transparent" />
-
+    <footer className="w-full bg-[#07080A]/90 border-t border-white/[0.06] pt-14 pb-24 lg:pb-14 text-[#969BA3] relative overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 lg:gap-8 pb-14 border-b border-white/5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 lg:gap-8 pb-12 border-b border-white/[0.06]">
           {/* Brand Column */}
           <div className="lg:col-span-2 space-y-4">
-            <Link href="/" className="inline-flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-[#17171B] border border-[#C5A46D]/40 flex items-center justify-center">
-                <span className="font-cinzel text-base font-bold text-[#C5A46D]">C</span>
-              </div>
-              <span className="font-cinzel text-xl font-bold tracking-[0.2em] text-[#EDEAE3]">
+            <Link href="/" className="inline-flex items-center gap-2.5">
+              <span className="font-cinzel text-xl font-bold tracking-[0.22em] text-[#F2EFE9]">
                 CINNOIR
               </span>
             </Link>
-            <p className="font-cinzel text-xs tracking-[0.25em] text-[#C5A46D] uppercase">
-              &quot;Every story leaves a mark.&quot;
+            <p className="text-xs tracking-[0.2em] text-[#969BA3] uppercase">
+              Every story leaves a mark.
             </p>
-            <p className="text-xs text-[#77777F] leading-relaxed max-w-sm">
-              An evocative, non-derivative cinematic sanctuary for tracking, discovering, reviewing, and analyzing the deepest layers of world cinema and episodic storytelling.
+            <p className="text-xs text-[#969BA3]/80 leading-relaxed max-w-sm">
+              A cinematic platform for discovering, rating, tracking, and analyzing world cinema and episodic television.
             </p>
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <span className="text-[11px] px-2.5 py-1 rounded bg-[#17171B] border border-white/5 text-[#EDEAE3]">
-                Initial Launch: India
-              </span>
-              <span className="text-[11px] px-2.5 py-1 rounded bg-[#17171B] border border-white/5 text-[#EDEAE3]">
-                Global Cinema Ready
-              </span>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <InstallCinnoirButton compact />
             </div>
           </div>

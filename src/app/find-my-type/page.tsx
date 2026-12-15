@@ -541,19 +541,21 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
     return (
       <article
         key={item.id}
-        className="group flex flex-col rounded-xl bg-[#111214] border border-white/[0.07] hover:border-white/20 transition-colors overflow-hidden"
+        className="group relative flex flex-col rounded-2xl bg-[#0E1013]/90 ring-1 ring-white/[0.08] hover:ring-white/20 overflow-hidden transition-all duration-200 hover:-translate-y-0.5"
       >
         <div className="flex gap-3.5 p-3.5">
           <Link
             href={href}
-            className="relative w-24 sm:w-28 aspect-[2/3] shrink-0 rounded-lg overflow-hidden bg-[#181A1E] border border-white/[0.06]"
+            prefetch={false}
+            className="relative w-24 sm:w-28 aspect-[2/3] shrink-0 rounded-xl overflow-hidden bg-[#14171C] ring-1 ring-white/[0.08]"
           >
             <MediaImage
               src={item.posterUrl}
               alt={item.title}
+              aspectRatio="poster"
               fill
               sizes="112px"
-              className="object-cover transition-transform duration-300 group-hover:scale-105"
+              className="object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
             />
           </Link>
 
@@ -562,24 +564,25 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
               <div className="flex items-start justify-between gap-2">
                 <Link
                   href={href}
-                  className="text-base font-semibold text-[#E4E5E7] hover:text-white leading-snug line-clamp-2"
+                  prefetch={false}
+                  className="text-base font-semibold text-[#F2EFE9] hover:text-white leading-snug line-clamp-2"
                 >
                   {item.title}
                 </Link>
                 {item.communityRating > 0 && (
-                  <span className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7]">
-                    <Star className="w-3.5 h-3.5 text-[#A62633] fill-[#A62633]" />
+                  <span className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-[#F2EFE9] tabular-nums">
+                    <Star className="w-3.5 h-3.5 text-[#C8A96E] fill-[#C8A96E]" />
                     {item.communityRating.toFixed(1)}
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#92979E]">
-                <span>{item.releaseYear || "—"}</span>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#969BA3]">
+                <span className="tabular-nums">{item.releaseYear || "—"}</span>
                 {item.genres.slice(0, 3).map((g) => (
                   <span
                     key={g}
-                    className="px-2 py-0.5 rounded bg-[#08090A] border border-white/[0.06] text-[11px]"
+                    className="px-2 py-0.5 rounded-full bg-white/[0.05] ring-1 ring-white/[0.07] text-[11px]"
                   >
                     {g}
                   </span>
@@ -675,7 +678,7 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#08090A] text-[#E4E5E7] pb-20 lg:pb-12">
+    <div className="min-h-screen bg-transparent text-[#F2EFE9] pb-20 lg:pb-12">
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
         {/* Compact Personalised Opening */}
         <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-white/[0.08]">

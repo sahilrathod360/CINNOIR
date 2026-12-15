@@ -477,19 +477,20 @@ export default function TVDetailClient({
     selectedScope !== "series" && activeSeason?.posterUrl ? activeSeason.posterUrl : show.posterUrl;
 
   return (
-    <div className="w-full min-h-screen bg-[#08090A] pb-24 text-[#E4E5E7]">
+    <div className="w-full min-h-screen bg-transparent pb-24 text-[#F2EFE9]">
       {/* 1. CINEMATIC HERO BACKDROP */}
-      <div className="relative w-full h-[46vh] sm:h-[54vh] min-h-[320px] max-h-[520px] overflow-hidden bg-[#08090A]">
+      <div className="relative w-full h-[46vh] sm:h-[54vh] min-h-[320px] max-h-[540px] overflow-hidden bg-[#07080A]">
         <Image
-          src={show.backdropUrl || show.posterUrl}
+          src={(show.backdropUrl || show.posterUrl).replace("/t/p/original/", "/t/p/w1280/")}
           alt={show.title}
           fill
           priority
+          unoptimized={(show.backdropUrl || show.posterUrl).includes("image.tmdb.org")}
           sizes="100vw"
-          className="object-cover object-top opacity-45"
+          className="object-cover object-top opacity-50"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#08090A] via-[#08090A]/65 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#08090A] via-[#08090A]/40 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/60 to-black/25" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/45 to-transparent" />
       </div>
 
       {/* 2. HERO COMPOSITE: POSTER, METADATA, PRIMARY SEASON SELECTOR & ACTIONS */}
@@ -497,9 +498,9 @@ export default function TVDetailClient({
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-10 items-end">
           {/* Dynamic Poster (updates to Season Poster when a season is selected) */}
           <div className="md:col-span-4 lg:col-span-3">
-            <div className="relative aspect-[2/3] w-44 sm:w-56 md:w-full rounded-xl overflow-hidden bg-[#111214] border border-[#24272B] shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
+            <div className="relative aspect-[2/3] w-44 sm:w-56 md:w-full rounded-2xl overflow-hidden bg-[#0E1013] ring-1 ring-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
               <Image
-                src={activePoster}
+                src={activePoster.replace("/t/p/original/", "/t/p/w500/")}
                 alt={
                   selectedScope !== "series" && activeSeason?.title
                     ? `${show.title} — ${activeSeason.title}`
@@ -507,6 +508,7 @@ export default function TVDetailClient({
                 }
                 fill
                 priority
+                unoptimized={activePoster.includes("image.tmdb.org")}
                 sizes="(max-width: 768px) 224px, 280px"
                 className="object-cover"
               />
@@ -531,6 +533,7 @@ export default function TVDetailClient({
                         alt={show.title}
                         fill
                         priority
+                        unoptimized={show.titleLogoUrl.includes("image.tmdb.org")}
                         sizes="320px"
                         className="object-contain object-left drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]"
                       />
