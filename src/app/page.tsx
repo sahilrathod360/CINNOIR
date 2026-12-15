@@ -78,12 +78,22 @@ function deduplicateItems(items: MediaItem[], seen: Set<string>, limit: number):
   return result;
 }
 
+function toTmdbPosterUrl(url: string): string {
+  if (!url.includes("image.tmdb.org/t/p/")) return url;
+  return url.replace(/\/t\/p\/(original|w500|w780|w1280)\//, "/t/p/w342/");
+}
+
+function toTmdbBackdropUrl(url: string): string {
+  if (!url.includes("image.tmdb.org/t/p/")) return url;
+  return url.replace(/\/t\/p\/(original|w1280|w500)\//, "/t/p/w780/");
+}
+
 function PosterGrid({ items, fallbackHref }: { items: MediaItem[]; fallbackHref: string }) {
   if (!items.length) {
     return (
-      <div className="p-6 rounded-xl bg-[#111214] border border-[#24272B] text-xs text-[#92979E]">
+      <div className="p-6 rounded-xl bg-[#0E1013] ring-1 ring-white/[0.07] text-xs text-[#969BA3]">
         Catalogue titles are refreshing.{" "}
-        <Link href={fallbackHref} className="text-[#E4E5E7] hover:underline">
+        <Link href={fallbackHref} className="text-[#F2EFE9] hover:underline">
           Browse full archive
         </Link>
         .
@@ -92,32 +102,35 @@ function PosterGrid({ items, fallbackHref }: { items: MediaItem[]; fallbackHref:
   }
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 sm:gap-5">
       {items.map((item) => {
         const href = item.type === "tv" ? `/tv/${item.slug}` : `/movie/${item.slug}`;
+        const posterSrc = toTmdbPosterUrl(item.posterUrl);
         return (
-          <Link key={item.id} href={href} prefetch={false} className="group space-y-2">
-            <div className="cinema-poster-card relative aspect-[2/3] w-full rounded-xl bg-[#111214] border border-[#24272B] group-hover:border-[#791B24]/60">
+          <Link key={item.id} href={href} prefetch={false} className="group block space-y-2.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0E1013] ring-1 ring-white/[0.08] group-hover:ring-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-all duration-300">
               <Image
-                src={item.posterUrl}
+                src={posterSrc}
                 alt={item.title}
                 fill
                 loading="lazy"
-                sizes="(max-width: 640px) 46vw, (max-width: 1024px) 24vw, 16vw"
-                className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                unoptimized={posterSrc.includes("image.tmdb.org")}
+                sizes="(max-width: 640px) 44vw, (max-width: 1024px) 24vw, 180px"
+                className="object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
               />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/75 to-transparent" />
               {item.communityRating > 0 && (
-                <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-[#E4E5E7]">
-                  <Star className="w-2.5 h-2.5 fill-[#E4E5E7]" />
+                <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-[10px] font-medium text-[#F2EFE9] tabular-nums">
+                  <Star className="w-2.5 h-2.5 fill-[#C8A96E] text-[#C8A96E]" />
                   {item.communityRating.toFixed(1)}
                 </span>
               )}
             </div>
-            <div>
-              <h3 className="text-xs font-semibold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors truncate">
+            <div className="px-0.5">
+              <h3 className="text-[13px] font-semibold text-[#F2EFE9] group-hover:text-white transition-colors truncate">
                 {item.title}
               </h3>
-              <p className="text-[11px] text-[#92979E]">
+              <p className="text-[11px] text-[#969BA3] tabular-nums">
                 {item.releaseYear || (item.type === "tv" ? "Series" : "Film")}
               </p>
             </div>
@@ -150,24 +163,21 @@ export default async function HomePage() {
   const newsItems = (newsData?.items || []).slice(0, 4);
 
   return (
-    <div className="w-full min-h-screen bg-[#08090A] text-[#E4E5E7]">
+    <div className="w-full min-h-screen bg-transparent text-[#F2EFE9]">
       {/* 1. MODERN CINEMATIC HERO */}
       <CinemaHeroStage items={heroItems} />
 
       {/* 2. TRENDING MOVIES */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9">
         <div className="flex items-end justify-between gap-4 mb-5">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-              In Focus · Cinema
-            </span>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
               Trending Movies
             </h2>
           </div>
           <Link
             href="/discover?type=movie&filter=trending"
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7] hover:text-[#E4E5E7] transition-colors shrink-0"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#969BA3] hover:text-[#F2EFE9] transition-colors shrink-0"
           >
             <span>All Movies</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -177,19 +187,16 @@ export default async function HomePage() {
       </section>
 
       {/* 3. TRENDING TV SHOWS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 border-t border-white/[0.06]">
         <div className="flex items-end justify-between gap-4 mb-5">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-              Series &amp; Seasons
-            </span>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
               Trending Television
             </h2>
           </div>
           <Link
             href="/discover?type=tv&filter=trending"
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7] hover:text-[#E4E5E7] transition-colors shrink-0"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#969BA3] hover:text-[#F2EFE9] transition-colors shrink-0"
           >
             <span>All Series</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -202,19 +209,16 @@ export default async function HomePage() {
       <HomePersonalizedSection />
 
       {/* 5. HIDDEN GEMS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 border-t border-white/[0.06]">
         <div className="flex items-end justify-between gap-4 mb-5">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-              Curated Archive
-            </span>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
               Hidden Gems
             </h2>
           </div>
           <Link
             href="/discover?type=movie&filter=hidden_gems"
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7] hover:text-[#E4E5E7] transition-colors shrink-0"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#969BA3] hover:text-[#F2EFE9] transition-colors shrink-0"
           >
             <span>Browse Hidden Gems</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -224,129 +228,120 @@ export default async function HomePage() {
       </section>
 
       {/* 6. UPCOMING THEATRICAL & STREAMING RELEASES */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 border-t border-white/[0.06]">
         <div className="flex items-end justify-between gap-4 mb-5">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-              On The Horizon
-            </span>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
-              Upcoming Theatrical &amp; Streaming Releases
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
+              Upcoming Releases
             </h2>
           </div>
           <Link
             href="/calendar"
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7] hover:text-[#E4E5E7] transition-colors shrink-0"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#969BA3] hover:text-[#F2EFE9] transition-colors shrink-0"
           >
             <Calendar className="w-3.5 h-3.5" />
             <span>Release Calendar</span>
           </Link>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {upcoming.map((item) => (
-            <Link
-              key={item.id}
-              href={`/movie/${item.slug}`}
-              prefetch={false}
-              className="group rounded-xl overflow-hidden bg-[#111214] border border-[#24272B] hover:border-[#791B24]/50 transition-colors"
-            >
-              <div className="relative aspect-[16/9] w-full bg-[#18181D]">
-                <Image
-                  src={item.backdropUrl || item.posterUrl}
-                  alt={item.title}
-                  fill
-                  loading="lazy"
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                  className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#111214] via-transparent to-transparent" />
-                <span className="absolute bottom-2 left-3 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-[#E4E5E7]">
-                  {item.releaseDate || item.releaseYear || "TBA"}
-                </span>
-              </div>
-              <div className="p-3.5">
-                <h3 className="text-sm font-semibold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors truncate">
-                  {item.title}
-                </h3>
-                <p className="text-[11px] text-[#92979E] mt-0.5 truncate">
-                  {item.genres?.slice(0, 2).join(" · ") || "Theatrical Release"}
-                </p>
-              </div>
-            </Link>
-          ))}
+          {upcoming.map((item) => {
+            const backdropSrc = toTmdbBackdropUrl(item.backdropUrl || item.posterUrl);
+            return (
+              <Link
+                key={item.id}
+                href={`/movie/${item.slug}`}
+                prefetch={false}
+                className="group rounded-xl overflow-hidden bg-[#0E1013] ring-1 ring-white/[0.08] hover:ring-white/25 transition-all duration-200"
+              >
+                <div className="relative aspect-[16/9] w-full bg-[#14171C]">
+                  <Image
+                    src={backdropSrc}
+                    alt={item.title}
+                    fill
+                    loading="lazy"
+                    unoptimized={backdropSrc.includes("image.tmdb.org")}
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                    className="object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0E1013] via-transparent to-transparent" />
+                  <span className="absolute bottom-2 left-3 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-[10px] font-medium text-[#F2EFE9] tabular-nums">
+                    {item.releaseDate || item.releaseYear || "TBA"}
+                  </span>
+                </div>
+                <div className="p-3.5">
+                  <h3 className="text-sm font-semibold text-[#F2EFE9] group-hover:text-white transition-colors truncate">
+                    {item.title}
+                  </h3>
+                  <p className="text-[11px] text-[#969BA3] mt-0.5 truncate">
+                    {item.genres?.slice(0, 2).join(" · ") || "Theatrical Release"}
+                  </p>
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
       {/* 7. EXPLORE BY MOOD & 8. EXPLORE BY GENRE COMBINATIONS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B] space-y-8">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 border-t border-white/[0.06] space-y-9">
         <div>
-          <div className="flex items-end justify-between gap-4 mb-4">
-            <div>
-              <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-                Atmosphere
-              </span>
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
-                Explore by Mood
-              </h2>
-            </div>
+          <div className="flex items-end justify-between gap-4 mb-5">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
+              Explore by Mood
+            </h2>
             <Link
               href="/moods"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7] hover:text-[#E4E5E7] transition-colors shrink-0"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#969BA3] hover:text-[#F2EFE9] transition-colors shrink-0"
             >
               <span>All Moods</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {MOOD_CARDS.map((m) => (
               <Link
                 key={m.title}
                 href={m.href}
-                className="group p-4 rounded-xl bg-[#111214] border border-[#24272B] hover:border-[#791B24]/50 flex items-center justify-between gap-3 transition-colors"
+                className="group p-4 rounded-xl bg-[#0E1013]/90 ring-1 ring-white/[0.07] hover:ring-white/20 flex items-center justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5"
               >
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors">
+                  <h3 className="text-sm font-semibold text-[#F2EFE9] group-hover:text-white transition-colors">
                     {m.title}
                   </h3>
-                  <p className="text-xs text-[#92979E] truncate mt-0.5">{m.subtitle}</p>
+                  <p className="text-xs text-[#969BA3] truncate mt-0.5">{m.subtitle}</p>
                 </div>
-                <Flame className="w-4 h-4 text-[#791B24] shrink-0 opacity-75 group-hover:opacity-100" />
+                <Flame className="w-4 h-4 text-[var(--accent)] shrink-0 opacity-80 group-hover:opacity-100 transition-opacity" />
               </Link>
             ))}
           </div>
         </div>
 
         <div>
-          <div className="flex items-end justify-between gap-4 mb-4">
-            <div>
-              <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-                Multi-Genre AND Filtering
-              </span>
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
-                Explore by Genre Combinations
-              </h2>
-            </div>
+          <div className="flex items-end justify-between gap-4 mb-5">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
+              Curated Genre Combinations
+            </h2>
             <Link
               href="/discover"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7] hover:text-[#E4E5E7] transition-colors shrink-0"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#969BA3] hover:text-[#F2EFE9] transition-colors shrink-0"
             >
               <span>Custom Filter</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {GENRE_COMBOS.map((combo) => (
               <Link
                 key={combo.label}
                 href={combo.href}
-                className="group p-4 rounded-xl bg-[#111214] border border-[#24272B] hover:border-[#E4E5E7]/50 transition-colors"
+                className="group p-4 rounded-xl bg-[#0E1013]/90 ring-1 ring-white/[0.07] hover:ring-white/20 transition-all duration-200 hover:-translate-y-0.5"
               >
-                <div className="text-sm font-semibold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors">
+                <div className="text-sm font-semibold text-[#F2EFE9] group-hover:text-white transition-colors">
                   {combo.label}
                 </div>
-                <div className="text-xs text-[#92979E] mt-1 flex items-center justify-between">
+                <div className="text-xs text-[#969BA3] mt-1 flex items-center justify-between">
                   <span>{combo.meta}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <ArrowUpRight className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100" />
                 </div>
               </Link>
             ))}
@@ -355,52 +350,52 @@ export default async function HomePage() {
       </section>
 
       {/* 9. TASTE DNA + 10. NOIRTRACKER + 11. COMMUNITY */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 border-t border-white/[0.06]">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Link
             href="/taste-analysis"
-            className="group p-5 rounded-xl bg-[#111214] border border-[#24272B] hover:border-[#791B24]/50 space-y-2.5 transition-colors"
+            className="group p-5 rounded-2xl bg-[#0E1013]/90 ring-1 ring-white/[0.07] hover:ring-white/20 space-y-2.5 transition-all duration-200 hover:-translate-y-0.5"
           >
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#E4E5E7]">
-              <Dna className="w-4 h-4 text-[#791B24]" />
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#F2EFE9]">
+              <Dna className="w-4 h-4 text-[var(--accent)]" />
               <span>Taste DNA</span>
             </div>
-            <h3 className="text-base font-bold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors">
+            <h3 className="text-base font-bold text-[#F2EFE9] group-hover:text-white transition-colors">
               Your cinematic fingerprint
             </h3>
-            <p className="text-xs text-[#92979E] leading-relaxed">
+            <p className="text-xs text-[#969BA3] leading-relaxed">
               Derived from your movie, TV, and individual season ratings, written reviews, and This or That matchups.
             </p>
           </Link>
 
           <Link
             href="/noirtracker"
-            className="group p-5 rounded-xl bg-[#111214] border border-[#24272B] hover:border-[#791B24]/50 space-y-2.5 transition-colors"
+            className="group p-5 rounded-2xl bg-[#0E1013]/90 ring-1 ring-white/[0.07] hover:ring-white/20 space-y-2.5 transition-all duration-200 hover:-translate-y-0.5"
           >
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#E4E5E7]">
-              <Tv className="w-4 h-4 text-[#791B24]" />
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#F2EFE9]">
+              <Tv className="w-4 h-4 text-[var(--accent)]" />
               <span>NOIRTRACKER</span>
             </div>
-            <h3 className="text-base font-bold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors">
+            <h3 className="text-base font-bold text-[#F2EFE9] group-hover:text-white transition-colors">
               Opt-in episode &amp; release vault
             </h3>
-            <p className="text-xs text-[#92979E] leading-relaxed">
+            <p className="text-xs text-[#969BA3] leading-relaxed">
               Track ongoing series episode-by-episode and count down to theatrical premieres—only when you choose Start Tracking.
             </p>
           </Link>
 
           <Link
             href="/friends"
-            className="group p-5 rounded-xl bg-[#111214] border border-[#24272B] hover:border-[#791B24]/50 space-y-2.5 transition-colors"
+            className="group p-5 rounded-2xl bg-[#0E1013]/90 ring-1 ring-white/[0.07] hover:ring-white/20 space-y-2.5 transition-all duration-200 hover:-translate-y-0.5"
           >
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#E4E5E7]">
-              <Users className="w-4 h-4 text-[#791B24]" />
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#F2EFE9]">
+              <Users className="w-4 h-4 text-[var(--accent)]" />
               <span>Community &amp; Friends</span>
             </div>
-            <h3 className="text-base font-bold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors">
+            <h3 className="text-base font-bold text-[#F2EFE9] group-hover:text-white transition-colors">
               Compare taste compatibility
             </h3>
-            <p className="text-xs text-[#92979E] leading-relaxed">
+            <p className="text-xs text-[#969BA3] leading-relaxed">
               Follow cinephiles, read spoiler-protected series and season critiques, and discover what friends are watching.
             </p>
           </Link>
@@ -409,19 +404,14 @@ export default async function HomePage() {
 
       {/* 12. LATEST CINEMA NEWS */}
       {newsItems.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 border-t border-white/[0.06]">
           <div className="flex items-end justify-between gap-4 mb-5">
-            <div>
-              <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-                Industry &amp; Releases
-              </span>
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
-                Latest Cinema News
-              </h2>
-            </div>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
+              Latest Cinema News
+            </h2>
             <Link
               href="/news"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#E4E5E7] hover:text-[#E4E5E7] transition-colors shrink-0"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#969BA3] hover:text-[#F2EFE9] transition-colors shrink-0"
             >
               <Newspaper className="w-3.5 h-3.5" />
               <span>All News</span>
@@ -432,17 +422,17 @@ export default async function HomePage() {
               <Link
                 key={article.id}
                 href="/news"
-                className="group p-4 rounded-xl bg-[#111214] border border-[#24272B] hover:border-[#791B24]/50 flex flex-col justify-between gap-3 transition-colors"
+                className="group p-4 rounded-xl bg-[#0E1013]/90 ring-1 ring-white/[0.07] hover:ring-white/20 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5"
               >
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#E4E5E7]">
+                  <span className="text-[11px] font-medium text-[#969BA3]">
                     {article.source}
                   </span>
-                  <h3 className="text-sm font-semibold text-[#E4E5E7] group-hover:text-[#E4E5E7] transition-colors line-clamp-2">
+                  <h3 className="text-sm font-semibold text-[#F2EFE9] group-hover:text-white transition-colors line-clamp-2">
                     {article.title}
                   </h3>
                 </div>
-                <span className="text-[11px] text-[#92979E]">
+                <span className="text-[11px] text-[#969BA3]/80 tabular-nums">
                   {article.publishedAt ? new Date(article.publishedAt).toLocaleDateString() : article.source}
                 </span>
               </Link>

@@ -176,7 +176,7 @@ export default function Navbar() {
         />
       )}
 
-      <header className="sticky top-0 z-40 w-full bg-[#08090A]/95 border-b border-[#24272B]">
+      <header className="sticky top-0 z-40 w-full bg-[#07080A]/80 backdrop-blur-xl border-b border-white/[0.06] transition-colors">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-4 xl:px-5 2xl:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-3 xl:gap-3 2xl:gap-6">
           {/* LEFT: Animated CINNOIR Wordmark (No icon before text) */}
           <Link href="/" className="group flex items-center shrink-0" aria-label="CINNOIR Home">
@@ -236,13 +236,13 @@ export default function Navbar() {
                     onClick={() => setExploreDropdownOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute right-0 mt-2 w-52 rounded-2xl bg-[#17171B] border border-white/15 shadow-2xl p-2 z-50 space-y-0.5">
+                  <div className="absolute right-0 mt-2.5 w-56 rounded-2xl bg-[#111317]/95 backdrop-blur-xl ring-1 ring-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-1.5 z-50 space-y-0.5">
                     {ecosystemLinks.map((item) => (
                       <Link
                         key={item.href}
                         href={item.href}
                         onClick={() => setExploreDropdownOpen(false)}
-                        className="block px-3 py-2 rounded-xl text-xs text-[#EDEAE3]/85 hover:text-[#C5A46D] hover:bg-white/5 transition-colors"
+                        className="block px-3 py-2 rounded-xl text-[13px] text-[#F2EFE9]/85 hover:text-white hover:bg-white/[0.07] transition-colors duration-150"
                       >
                         {item.label}
                       </Link>
@@ -661,7 +661,7 @@ export default function Navbar() {
       {/* STICKY MOBILE BOTTOM NAVIGATION BAR (<1024px): Home, Discover, NOIRTRACKER, Watchlist, Profile */}
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#08090A]/96 backdrop-blur-md border-t border-[#24272B] pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#07080A]/88 backdrop-blur-xl border-t border-white/[0.07] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5 h-14 max-w-lg mx-auto">
           <Link

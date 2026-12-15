@@ -47,16 +47,13 @@ export default function HomePersonalizedSection() {
   }, [recommendations, watchedMediaIds]);
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 border-t border-white/[0.06]">
       <div className="flex items-end justify-between gap-4 mb-5">
         <div>
-          <span className="text-[11px] font-mono uppercase tracking-widest text-[#791B24]">
-            {hasRealEvidence ? "Personalised Discovery" : "Find My Type"}
-          </span>
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E4E5E7] mt-1">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F2EFE9]">
             {hasRealEvidence
-              ? "Calibrated to your watch history"
-              : "Recommendations built from real taste, never guesswork"}
+              ? "Picked for your taste"
+              : "Personalised cinema intelligence"}
           </h2>
         </div>
         <Link

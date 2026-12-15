@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import MediaImage from "@/components/media/MediaImage";
-import { Star, Bookmark, Check, Film, Tv } from "lucide-react";
+import { Star, Bookmark, Check } from "lucide-react";
 import { MediaItem } from "@/types";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
@@ -34,9 +34,13 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
   };
 
   return (
-    <div className="group relative flex flex-col rounded-lg overflow-hidden bg-[#131317] border border-white/8 hover:border-white/20 transition-colors w-full">
-      {/* Poster Image Container (Guaranteed 2:3 aspect ratio) */}
-      <Link href={targetUrl} prefetch={false} className="relative aspect-[2/3] w-full block overflow-hidden bg-[#09090B]">
+    <article className="group relative flex flex-col w-full transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5">
+      {/* Poster Container (Strict 2:3 theatrical aspect ratio, crisp inner rim) */}
+      <Link
+        href={targetUrl}
+        prefetch={false}
+        className="relative aspect-[2/3] w-full block rounded-xl overflow-hidden bg-[#0E1013] ring-1 ring-white/[0.08] group-hover:ring-white/25 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all duration-300"
+      >
         <MediaImage
           src={media.posterUrl}
           alt={media.title}
@@ -44,72 +48,66 @@ export default function MediaPosterCard({ media, priority = false }: MediaPoster
           type={media.type}
           aspectRatio="poster"
           fill
-          sizes="(max-width: 640px) 42vw, (max-width: 1024px) 28vw, 210px"
+          sizes="(max-width: 640px) 44vw, (max-width: 1024px) 24vw, 200px"
           priority={priority}
-          className="object-cover object-center"
+          className="object-cover object-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
         />
 
-        {/* Subtle bottom scrim */}
-        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#131317] to-transparent" />
+        {/* Subtle bottom vignette only for legibility */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
 
-        {/* Top Badges */}
-        <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none z-10">
-          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#09090B]/85 text-[#D4D4D8] border border-white/10">
-            {media.type === "movie" ? "Film" : "TV"}
-          </span>
+        {/* Quick Watchlist Action (revealed on hover/focus, always visible when bookmarked) */}
+        <button
+          type="button"
+          onClick={toggleBookmark}
+          className={`absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md transition-all duration-150 cursor-pointer ${
+            isBookmarked
+              ? "bg-[var(--accent)] text-white shadow-md opacity-100"
+              : "bg-black/65 text-[#F2EFE9] ring-1 ring-white/15 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:bg-[var(--accent)]"
+          }`}
+          title={isBookmarked ? "In your watchlist" : "Add to watchlist"}
+          aria-label={isBookmarked ? "Remove from watchlist" : "Add to watchlist"}
+        >
+          {isBookmarked ? (
+            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+          ) : (
+            <Bookmark className="w-3.5 h-3.5" />
+          )}
+        </button>
 
-          {/* Quick Bookmark Button */}
-          <button
-            onClick={toggleBookmark}
-            className={`pointer-events-auto p-1.5 rounded-md transition-colors cursor-pointer ${
-              isBookmarked
-                ? "bg-[#C5A46D] text-[#09090B]"
-                : "bg-[#09090B]/85 text-[#EDEAE3] hover:bg-[#C5A46D] hover:text-[#09090B] border border-white/10"
-            }`}
-            title={isBookmarked ? "In your watchlist" : "Add to watchlist"}
-            aria-label="Add to watchlist"
-          >
-            {isBookmarked ? (
-              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-            ) : (
-              <Bookmark className="w-3.5 h-3.5" />
-            )}
-          </button>
-        </div>
+        {/* Bottom Metadata Row */}
+        <div className="pointer-events-none absolute bottom-2 left-2.5 right-2.5 z-10 flex items-center justify-between gap-1.5">
+          {userRating ? (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm ring-1 ring-[#C8A96E]/40 text-[10px] font-semibold text-[#C8A96E] tabular-nums">
+              ★ {userRating}
+            </span>
+          ) : (
+            <span className="text-[10px] font-medium uppercase tracking-wider text-white/70">
+              {media.type === "tv" ? "Series" : "Film"}
+            </span>
+          )}
 
-        {/* User Rating badge if rated */}
-        {userRating && (
-          <div className="absolute bottom-2 left-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#09090B]/90 border border-[#C5A46D]/40 text-[10px] font-medium text-[#C5A46D]">
-            <span>★ {userRating}</span>
-          </div>
-        )}
-
-        {/* Community Rating */}
-        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#09090B]/90 border border-white/10 text-[10px] font-medium text-[#EDEAE3] tabular-nums">
-          <Star className="w-2.5 h-2.5 fill-[#C5A46D] text-[#C5A46D]" />
-          <span>{media.communityRating.toFixed(1)}</span>
+          {media.communityRating > 0 && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-[10px] font-medium text-[#F2EFE9] tabular-nums">
+              <Star className="w-2.5 h-2.5 fill-[#C8A96E] text-[#C8A96E]" />
+              {media.communityRating.toFixed(1)}
+            </span>
+          )}
         </div>
       </Link>
 
-      {/* Meta info below poster */}
-      <div className="p-2.5 flex flex-col justify-between flex-1 bg-[#131317]">
-        <div>
-          <Link href={targetUrl} className="block group-hover:text-[#C5A46D] transition-colors">
-            <h3 className="text-[13px] font-semibold text-[#EDEAE3] line-clamp-1 leading-snug">
-              {media.title}
-            </h3>
-          </Link>
-          <div className="flex items-center gap-1.5 text-[11px] text-[#8E8E98] mt-0.5">
-            <span>{media.releaseYear}</span>
-            {media.genres[0] && (
-              <>
-                <span>·</span>
-                <span className="truncate max-w-[90px]">{media.genres[0]}</span>
-              </>
-            )}
-          </div>
-        </div>
+      {/* Borderless Editorial Caption */}
+      <div className="pt-2.5 px-0.5">
+        <Link href={targetUrl} prefetch={false} className="block">
+          <h3 className="text-[13px] font-semibold text-[#F2EFE9] group-hover:text-white transition-colors line-clamp-1 leading-snug">
+            {media.title}
+          </h3>
+        </Link>
+        <p className="text-[11px] text-[#969BA3] mt-0.5 line-clamp-1 tabular-nums">
+          {media.releaseYear || "TBA"}
+          {media.genres?.[0] ? ` · ${media.genres[0]}` : ""}
+        </p>
       </div>
-    </div>
+    </article>
   );
 }
