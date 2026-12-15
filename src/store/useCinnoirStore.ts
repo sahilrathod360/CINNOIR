@@ -23,6 +23,8 @@ import {
   CinnoirTheme,
 } from "@/types";
 
+let authGeneration = 0;
+
 export interface StoredRating {
   mediaId: string;
   rating: StarRatingValue;
@@ -165,7 +167,7 @@ interface CinnoirStoreState {
       avatarUrl?: string;
     } | null
   ) => void;
-  checkAuth: () => Promise<void>;
+  checkAuth: (force?: boolean) => Promise<void>;
   logout: () => Promise<void>;
 
   // Profile Management
@@ -499,7 +501,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       currentUser: null,
       isAuthLoading: true,
       setCurrentUser: (user) => set({ currentUser: user, isAuthLoading: false }),
-      checkAuth: async () => {
+      checkAuth: async (force = false) => {
         const now = Date.now();
         const win =
           typeof window !== "undefined"
@@ -508,21 +510,24 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 __cinnoirAuthInFlight?: Promise<void> | null;
               })
             : null;
-        if (win?.__cinnoirAuthInFlight) {
+        if (!force && win?.__cinnoirAuthInFlight) {
           return win.__cinnoirAuthInFlight;
         }
-        if (win?.__cinnoirLastAuthSync && now - win.__cinnoirLastAuthSync < 30000 && get().currentUser) {
+        if (!force && win?.__cinnoirLastAuthSync && now - win.__cinnoirLastAuthSync < 30000 && get().currentUser) {
           set({ isAuthLoading: false });
           return;
         }
+        const generation = ++authGeneration;
         const runAuth = (async () => {
         try {
           if (win) win.__cinnoirLastAuthSync = now;
           const res = await fetch("/api/auth/user");
           const data = res.ok ? await res.json() : null;
+          if (generation !== authGeneration) return;
 
           if (data?.user) {
             const userChanged = get().currentUser?.id !== data.user.id;
+            if (userChanged) void clearPrivateSwrCache();
             const username =
               data.profile?.username ||
               data.user.user_metadata?.username ||
@@ -549,6 +554,8 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 },
                 ...(userChanged
                   ? {
+                      userProfile: { ...INITIAL_USER_PROFILE },
+                      notifications: [],
                       userRatings: {},
                       watchlist: {},
                       reviews: [],
@@ -575,6 +582,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 fetch("/api/user/settings").then((r) => (r.ok ? r.json() : null)),
               ])
                 .then(([ratingsData, watchlistData, trackerData, settingsData]) => {
+                  if (generation !== authGeneration || get().currentUser?.id !== data.user.id) return;
                   const libraryData = null as {
                     items?: Array<{
                       mediaId: string;
@@ -744,8 +752,11 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
                 .catch(() => {});
               return;
             }
+            if (get().currentUser) void clearPrivateSwrCache();
             set({
               currentUser: null,
+              userProfile: { ...INITIAL_USER_PROFILE },
+              notifications: [],
               userRatings: {},
               watchlist: {},
               reviews: [],
@@ -755,24 +766,33 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               trackedShows: {},
               watchedMediaIds: {},
               watchedSeasons: {},
+              interviewAnswers: {},
+              letterboxdImport: null,
+              tasteAnchors: [],
+              recommendationFeedback: {},
               isAuthLoading: false,
             });
           } catch {
-            set({ isAuthLoading: false });
+            if (generation === authGeneration) set({ isAuthLoading: false });
           } finally {
-            if (win) win.__cinnoirAuthInFlight = null;
+            if (win && generation === authGeneration) win.__cinnoirAuthInFlight = null;
           }
         })();
         if (win) win.__cinnoirAuthInFlight = runAuth;
         return runAuth;
         },
       logout: async () => {
+        authGeneration += 1;
         try {
           await fetch("/api/auth/logout", { method: "POST" });
         } catch {
           // Continue local cleanup
         }
+        authGeneration += 1;
         if (typeof window !== "undefined") {
+          const win = window as Window & { __cinnoirAuthInFlight?: Promise<void> | null; __cinnoirLastAuthSync?: number };
+          win.__cinnoirAuthInFlight = null;
+          win.__cinnoirLastAuthSync = undefined;
           void clearPrivateSwrCache();
           try {
             Object.keys(window.localStorage).forEach((k) => {
@@ -809,6 +829,7 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
           trackedShows: {},
           watchedMediaIds: {},
           watchedSeasons: {},
+          interviewAnswers: {},
           letterboxdImport: null,
           tasteAnchors: [],
           recommendationFeedback: {},

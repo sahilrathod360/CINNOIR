@@ -154,6 +154,11 @@ function ContenderCard({
 }
 
 export default function ThisOrThatPage() {
+  const viewer = useCinnoirStore(state => state.currentUser?.id);
+  return <MatchupSession key={viewer ?? "guest"} />;
+}
+
+function MatchupSession() {
   const { recordThisOrThatVote } = useCinnoirStore();
 
   const [matchups, setMatchups] = useState<ThisOrThatMatchup[]>([]);
@@ -177,21 +182,27 @@ export default function ThisOrThatPage() {
   // Track pairs shown in the current session so no matchup repeats
   const seenPairsRef = useRef<Set<string>>(new Set());
 
-  const loadMatchups = useCallback(
-    async (type: "movie" | "tv", pageNum: number, category: ThisOrThatCategory) => {
-      setLoading(true);
-      setLoadError(null);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 9000);
+  const [refresh, setRefresh] = useState(0);
+  const transition = useRef<number | undefined>(undefined);
+  const pendingVote = useRef<AbortController | null>(null);
+  const reload = () => {
+    setLoading(true);
+    setLoadError(null);
+    setRefresh(n => n + 1);
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
+    const loadMatchups = async (type: "movie" | "tv", pageNum: number, category: ThisOrThatCategory) => {
 
       try {
         const res = await fetch(
           `/api/user/this-or-that?type=${type}&page=${pageNum}&category=${encodeURIComponent(
             category
           )}`,
-          { signal: controller.signal }
+          { signal, cache: "no-store" }
         );
-        clearTimeout(timeoutId);
+        if (controller.signal.aborted) return;
 
         if (!res.ok) {
           setLoadError(`Server responded with status ${res.status}.`);
@@ -200,6 +211,7 @@ export default function ThisOrThatPage() {
         }
 
         const data = await res.json();
+        if (controller.signal.aborted) return;
         const incoming: ThisOrThatMatchup[] = Array.isArray(data.matchups)
           ? data.matchups
           : [];
@@ -209,7 +221,7 @@ export default function ThisOrThatPage() {
           return !seenPairsRef.current.has(pk);
         });
 
-        const finalList = fresh.length > 0 ? fresh : incoming;
+        const finalList = fresh.filter(m => m.itemA.type === type && m.itemB.type === type && m.itemA.id !== m.itemB.id);
         for (const m of finalList) {
           seenPairsRef.current.add(makePairKey(m.itemA.id, m.itemB.id));
         }
@@ -231,8 +243,8 @@ export default function ThisOrThatPage() {
           );
         }
       } catch (err: unknown) {
-        clearTimeout(timeoutId);
-        const isAbort = err instanceof Error && err.name === "AbortError";
+        if (controller.signal.aborted) return;
+        const isAbort = err instanceof Error && err.name === "TimeoutError";
         setLoadError(
           isAbort
             ? "Matchup request timed out. Please retry."
@@ -240,15 +252,16 @@ export default function ThisOrThatPage() {
         );
         setMatchups([]);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    },
-    []
-  );
-
-  useEffect(() => {
-    loadMatchups(filterType, page, selectedCategory);
-  }, [filterType, page, selectedCategory, loadMatchups]);
+    };
+    void loadMatchups(filterType, page, selectedCategory);
+    return () => {
+      controller.abort();
+      window.clearTimeout(transition.current);
+      pendingVote.current?.abort();
+    };
+  }, [filterType, page, selectedCategory, refresh]);
 
   const currentMatchup = matchups[currentIndex];
 
@@ -274,10 +287,35 @@ export default function ThisOrThatPage() {
   }, [currentIndex, matchups.length]);
 
   const submitAction = useCallback(
-    (outcome: VoteOutcome, chosenItemId: string) => {
+    async (outcome: VoteOutcome, chosenItemId: string) => {
       if (!currentMatchup || activeOutcome) return;
 
       setActiveOutcome(chosenItemId);
+      const { currentUser, showToast } = useCinnoirStore.getState();
+      if (currentUser && (outcome === "choice" || outcome === "like_both")) {
+        const request = new AbortController();
+        pendingVote.current = request;
+        try {
+          const response = await fetch("/api/user/this-or-that", {
+            method: "POST",
+            signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              accountId: currentUser.id,
+              itemAId: currentMatchup.itemA.id, itemBId: currentMatchup.itemB.id,
+              chosenItemId, mediaType: currentMatchup.itemA.type || filterType,
+              category: currentMatchup.category, outcome,
+            }),
+          });
+          if (!response.ok) throw new Error("Vote failed");
+          if (request.signal.aborted || currentUser.id !== useCinnoirStore.getState().currentUser?.id) return;
+        } catch {
+          if (request.signal.aborted) return;
+          setActiveOutcome(null);
+          showToast("Choice not confirmed", "Could not confirm your vote. Please retry.", "crimson");
+          return;
+        }
+      }
 
       if (outcome === "choice") {
         recordThisOrThatVote(
@@ -292,20 +330,7 @@ export default function ThisOrThatPage() {
         setSessionStats((s) => ({ ...s, skipped: s.skipped + 1 }));
       }
 
-      fetch("/api/user/this-or-that", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          itemAId: currentMatchup.itemA.id,
-          itemBId: currentMatchup.itemB.id,
-          chosenItemId,
-          mediaType: currentMatchup.itemA.type || filterType,
-          category: currentMatchup.category,
-          outcome,
-        }),
-      }).catch((e) => console.warn("Failed to persist this-or-that action:", e));
-
-      setTimeout(() => {
+      transition.current = window.setTimeout(() => {
         advanceMatchup();
       }, 320);
     },
@@ -313,11 +338,15 @@ export default function ThisOrThatPage() {
   );
 
   const handleCategoryChange = (cat: ThisOrThatCategory) => {
+    if (cat === selectedCategory) return;
+    reload();
     setSelectedCategory(cat);
     setPage(1);
   };
 
   const handleTypeChange = (t: "movie" | "tv") => {
+    if (t === filterType) return;
+    reload();
     setFilterType(t);
     setPage(1);
   };
@@ -410,7 +439,7 @@ export default function ThisOrThatPage() {
             <div className="flex items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => loadMatchups(filterType, page, selectedCategory)}
+                onClick={reload}
                 className="px-4 py-2 rounded-lg bg-[#791B24] text-white text-xs font-medium hover:bg-[#8E202B] cursor-pointer"
               >
                 Retry
@@ -553,7 +582,7 @@ export default function ThisOrThatPage() {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => { reload(); setPage((p) => p + 1); }}
                 className="px-4 py-2.5 rounded-lg bg-[#791B24] hover:bg-[#8E202B] text-white text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <span>Load Next Batch</span>
@@ -564,7 +593,7 @@ export default function ThisOrThatPage() {
                 onClick={() => {
                   seenPairsRef.current.clear();
                   setPage(1);
-                  loadMatchups(filterType, 1, selectedCategory);
+                  reload();
                 }}
                 className="px-4 py-2.5 rounded-lg bg-[#24272B] hover:bg-[#2F3338] text-[#E4E5E7] text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer transition-colors"
               >

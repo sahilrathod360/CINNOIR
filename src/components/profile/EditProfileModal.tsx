@@ -1,17 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Image from "next/image";
 import {
   Edit3,
   Check,
-  X,
   Search,
   Loader2,
   Trash2,
   ChevronUp,
   ChevronDown,
-  Camera,
   Film,
   Tv,
 } from "lucide-react";
@@ -75,19 +72,16 @@ export default function EditProfileModal({
 
   // Debounced TMDB Movie Search
   useEffect(() => {
-    if (!movieSearch.trim()) {
-      setMovieResults([]);
-      return;
-    }
+    if (!movieSearch.trim()) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setIsSearchingMovies(true);
       try {
         const data = await requestJson<{ results?: MediaItem[] }>(
           `/api/media/search?query=${encodeURIComponent(movieSearch.trim())}&type=movie`,
-          { signal: controller.signal }
+          { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]) }
         );
-        setMovieResults(Array.isArray(data.results) ? data.results : []);
+        if (!controller.signal.aborted) setMovieResults(Array.isArray(data.results) ? data.results : []);
       } catch {
         // Ignored if aborted
       } finally {
@@ -102,19 +96,16 @@ export default function EditProfileModal({
 
   // Debounced TMDB TV Search
   useEffect(() => {
-    if (!tvSearch.trim()) {
-      setTvResults([]);
-      return;
-    }
+    if (!tvSearch.trim()) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setIsSearchingTv(true);
       try {
         const data = await requestJson<{ results?: MediaItem[] }>(
           `/api/media/search?query=${encodeURIComponent(tvSearch.trim())}&type=tv`,
-          { signal: controller.signal }
+          { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]) }
         );
-        setTvResults(Array.isArray(data.results) ? data.results : []);
+        if (!controller.signal.aborted) setTvResults(Array.isArray(data.results) ? data.results : []);
       } catch {
         // Ignored if aborted
       } finally {
@@ -426,7 +417,7 @@ export default function EditProfileModal({
               <input
                 type="text"
                 value={movieSearch}
-                onChange={(e) => setMovieSearch(e.target.value)}
+                onChange={(e) => { setMovieResults([]); setIsSearchingMovies(false); setMovieSearch(e.target.value); }}
                 placeholder="Search TMDB movies to add..."
                 className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
               />
@@ -538,7 +529,7 @@ export default function EditProfileModal({
               <input
                 type="text"
                 value={tvSearch}
-                onChange={(e) => setTvSearch(e.target.value)}
+                onChange={(e) => { setTvResults([]); setIsSearchingTv(false); setTvSearch(e.target.value); }}
                 placeholder="Search TMDB TV shows to add..."
                 className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs text-[#EDEAE3] focus:outline-none focus:border-[#C5A46D]"
               />
