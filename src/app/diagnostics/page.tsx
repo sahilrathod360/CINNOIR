@@ -60,7 +60,10 @@ export default function DiagnosticsPage() {
   };
 
   useEffect(() => {
-    runDiagnostics();
+    const idRaf = requestAnimationFrame(() => {
+      void runDiagnostics();
+    });
+    return () => cancelAnimationFrame(idRaf);
   }, []);
 
   return (

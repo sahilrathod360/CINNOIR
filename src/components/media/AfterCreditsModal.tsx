@@ -30,11 +30,13 @@ export default function AfterCreditsModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSavedNotice("");
-    setError("");
+    let active = true;
     fetch(`/api/user/after-credits?mediaId=${encodeURIComponent(mediaId)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
+        if (!active) return;
+        setSavedNotice("");
+        setError("");
         const ref = d?.reflection;
         if (ref) {
           setFavouriteCharacter(ref.favourite_character || "");
@@ -46,6 +48,9 @@ export default function AfterCreditsModal({
         }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [isOpen, mediaId]);
 
   if (!isOpen) return null;

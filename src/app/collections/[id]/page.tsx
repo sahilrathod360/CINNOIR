@@ -89,7 +89,10 @@ export default function CollectionDetailPage({
   }, [id]);
 
   useEffect(() => {
-    loadDetail();
+    const idRaf = requestAnimationFrame(() => {
+      void loadDetail();
+    });
+    return () => cancelAnimationFrame(idRaf);
   }, [loadDetail]);
 
   const runSearch = useCallback(

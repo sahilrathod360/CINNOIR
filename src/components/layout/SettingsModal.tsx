@@ -85,20 +85,22 @@ export default function SettingsModal() {
 
   useEffect(() => {
     if (!isSettingsOpen) return;
-    setDisplayName(userProfile.displayName || currentUser?.displayName || "");
-    setSelectedTheme(userSettings.appearance.theme || "obsidian");
-    setReduceMotion(userSettings.accessibility.reduceMotion);
-    setSpoilerBlur(userSettings.accessibility.spoilerBlur);
-    setLanguage(userSettings.playback.preferredLanguage || "en");
-    setCountry(userSettings.playback.preferredCountry || "IN");
-    setMovieReminders(userSettings.notifications.movieReminders);
-    setEpisodeReminders(userSettings.notifications.episodeReminders);
-    setInAppAlerts(userSettings.notifications.inAppAlerts);
-    setFeedback(null);
-    setShowDeleteConfirm(false);
-    setDeletePassword("");
-    setDeleteTyped("");
-    setDeleteError(null);
+    const idRaf = requestAnimationFrame(() => {
+      setDisplayName(userProfile.displayName || currentUser?.displayName || "");
+      setSelectedTheme(userSettings.appearance.theme || "obsidian");
+      setReduceMotion(userSettings.accessibility.reduceMotion);
+      setSpoilerBlur(userSettings.accessibility.spoilerBlur);
+      setLanguage(userSettings.playback.preferredLanguage || "en");
+      setCountry(userSettings.playback.preferredCountry || "IN");
+      setMovieReminders(userSettings.notifications.movieReminders);
+      setEpisodeReminders(userSettings.notifications.episodeReminders);
+      setInAppAlerts(userSettings.notifications.inAppAlerts);
+      setFeedback(null);
+      setShowDeleteConfirm(false);
+      setDeletePassword("");
+      setDeleteTyped("");
+      setDeleteError(null);
+    });
 
     if (currentUser) {
       fetch("/api/user/settings")
@@ -110,6 +112,8 @@ export default function SettingsModal() {
         })
         .catch(() => {});
     }
+
+    return () => cancelAnimationFrame(idRaf);
   }, [isSettingsOpen, userProfile, userSettings, currentUser]);
 
   useEffect(() => {

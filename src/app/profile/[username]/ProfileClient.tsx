@@ -115,7 +115,9 @@ function OwnProfileView({
     if (typeof window === "undefined") return;
     const key = `cinnoir_profile_cover_${username || userProfile.username || "me"}`;
     const saved = window.localStorage.getItem(key);
-    if (saved) setCoverArtworkUrl(saved);
+    if (!saved) return;
+    const idRaf = requestAnimationFrame(() => setCoverArtworkUrl(saved));
+    return () => cancelAnimationFrame(idRaf);
   }, [username, userProfile.username]);
 
   const handleSaveCoverArtwork = useCallback(
@@ -233,32 +235,36 @@ function OwnProfileView({
   }, []);
 
   useEffect(() => {
-    if (isOwnProfile) {
-      fetchProfileLibrary();
-    }
+    if (!isOwnProfile) return;
+    const idRaf = requestAnimationFrame(() => {
+      void fetchProfileLibrary();
+    });
+    return () => cancelAnimationFrame(idRaf);
   }, [isOwnProfile, fetchProfileLibrary]);
 
   useEffect(() => {
     const tabParam = searchParams?.get("tab");
     const importParam = searchParams?.get("import");
+    const idRaf = requestAnimationFrame(() => {
+      if (
+        tabParam === "overview" ||
+        tabParam === "library" ||
+        tabParam === "diary" ||
+        tabParam === "reviews" ||
+        tabParam === "statistics" ||
+        tabParam === "friends"
+      ) {
+        setActiveTab(tabParam);
+      } else if (tabParam === "analytics") {
+        setActiveTab("statistics");
+      }
 
-    if (
-      tabParam === "overview" ||
-      tabParam === "library" ||
-      tabParam === "diary" ||
-      tabParam === "reviews" ||
-      tabParam === "statistics" ||
-      tabParam === "friends"
-    ) {
-      setActiveTab(tabParam);
-    } else if (tabParam === "analytics") {
-      setActiveTab("statistics");
-    }
-
-    if (importParam === "true") {
-      setActiveTab("library");
-      setInitialOpenImport(true);
-    }
+      if (importParam === "true") {
+        setActiveTab("library");
+        setInitialOpenImport(true);
+      }
+    });
+    return () => cancelAnimationFrame(idRaf);
   }, [searchParams]);
 
   // Profile Edit State (Clean, modal handles its own input fields)

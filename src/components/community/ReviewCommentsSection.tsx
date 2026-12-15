@@ -57,9 +57,11 @@ export default function ReviewCommentsSection({ reviewId, initialCount = 0 }: Re
   };
 
   useEffect(() => {
-    if (isOpen) {
-      fetchComments();
-    }
+    if (!isOpen) return;
+    const idRaf = requestAnimationFrame(() => {
+      void fetchComments();
+    });
+    return () => cancelAnimationFrame(idRaf);
   }, [isOpen, reviewId]);
 
   const handleSubmit = async (e: React.FormEvent) => {

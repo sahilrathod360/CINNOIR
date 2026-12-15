@@ -132,18 +132,17 @@ export default function ProfileLibraryTab({
   const [isImportModalOpen, setIsImportModalOpen] = useState(initialOpenImport);
 
   useEffect(() => {
-    if (initialOpenImport) {
-      setIsImportModalOpen(true);
-    }
+    if (!initialOpenImport) return;
+    const idRaf = requestAnimationFrame(() => setIsImportModalOpen(true));
+    return () => cancelAnimationFrame(idRaf);
   }, [initialOpenImport]);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const sp = new URLSearchParams(window.location.search);
-      if (sp.get("import") === "true") {
-        setIsImportModalOpen(true);
-      }
-    }
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("import") !== "true") return;
+    const idRaf = requestAnimationFrame(() => setIsImportModalOpen(true));
+    return () => cancelAnimationFrame(idRaf);
   }, []);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -198,7 +197,10 @@ export default function ProfileLibraryTab({
   }, [statusFilter]);
 
   useEffect(() => {
-    fetchLibrary();
+    const idRaf = requestAnimationFrame(() => {
+      void fetchLibrary();
+    });
+    return () => cancelAnimationFrame(idRaf);
   }, [fetchLibrary]);
 
   // Dynamic filter options derived from actual library metadata + core presets

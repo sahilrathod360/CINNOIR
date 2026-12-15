@@ -129,22 +129,27 @@ export default function RichReviewEditor({
 
   // Sync rating if updated externally
   useEffect(() => {
-    if (initialRating > 0) setRating(initialRating);
+    if (initialRating <= 0) return;
+    const idRaf = requestAnimationFrame(() => setRating(initialRating));
+    return () => cancelAnimationFrame(idRaf);
   }, [initialRating]);
 
   // Restore saved draft safely
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(draftKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.title) setReviewTitle(parsed.title);
-        if (parsed.text) setReviewText(parsed.text);
-        if (typeof parsed.spoilers === "boolean") setContainsSpoilers(parsed.spoilers);
+    const idRaf = requestAnimationFrame(() => {
+      try {
+        const saved = localStorage.getItem(draftKey);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed.title) setReviewTitle(parsed.title);
+          if (parsed.text) setReviewText(parsed.text);
+          if (typeof parsed.spoilers === "boolean") setContainsSpoilers(parsed.spoilers);
+        }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // Ignore storage errors
-    }
+    });
+    return () => cancelAnimationFrame(idRaf);
   }, [draftKey]);
 
   // Autosave or clear draft
