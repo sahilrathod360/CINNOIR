@@ -1,5 +1,9 @@
 # CINNOIR recovery | 15 December 2026
 
+## Bind the recovery preview to the isolated QA project
+
+Vercel configuration inspection showed NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY existed for beta-audit and production only. The recommendations handler calls createClient before catalogue retrieval. Missing variables throw SupabaseConfigError there. Added both settings exclusively to recovery/dec15-discovery previews using CINNOIR QA's public client configuration. Retest after rebuild. Production settings untouched.
+
 ## Latest hosted result
 
 Recovery commit 2153739eb83c331cc530dca9de03a51c7ddeefac is READY at https://cinnoir-adqsbuyxt-sahil-c92b.vercel.app. All five GitHub files matched the tested copies. TypeScript, lint on the four changed code files and both beta regression scripts passed. The preview served HTML for /taste-analysis and /find-my-type, but GET /api/media/recommendations?genres=Crime&avoided=Horror returned HTTP 503 for a guest. No live recommendations verified. The catch block covers both history and catalogue calls, so the message alone cannot identify the failed service. First check preview QA configuration and isolate the failed stage. Never bypass exclusion checks when history is unavailable. Production homepage returned CINNOIR content. No production changes.
