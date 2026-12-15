@@ -174,8 +174,8 @@ export async function GET(
   }
 
   if (endpoint === "recommendations") {
-    const genresParam = searchParams.get("genres") || "Thriller,Drama,Mystery";
-    const themesParam = searchParams.get("themes") || "Identity,Morality";
+    const genresParam = searchParams.get("genres") || "";
+    const themesParam = searchParams.get("themes") || "";
     const avoidedParam = searchParams.get("avoided") || "";
     const excludeParam = searchParams.get("exclude") || "";
 
@@ -390,7 +390,6 @@ export async function GET(
 
   // TVmaze Supplementary Season Episodes
   if (endpoint.startsWith("tv-episodes/")) {
-    const id = endpoint.replace("tv-episodes/", "");
     const imdbId = searchParams.get("imdbId") || undefined;
     const tvdbId = searchParams.get("tvdbId") ? parseInt(searchParams.get("tvdbId")!, 10) : undefined;
     const title = searchParams.get("title") || undefined;

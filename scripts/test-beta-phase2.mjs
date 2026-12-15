@@ -5,7 +5,7 @@ import { loadUserTasteContext } from "../src/lib/supabase/userTasteContext";
 import { FindMyTypeEngine, RecommendationCatalogueUnavailable } from "../src/services/findMyTypeEngine";
 import { parseLetterboxdArchive } from "../src/services/letterboxdImport";
 import { WatchedExclusionEngine } from "../src/services/watchedExclusion";
-import { MediaDataService } from "../src/services/tmdb";
+import { MediaDataService, normalizeTMDBMovie, normalizeTMDBTV } from "../src/services/tmdb";
 import { resolveBestMediaMatch } from "../src/lib/supabase/libraryReconciler";
 import { getCinemaNews } from "../src/lib/news";
 import { GET as getNewsResponse } from "../src/app/api/news/route";
@@ -163,6 +163,12 @@ function catalogue(results) {
 globalThis.fetch = async (input) => {
   const url = new URL(input);
   const { pathname, searchParams } = url;
+  if (pathname === "/3/tv/799/season/1") return Response.json({
+    season_number: 1, name: "Season 1", episodes: [
+      { id: 1, season_number: 1, episode_number: 1 },
+      { id: 2, season_number: 1, episode_number: 2, runtime: 43, vote_average: 8 },
+    ],
+  });
   if (pathname === "/3/search/movie") return catalogue([{ ...movie, id: 84105, title: "Frenemies", release_date: "2018-01-01" }]);
   if (pathname === "/3/search/tv") return catalogue([{ ...movie, id: 84105, name: "Mirzapur", first_air_date: "2018-01-01" }]);
   if (pathname === "/3/discover/tv") {
@@ -200,8 +206,25 @@ const moodWithHistory = await MediaDataService.getMoodTitles("mind-bending", "al
 assert.ok(moodWithHistory.results.every((item) => !watchedLegacy.isWatched(item)));
 const tasteShelves = await MediaDataService.getPersonalizedRecommendations(["Crime"], [], [], new Set(), watchedLegacy);
 assert.ok(tasteShelves.movies.length > 0);
+assert.equal(tasteShelves.movies[0].matchScore, 1);
+const cold = await MediaDataService.getPersonalizedRecommendations();
+assert.deepEqual(cold.strongestMatches, []);
+assert.ok(cold.movies.every(item => item.matchScore === 0));
+const avoided = await MediaDataService.getPersonalizedRecommendations(["Crime"], [], ["Crime"]);
+assert.ok(Object.values(avoided).flat().every(({ media }) => !media.genres.includes("Crime")));
 assert.ok(Object.values(tasteShelves).flat().every(({ media }) => !watchedLegacy.isWatched(media)));
 
+const sparse = { id: 799, title: "Fixture", name: "Fixture", genre_ids: [80] };
+for (const normalize of [normalizeTMDBMovie, normalizeTMDBTV]) {
+  const title = normalize(sparse);
+  assert.deepEqual([title.communityRating, title.communityVotesCount], [0, 0]);
+  assert.deepEqual([title.themes, title.storytellingPreferences, title.subgenres], [[], [], []]);
+  const rated = normalize({ ...sparse, vote_average: 7.6, vote_count: 56 });
+  assert.deepEqual([rated.communityRating, rated.communityVotesCount], [3.8, 56]);
+}
+assert.equal(normalizeTMDBTV(sparse).episodesCount, 0);
+const season = await MediaDataService.getTVSeason(799, 1);
+assert.deepEqual(season.episodes.map(ep => [ep.rating, ep.runtimeMinutes]), [[0, 0], [4, 43]]);
 const results = await FindMyTypeEngine.execute(
   { mediaType: "movie", genreId: 80, genreIds: [53], language: "ko", country: "KR", runtimeCategory: "standard", yearMin: 2019 },
   { watchedMediaIds: ["tmdb-tv-84105", "tmdb-movie-70"] },
