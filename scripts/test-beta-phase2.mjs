@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { deterministicExplanation } from "../src/services/aiProvider";
 import JSZip from "jszip";
 import { exactCatalogueMatches, mediaMatchKey } from "../src/lib/mediaIdentity";
 import { loadUserTasteContext } from "../src/lib/supabase/userTasteContext";
@@ -24,6 +25,11 @@ globalThis.fetch = async (input) => {
     <title>New film casts a lead actor</title>
     <link>https://cinema.example/article</link>
     <description>The actor joins the cast of the upcoming movie.</description>
+    <pubDate>Thu, 10 Dec 2026 09:00:00 GMT</pubDate>
+    </item><item>
+    <title>Lady Gaga Joins The Witcher 4 as Game Sets 2028 Release</title>
+    <link>https://cinema.example/game</link>
+    <description>The video game casts another actor from television.</description>
     <pubDate>Thu, 10 Dec 2026 09:00:00 GMT</pubDate>
     </item><item>
     <title>A legal drama is worth streaming after six seasons</title>
@@ -109,6 +115,25 @@ historyCount = 1;
 await assert.rejects(loadUserTasteContext(supabase, "a", read), /Viewing history is temporarily unavailable/);
 
 const archive = new JSZip();
+const longHistory = {
+  from(table) {
+    if (!["user_library_items", "user_season_ratings"].includes(table)) return supabase.from(table);
+    const rows = table === "user_library_items"
+      ? Array.from({ length: 1003 }, (_, i) => ({ id: String(i), media_id: "tmdb-movie-" + (i + 1), is_watched: true }))
+      : [{ tv_tmdb_id: 1, season_number: 1, is_watched: true, rating: null }];
+    let start = 0;
+    const query = {
+      select: () => query, eq: () => query, order: () => query,
+      range: offset => { start = offset; return query; },
+      then: resolve => Promise.resolve({ data: rows.slice(start, start + 500), count: rows.length, error: null }).then(resolve),
+    };
+    return query;
+  },
+};
+const extensive = await loadUserTasteContext(longHistory, "large", read);
+assert.ok(extensive.exclusionEngine.isWatched({ type: "movie", tmdbId: 1003, title: "Last" }));
+assert.ok(extensive.exclusionEngine.isWatched({ type: "tv", tmdbId: 1, title: "Season only" }));
+assert.equal(extensive.exclusionEngine.isWatched({ type: "tv", tmdbId: 1396, title: "Different" }), false);
 const heading = "Date,Name,Year,Letterboxd URI";
 for (const file of ["watched", "watchlist", "likes/films"]) {
   archive.file(`${file}.csv`, `${heading}\n2026-01-01,Mirzapur,2018,https://boxd.it/example\n`);
@@ -206,6 +231,9 @@ const moodWithHistory = await MediaDataService.getMoodTitles("mind-bending", "al
 assert.ok(moodWithHistory.results.every((item) => !watchedLegacy.isWatched(item)));
 const tasteShelves = await MediaDataService.getPersonalizedRecommendations(["Crime"], [], [], new Set(), watchedLegacy);
 assert.ok(tasteShelves.movies.length > 0);
+assert.ok(tasteShelves.hiddenGems.every(({ media }) => media.genres.includes("Crime")));
+const unmatched = await MediaDataService.getPersonalizedRecommendations(["Animation"]);
+assert.equal(unmatched.hiddenGems.length, 0);
 assert.equal(tasteShelves.movies[0].matchScore, 1);
 const cold = await MediaDataService.getPersonalizedRecommendations();
 assert.deepEqual(cold.strongestMatches, []);
@@ -218,9 +246,11 @@ const sparse = { id: 799, title: "Fixture", name: "Fixture", genre_ids: [80] };
 for (const normalize of [normalizeTMDBMovie, normalizeTMDBTV]) {
   const title = normalize(sparse);
   assert.deepEqual([title.communityRating, title.communityVotesCount], [0, 0]);
+  assert.doesNotMatch(deterministicExplanation(title).whyItMatches, /7\.5|critical regard/);
   assert.deepEqual([title.themes, title.storytellingPreferences, title.subgenres], [[], [], []]);
   const rated = normalize({ ...sparse, vote_average: 7.6, vote_count: 56 });
   assert.deepEqual([rated.communityRating, rated.communityVotesCount], [3.8, 56]);
+  assert.match(deterministicExplanation(rated).whyItMatches, /7\.6\/10/);
 }
 assert.equal(normalizeTMDBTV(sparse).episodesCount, 0);
 const season = await MediaDataService.getTVSeason(799, 1);
@@ -255,6 +285,11 @@ for (const [naturalQuery, expected] of [
 }
 const watchedPlot = await FindMyTypeEngine.execute({ mediaType: "tv", page: 3, naturalQuery: "Korean crime series about detectives" }, { watchedMediaIds: ["tmdb-tv-82"] });
 assert.deepEqual(watchedPlot.results, []);
+const excludedByAccount = await FindMyTypeEngine.execute(
+  { mediaType: "tv", page: 3, naturalQuery: "detectives" }, {}, undefined,
+  new WatchedExclusionEngine({ trackedShowIds: ["tmdb-tv-82"] })
+);
+assert.deepEqual(excludedByAccount.results, []);
 assert.deepEqual((await FindMyTypeEngine.execute({ mediaType: "movie", page: 8 })).results, []);
 await assert.rejects(FindMyTypeEngine.execute({ mediaType: "movie", page: 9 }), RecommendationCatalogueUnavailable);
 console.log("Phase 2 fixtures passed: canonical and legacy IDs, watched isolation, fresh session history, Letterboxd parsing, Mirzapur matching, mood exclusion, strict filters and provider failures.");

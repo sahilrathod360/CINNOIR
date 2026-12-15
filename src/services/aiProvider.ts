@@ -210,7 +210,9 @@ export function deterministicExplanation(
   if (matchedTraits.length > 0) {
     whyItMatches += `, aligned with your preference for ${matchedTraits.join(" and ")}.`;
   } else {
-    whyItMatches += ` with high critical regard (${candidate.communityRating || candidate.tmdbVoteAverage || 7.5}★).`;
+    whyItMatches += candidate.tmdbVoteAverage && candidate.tmdbVoteAverage > 0
+      ? `. TMDB users rated it ${candidate.tmdbVoteAverage}/10.`
+      : ".";
   }
 
   let potentialMismatch: string | undefined = undefined;

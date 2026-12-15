@@ -1,4 +1,5 @@
 import { SupabaseClient } from "@supabase/supabase-js";
+import { createHistoryReader } from "./historyReader";
 import {
   CentralTasteEngine,
   EnrichedTasteLibraryItem,
@@ -51,7 +52,7 @@ export async function loadUserTasteContext(
   if (cached && Date.now() - cached.timestamp < TASTE_CONTEXT_TTL_MS) {
     return cached.ctx;
   }
-  const historyCount = options?.requireViewingHistory ? { count: "exact" as const } : undefined;
+  const history = createHistoryReader(supabase, userId, Boolean(options?.requireViewingHistory));
   const [
     libraryRes,
     ratingsRes,
@@ -65,22 +66,24 @@ export async function loadUserTasteContext(
     tasteProfileRes,
     profileRes,
     seasonRatingsRes,
+    watchlistRes,
   ] = await Promise.all([
-    supabase.from("user_library_items").select("*", historyCount).eq("user_id", userId),
-    supabase.from("user_ratings").select("media_id, rating, rated_at", historyCount).eq("user_id", userId),
-    supabase.from("reviews").select("media_id, rating, review_text, created_at", historyCount).eq("user_id", userId),
-    supabase.from("cinema_journal_entries").select("media_id, rating, watched_on, logged_notes", historyCount).eq("user_id", userId),
-    supabase.from("tracked_movies").select("media_id, is_watched, tracked_at", historyCount).eq("user_id", userId),
-    supabase.from("tracked_shows").select("media_id, status, tracked_at", historyCount).eq("user_id", userId),
-    supabase.from("tracked_episodes").select("media_id", historyCount).eq("user_id", userId),
+    history("user_library_items", "*"),
+    history("user_ratings", "media_id, rating, rated_at", ["media_id"]),
+    history("reviews", "media_id, rating, review_text, created_at"),
+    history("cinema_journal_entries", "media_id, rating, watched_on, logged_notes"),
+    history("tracked_movies", "media_id, is_watched, tracked_at"),
+    history("tracked_shows", "media_id, status, tracked_at"),
+    history("tracked_episodes", "media_id"),
     supabase.from("this_or_that_choices").select("*").eq("user_id", userId).order("chosen_at", { ascending: false }).limit(200),
     supabase.from("user_settings").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("user_taste_profiles").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("profiles").select("favorite_movie_ids, favorite_tv_ids").eq("id", userId).maybeSingle(),
-    supabase.from("user_season_ratings").select("tv_tmdb_id, season_number, rating, watched_date").eq("user_id", userId),
+    history("user_season_ratings", "tv_tmdb_id, season_number, rating, watched_date, is_watched", ["tv_tmdb_id", "season_number"]),
+    history("watchlist_items", "media_id, status"),
   ]);
 
-  const historyReads = [libraryRes, ratingsRes, reviewsRes, journalRes, trackedMoviesRes, trackedShowsRes, trackedEpisodesRes];
+  const historyReads = [libraryRes, ratingsRes, reviewsRes, journalRes, trackedMoviesRes, trackedShowsRes, trackedEpisodesRes, seasonRatingsRes, watchlistRes];
   if (options?.requireViewingHistory && historyReads.some(
     (result) => result.error || (result.count ?? 0) > (result.data?.length ?? 0)
   )) {
@@ -227,7 +230,7 @@ export async function loadUserTasteContext(
       const avg = Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10;
       const existingByNumeric =
         Array.from(byKey.values()).find((item) => item.mediaType === "tv" && item.tmdbId === tvTmdbId) ||
-        ensureItem(`tv-${tvTmdbId}`, "tv");
+        ensureItem(`tmdb-tv-${tvTmdbId}`, "tv");
       if (!existingByNumeric.rating) {
         existingByNumeric.rating = avg;
       }
@@ -344,6 +347,8 @@ export async function loadUserTasteContext(
 
   const watchedItems = libraryItems.filter((i) => i.isWatched);
   const exclusionEngine = new WatchedExclusionEngine({
+    reviewedMediaIds: reviewsRes.data.map(row => row.media_id),
+    watchlistWatchedIds: watchlistRes.data.filter(row => ["completed", "watched"].includes(row.status)).map(row => row.media_id),
     watchedMediaIds: watchedItems.map((i) => i.tmdbId ? `tmdb-${i.mediaType}-${i.tmdbId}` : i.mediaId),
     ratedMediaIds: libraryItems
       .filter((i) => typeof i.rating === "number" && i.rating > 0)
@@ -351,9 +356,11 @@ export async function loadUserTasteContext(
     trackedWatchedMovieIds: (trackedMoviesRes.data || [])
       .filter((m) => m.is_watched)
       .map((m) => m.media_id),
-    trackedShowIds: (trackedShowsRes.data || [])
-      .filter((s) => s.status === "completed")
-      .map((s) => s.media_id),
+    trackedShowIds: [
+      ...(trackedShowsRes.data || []).map((s) => s.media_id),
+      ...seasonRatingsRes.data.filter(s => s.is_watched || s.watched_date)
+        .map(s => `tmdb-tv-${s.tv_tmdb_id}`),
+    ],
     letterboxdWatchedTitles: watchedItems
       .filter((i) => i.importSource === "letterboxd" || i.title !== i.mediaId)
       .map((i) => ({
@@ -376,6 +383,16 @@ export async function loadUserTasteContext(
       pacingPreference,
     },
   };
-  if (historyReads.every((result) => !result.error)) tasteContextCache.set(userId, { timestamp: Date.now(), ctx });
+  if (historyReads.every((result) => !result.error)) {
+    const now = Date.now();
+    for (const [id, entry] of tasteContextCache) {
+      if (now - entry.timestamp >= TASTE_CONTEXT_TTL_MS) tasteContextCache.delete(id);
+    }
+    if (tasteContextCache.size >= 64) {
+      const oldest = tasteContextCache.keys().next().value;
+      if (oldest) tasteContextCache.delete(oldest);
+    }
+    tasteContextCache.set(userId, { timestamp: now, ctx });
+  }
   return ctx;
 }

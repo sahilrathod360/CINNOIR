@@ -125,6 +125,10 @@ function extractSubjectTag(title: string): string | null {
 
 function isCinemaOrTVRelevant(title: string, summary: string, rawCategories: string[]): boolean {
   const text = `${title} ${summary} ${rawCategories.join(" ")}`.toLowerCase();
+  // A game casting story can mention an actor's TV credits in its summary.
+  const gamingLead = /\b(video games?|gameplay|playstation|xbox|nintendo|game (?:sets|launches|release|trailer|developer|studio)|gaming)\b/i;
+  const screenLead = /\b(films?|movies?|tv|television|live.action|screen adaptation|series adaptation|box office|documentary)\b/i;
+  if (gamingLead.test(title) && !screenLead.test(title)) return false;
 
   // Reject non-screen entertainment noise (politics, pure sports, royal gossip, music-only tours, crypto, lifestyle)
   const offTopicNoise =

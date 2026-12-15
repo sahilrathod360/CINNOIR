@@ -2299,6 +2299,7 @@ export const MediaDataService = {
     const tvIds: Record<string, number> = {
       ...genreMap, Action: 10759, Adventure: 10759, Fantasy: 10765, "Science Fiction": 10765,
       "Sci-Fi": 10765, War: 10768, "Action & Adventure": 10759, "Sci-Fi & Fantasy": 10765,
+      "War & Politics": 10768, Kids: 10762, News: 10763, Reality: 10764, Soap: 10766, Talk: 10767,
     };
     const tvFilters = (genres: string[], separator: string) =>
       [...new Set(genres.map(g => tvIds[g]).filter(id => id >= 10759 || [16,35,80,99,18,10751,9648,37].includes(id)))].join(separator);
@@ -2319,6 +2320,8 @@ export const MediaDataService = {
       }),
       fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
         sort_by: "vote_average.desc",
+        with_genres: withGenresParam,
+        without_genres: withoutGenresParam,
         "vote_count.gte": 150,
         "vote_count.lte": 2000,
         "vote_average.gte": 7.8,
@@ -2337,7 +2340,8 @@ export const MediaDataService = {
       media: MediaItem,
       category: PersonalizedCatalogueMatch["category"],
     ) => {
-      const genreMatches = [...new Set(media.genres.filter(g => topGenres.includes(g)))];
+      const genreMatches = [...new Set(media.genres.filter(g => topGenres.includes(g) ||
+        (media.type === "tv" && tvIds[g] && topGenres.some(a => tvIds[a] === tvIds[g]))))];
       const synopsis = media.synopsis.toLowerCase();
       const terms = preferredThemes.filter(t => t.trim().length >= 4 && synopsis.includes(t.trim().toLowerCase()));
       const whyMatch = terms.length
@@ -2374,6 +2378,8 @@ export const MediaDataService = {
     const hiddenGemsList = (gemsMovie?.results || [])
       .map((m) => normalizeTMDBMovie(m))
       .filter(isEligible)
+      .filter(m => !topGenres.length || m.genres.some(g => topGenres.includes(g)))
+      .filter(m => !moviesList.some(entry => entry.media.id === m.id))
       .slice(0, 6)
       .map((m) => formatRec(m, "hidden_gem"));
 
