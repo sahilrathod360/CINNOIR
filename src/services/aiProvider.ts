@@ -29,7 +29,7 @@ interface AIResponse {
 /** Retry transient provider failures within one deadline, including body reads. */
 async function fetchAIWithRetry(url: string, init: RequestInit): Promise<AIResponse | null> {
   const provider = new URL(url).hostname;
-  const deadline = AbortSignal.timeout(7000);
+  const deadline = AbortSignal.timeout(12000);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const response = await fetch(url, { ...init, signal: deadline });
@@ -240,7 +240,7 @@ export function deterministicExplanation(
 export class GeminiProvider implements AIProvider {
   name = "gemini" as const;
   private apiKey: string;
-  private model = "gemini-3.5-flash-lite";
+  private model = "gemini-flash-lite-latest";
 
   constructor(apiKey?: string) {
     this.apiKey = apiKey || process.env.GEMINI_API_KEY || "";

@@ -392,11 +392,11 @@ async function runEval() {
       }
 
       const top5Rels = rels.slice(0, 5);
-      p5Sum += top5Rels.length ? top5Rels.filter((r) => r >= 2).length / top5Rels.length : 1;
-      p10Sum += rels.length ? rels.filter((r) => r >= 2).length / rels.length : 1;
+      p5Sum += top5Rels.length ? top5Rels.filter((r) => r >= 2).length / top5Rels.length : 0;
+      p10Sum += rels.length ? rels.filter((r) => r >= 2).length / rels.length : 0;
       const dcg = computeDcg(rels);
       const idealDcg = computeDcg([...rels].sort((a, b) => b - a));
-      ndcg10Sum += idealDcg > 0 ? dcg / idealDcg : 1;
+      ndcg10Sum += idealDcg > 0 ? dcg / idealDcg : 0;
       diversitySum += genreSet.size;
     }
   }

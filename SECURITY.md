@@ -2,8 +2,7 @@
 
 ## 1. Supported Release Status
 
-- **Production (`main`, `bd27405`):** Hosted at `https://cinnoir.vercel.app`.
-- **Release Candidate (`intel/cinnoir-quality`):** Preview-verified; pending explicit approval for database migrations (`20261208000001_atomic_letterboxd_import.sql`, `20261210000001_restrict_social_lookup_permissions.sql`) and live two-account QA sign-off before production promotion.
+- **Production (`main`):** Hosted at `https://cinnoir.vercel.app` (Supabase production migrations `20261208000001_atomic_letterboxd_import.sql` and `20261210000001_restrict_social_lookup_permissions.sql` applied and verified; QA two-account isolation verified on `vbtzrszprtuacatrvtvc`).
 
 ---
 
@@ -39,7 +38,7 @@
 ### Data Collected
 - **Account & Profile:** Email (Supabase Auth), username, display name, optional avatar/bio/location, privacy settings.
 - **Cinema Activity:** Watched titles, ratings, season ratings/reviews, watchlist, collections, NOIRTRACKER progress, This or That choices, and recommendation feedback.
-- **Browser Storage:** Theme preference and account-scoped Zustand state (`localStorage`); public TMDB catalogue metadata (`IndexedDB`); static shell assets (`cinnoir-static-v4` CacheStorage, strictly bypassing private routes).
+- **Browser Storage:** Theme preference and account-scoped Zustand state (`localStorage`); public TMDB catalogue metadata (`IndexedDB`); static shell assets (`cinnoir-static-v5` CacheStorage, strictly bypassing private routes).
 
 ### AI Provider Data Sharing (Gemini & Groq)
 - When AI Chat or natural-language discovery parsing is invoked, CINNOIR sends only the user's query, high-level taste summary (archetype, top genres, sample liked/disliked titles), and verified candidate summaries.
