@@ -73,6 +73,8 @@ export interface FindMyTypeResponse {
 export class RecommendationCatalogueUnavailable extends Error {}
 
 const plotTopics = [
+  { label: "revenge story", query: /\b(revenge|vengeance|vendetta)\b/i, synopsis: /\b(revenge|vengeance|vendetta|aveng(?:e|es|ing)|retaliat(?:e|es|ion))\b/i },
+  { label: "wrongful conviction", query: /\b(wrongful(?:ly)? (?:convict(?:ed|ion)|imprison(?:ed|ment))|falsely accused)\b/i, synopsis: /\b(wrongful(?:ly)? (?:convict(?:ed|ion)|imprison(?:ed|ment))|falsely accused|framed for|crime (?:he|she|they) didn['’]t commit)\b/i },
   { label: "criminal investigation", query: /\b(detectives?|sleuths?|police procedurals?|murder investigations?)\b/i, synopsis: /\b(detectives?|sleuths?|homicide (?:unit|squad)|investigat(?:es?|ed|ing|ions?) (?:a |the )?(?:murder|killings?|crime|case))\b/i },
   { label: "courtroom drama", query: /\b(courtrooms?|legal dramas?|court trials?)\b/i, synopsis: /\b(courtrooms?|court cases?|defen[cs]e (?:lawyers?|attorneys?)|prosecutors?|stands? trial|on trial)\b/i },
   { label: "heist", query: /\b(heists?|bank robber(?:y|ies))\b/i, synopsis: /\b(heists?|bank robber(?:y|ies)|robs? (?:a |the )?bank)\b/i },
@@ -351,7 +353,25 @@ export class FindMyTypeEngine {
     const normalizeFeedbackId = (id: string) => mediaMatchKey(id.replace(/^tmdb:(movie|tv):/, "tmdb-$1-"));
     const notMyTypeSet = new Set((tasteIntelligence?.feedbackNotMyTypeIds || []).map(normalizeFeedbackId));
     const lovedSet = new Set((tasteIntelligence?.feedbackLovedIds || []).map(normalizeFeedbackId));
-    const requestedPlotTopics = plotTopics.filter(({ query }) => query.test(filters.naturalQuery ?? ""));
+    // Only interpret connectors between recognized topics. An "or" between
+    // languages elsewhere in the request must not relax the plot constraints.
+    const request = filters.naturalQuery ?? "";
+    const mentions = plotTopics.flatMap(topic => {
+      const match = topic.query.exec(request);
+      return match ? [{ topic, start: match.index, end: match.index + match[0].length }] : [];
+    }).sort((a, b) => a.start - b.start);
+    const required: (typeof plotTopics)[] = [];
+    const excluded: typeof plotTopics = [];
+    let negative = false;
+    for (const [index, mention] of mentions.entries()) {
+      const between = request.slice(mentions[index - 1]?.end ?? 0, mention.start);
+      const alternative = /\bor\b/i.test(between);
+      negative = /\b(no|without|avoid|exclude|excluding|not|except)\b(?!\s+only\b)/i.test(between)
+        || (negative && /^(?:\s|,|and|or)+$/i.test(between));
+      if (negative) excluded.push(mention.topic);
+      else if (alternative && required.length) required[required.length - 1].push(mention.topic);
+      else required.push([mention.topic]);
+    }
 
     for (const item of unWatchedCandidates) {
       const itemKey = mediaMatchKey(item.id, item.type, item.tmdbId);
@@ -425,7 +445,12 @@ export class FindMyTypeEngine {
       // G. Feedback & Anchor Provenance Boost
       if (lovedSet.has(itemKey)) score += 15;
       if (anchorProvenanceMap.has(item.id)) score += 16;
-      const matchedPlotTopic = requestedPlotTopics.find(({ synopsis }) => synopsis.test(item.synopsis ?? ""))?.label;
+      const summary = item.synopsis?.trim() ?? "";
+      if (mentions.length && (!summary || /^No (?:official )?synopsis\b/i.test(summary))) continue;
+      if (excluded.some(topic => topic.synopsis.test(summary))) continue;
+      const matches = required.map(group => group.find(topic => topic.synopsis.test(summary)));
+      if (matches.some(match => !match)) continue;
+      const matchedPlotTopic = matches.map(match => match?.label).join(" and ");
       if (matchedPlotTopic) score += 18;
 
       const finalScore = Math.round(score);
@@ -493,8 +518,6 @@ export class FindMyTypeEngine {
           "Acclaimed catalogue pick — rate a few favourites to personalize your matches.";
         if (matchedPlotTopic) {
           whyItMatches = `The synopsis points to a ${matchedPlotTopic}, matching what you asked for.`;
-        } else if (requestedPlotTopics.length > 0) {
-          whyItMatches = "A broader catalogue match. The available synopsis doesn't confirm the plot topic you requested.";
         } else if (matchedAnchorTitle) {
           whyItMatches = `Recommended because you loved ${matchedAnchorTitle}${
             matchedGenres.length ? ` (${matchedGenres.slice(0, 2).join(" & ")})` : ""
