@@ -22,20 +22,23 @@ export default function InstallCinnoirButton({ compact = false }: { compact?: bo
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
 
+    const displayMode = window.matchMedia("(display-mode: standalone)");
     const checkStandalone = () => {
       const standalone =
-        window.matchMedia("(display-mode: standalone)").matches ||
+        displayMode.matches ||
         (window.navigator as { standalone?: boolean }).standalone === true;
       setIsInstalled(standalone);
     };
-    checkStandalone();
+    displayMode.addEventListener("change", checkStandalone);
 
     const ua = window.navigator.userAgent.toLowerCase();
     const isIOS = /iphone|ipad|ipod/.test(ua) && !/crios|fxios/.test(ua);
     const isDesktop = !/android|iphone|ipad|ipod|mobile/.test(ua);
 
-    if (isIOS) setPlatformHint("ios");
-    else if (isDesktop) setPlatformHint("desktop");
+    const frame = requestAnimationFrame(() => {
+      checkStandalone();
+      setPlatformHint(previous => previous === "native" ? previous : isIOS ? "ios" : isDesktop ? "desktop" : "unsupported");
+    });
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -52,6 +55,8 @@ export default function InstallCinnoirButton({ compact = false }: { compact?: bo
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
+      cancelAnimationFrame(frame);
+      displayMode.removeEventListener("change", checkStandalone);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onInstalled);
     };

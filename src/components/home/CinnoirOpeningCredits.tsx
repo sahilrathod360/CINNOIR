@@ -14,7 +14,16 @@ export default function CinnoirOpeningCredits({ items }: { items: MediaItem[] })
   const [showDoomsdayPromo, setShowDoomsdayPromo] = useState(false);
 
   useEffect(() => {
-    setShowDoomsdayPromo(Date.now() <= DOOMSDAY_END_IST);
+    const update = () => {
+      const remaining = DOOMSDAY_END_IST - Date.now();
+      setShowDoomsdayPromo(remaining > 0);
+      if (remaining > 0) timer = setTimeout(update, Math.min(remaining, 2147483647));
+    };
+    let timer = setTimeout(update, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     if (posters.length <= 1) return;
 
     const prefersReduced =
