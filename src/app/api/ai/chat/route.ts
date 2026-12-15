@@ -415,8 +415,18 @@ export async function POST(req: NextRequest) {
           : "movie";
 
       const intent = await activeService.parseQuery(message, targetType);
+      const negatedOrigin = /\b(?:not necessarily|doesn'?t have to be|need not be|outside)\s+(?:korean|japanese|indian|hindi|french|spanish|american|british)\b/i.test(message);
+      if (negatedOrigin) {
+        intent.languageCode = undefined;
+        intent.countryCode = undefined;
+      }
       const explicitHiddenGem = /\b(hidden gem|underrated|obscure|lesser[- ]known)\b/i.test(message);
       const preferLessViolent = /\b(less violent|not too violent|less gore|without gore|milder)\b/i.test(message);
+      const wantsShortRuntime = intent.runtimePreference === "short" || /\b(under\s+(?:2|two)\s+hours?|under\s+120\s+min)\b/i.test(message);
+      const asksDubbing = /\b(dubbed|dubbing|hindi audio|english audio)\b/i.test(message);
+      const excludedGenreNames = new Set(
+        (intent.excludedGenreIds || []).map((id) => TMDB_GENRES_MAP[id]).filter(Boolean)
+      );
       const primaryCategory = explicitHiddenGem ? "hidden_gems" : "all";
 
       const plotFilter = compilePlotFilter(message);
@@ -425,6 +435,13 @@ export async function POST(req: NextRequest) {
         return list.filter((item) => {
           if (item.type !== intent.interpretedMediaType) return false;
           if (intent.languageCode && item.language.toLowerCase() !== intent.languageCode.toLowerCase()) return false;
+          if (intent.countryCode && item.country && item.country.toUpperCase() !== intent.countryCode.toUpperCase()) return false;
+          const yearMin = intent.yearMin ?? intent.yearRange?.min;
+          const yearMax = intent.yearMax ?? intent.yearRange?.max;
+          if (yearMin && (!item.releaseYear || item.releaseYear < yearMin)) return false;
+          if (yearMax && (!item.releaseYear || item.releaseYear > yearMax)) return false;
+          if (wantsShortRuntime && item.runtime && item.runtime > 120) return false;
+          if (excludedGenreNames.size > 0 && item.genres.some((g) => excludedGenreNames.has(g))) return false;
           const key = mediaMatchKey(item.id, item.type, item.tmdbId);
           if (seen.has(key)) return false;
           seen.add(key);
@@ -525,6 +542,7 @@ STRICT RULES:
 - Only recommend or reference the verified TMDB candidates listed below. NEVER invent titles, years, cast, or ratings.
 - Clearly distinguish verified TMDB facts from your interpretive recommendation note.
 - ${preferLessViolent ? "Do not guarantee low violence. These summaries do not verify graphic content." : ""}
+- ${asksDubbing ? "Explicitly inform the user that CINNOIR cannot verify third-party dubbed audio tracks (only original language is verified in TMDB metadata)." : ""}
 - ${!includeWatched && watchedIds.size > 0 ? `Do not claim a specific count of filtered titles.` : ""}
 - Keep the response concise and complete (2-3 short paragraphs).
 

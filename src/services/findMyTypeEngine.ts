@@ -91,19 +91,37 @@ export class FindMyTypeEngine {
     const mergedFilters: FindMyTypeFilters = { ...filters };
 
     if (filters.naturalQuery && filters.naturalQuery.trim().length > 2) {
-      detectedIntent = await aiService.parseQuery(filters.naturalQuery.trim(), mediaType);
+      const q = filters.naturalQuery.trim();
+      detectedIntent = await aiService.parseQuery(q, mediaType);
+
+      // Avoid locking language/country when user explicitly says "not necessarily Korean" / "outside India"
+      const negatedOrigin = /\b(?:not necessarily|doesn'?t have to be|need not be|outside)\s+(?:korean|japanese|indian|hindi|french|spanish|american|british)\b/i.test(q);
 
       // Merge interpreted filters ONLY where user did not explicitly set them
-      if (!mergedFilters.language && detectedIntent.languageCode) {
+      if (!mergedFilters.language && detectedIntent.languageCode && !negatedOrigin) {
         mergedFilters.language = detectedIntent.languageCode;
       }
-      if (!mergedFilters.country && detectedIntent.countryCode) {
+      if (!mergedFilters.country && detectedIntent.countryCode && !negatedOrigin) {
         mergedFilters.country = detectedIntent.countryCode;
       }
       if ((!mergedFilters.genreIds || mergedFilters.genreIds.length === 0) && !mergedFilters.genreId) {
         if (detectedIntent.primaryGenreIds.length > 0) {
           mergedFilters.genreIds = detectedIntent.primaryGenreIds;
         }
+      }
+      const intentYearMin = detectedIntent.yearMin ?? detectedIntent.yearRange?.min;
+      const intentYearMax = detectedIntent.yearMax ?? detectedIntent.yearRange?.max;
+      if (intentYearMin && !mergedFilters.yearMin) {
+        mergedFilters.yearMin = intentYearMin;
+      }
+      if (intentYearMax && !mergedFilters.yearMax) {
+        mergedFilters.yearMax = intentYearMax;
+      }
+      if (
+        !mergedFilters.runtimeCategory &&
+        (detectedIntent.runtimePreference === "short" || /\b(under\s+(?:2|two)\s+hours?|under\s+120\s+min)\b/i.test(q))
+      ) {
+        mergedFilters.runtimeCategory = "short";
       }
       if (detectedIntent.hiddenGemsPreference && mergedFilters.hiddenGemsOnly === undefined) {
         mergedFilters.hiddenGemsOnly = true;
@@ -121,6 +139,7 @@ export class FindMyTypeEngine {
       ...(mergedFilters.genreIds || []),
       ...(mergedFilters.genreId ? [mergedFilters.genreId] : []),
     ]);
+    const excludedGenreIds = new Set(detectedIntent?.excludedGenreIds || []);
     const country = mergedFilters.country && mergedFilters.country !== "all"
       ? mergedFilters.country.trim().toUpperCase()
       : undefined;
@@ -152,6 +171,7 @@ export class FindMyTypeEngine {
       if (language && language !== "all" && raw.original_language !== language) return false;
       const genres = raw.genre_ids ?? raw.genres?.map((genre) => genre.id) ?? [];
       if ([...activeGenreIds].some((id) => !genres.includes(id))) return false;
+      if (excludedGenreIds.size > 0 && genres.some((id) => excludedGenreIds.has(id))) return false;
       if (mergedFilters.yearMin && (!item.releaseYear || item.releaseYear < mergedFilters.yearMin)) return false;
       if (mergedFilters.yearMax && (!item.releaseYear || item.releaseYear > mergedFilters.yearMax)) return false;
       const origins = raw.origin_country?.length
@@ -261,8 +281,49 @@ export class FindMyTypeEngine {
       extraPage += 1;
     }
 
-    // 2c. Anchor-Based Candidate Retrieval (page 1 only, respecting active language/genre/year/country filters)
+    // 2c. Anchor-Based & Title-Reference Candidate Retrieval
     const anchorProvenanceMap = new Map<string, string>();
+    const titleRefExcludeIds = new Set<string>();
+
+    const titleRefMatch = filters.naturalQuery?.match(
+      /(?:similar to|movies? like|shows? like|series like|something like|after)\s+([A-Za-z0-9\s:'-]{2,45}?)(?:\s+but\b|\s+without\b|\s+outside\b|$)/i
+    );
+    if (titleRefMatch?.[1]) {
+      const refQuery = titleRefMatch[1].trim();
+      const searchEndpoint = isTV ? "/search/tv" : "/search/movie";
+      const searchRes = await fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
+        searchEndpoint,
+        { query: refQuery, page: 1 },
+        3600
+      );
+      const refRaw = searchRes?.results?.[0];
+      if (refRaw?.id) {
+        const refItem = isTV ? normalizeTMDBTV(refRaw as TMDBTVShowDTO) : normalizeTMDBMovie(refRaw as TMDBMovieDTO);
+        titleRefExcludeIds.add(refItem.id);
+        const [recRes, simRes] = await Promise.all([
+          fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
+            isTV ? `/tv/${refRaw.id}/recommendations` : `/movie/${refRaw.id}/recommendations`,
+            { page: 1 },
+            3600
+          ),
+          fetchFromTMDB<{ results: (TMDBMovieDTO & TMDBTVShowDTO)[] }>(
+            isTV ? `/tv/${refRaw.id}/similar` : `/movie/${refRaw.id}/similar`,
+            { page: 1 },
+            3600
+          ),
+        ]);
+        for (const raw of [...(recRes?.results || []).slice(0, 12), ...(simRes?.results || []).slice(0, 8)]) {
+          const item = isTV ? normalizeTMDBTV(raw as TMDBTVShowDTO) : normalizeTMDBMovie(raw as TMDBMovieDTO);
+          if (item.id !== refItem.id && meetsCatalogueFilters(item, raw)) {
+            candidatesMap.set(item.id, item);
+            if (!anchorProvenanceMap.has(item.id)) {
+              anchorProvenanceMap.set(item.id, refItem.title);
+            }
+          }
+        }
+      }
+    }
+
     if (
       !country && !hasRuntimeFilter &&
       tasteIntelligence?.tasteAnchors &&
@@ -318,7 +379,7 @@ export class FindMyTypeEngine {
 
     // 3. Strict Watched-Content Exclusion + Session Pagination Deduplication
     const exclusionEngine = new WatchedExclusionEngine(viewingHistory);
-    const sessionExcludeSet = new Set(filters.excludeIds || []);
+    const sessionExcludeSet = new Set([...(filters.excludeIds || []), ...titleRefExcludeIds]);
     const unWatchedCandidates = exclusionEngine
       .filterCandidates(allCandidates, Boolean(filters.rewatchMode))
       .filter(item => filters.rewatchMode || !accountExclusion?.isWatched(item))
@@ -451,7 +512,29 @@ export class FindMyTypeEngine {
     const qualityFiltered = hasStrongEvidence
       ? scoredCandidates.filter((c) => c.score >= 48)
       : scoredCandidates;
-    const topBatch = qualityFiltered.slice(0, 20);
+
+    // Stage E: Diversity-aware selection (avoid franchise/single-anchor monotony in top 10)
+    const diverseSelected: typeof qualityFiltered = [];
+    const deferred: typeof qualityFiltered = [];
+    const franchiseCounts = new Map<string, number>();
+    const anchorCounts = new Map<string, number>();
+
+    for (const cand of qualityFiltered) {
+      if (diverseSelected.length >= 20) break;
+      const stem = cand.item.title.toLowerCase().split(/[:\-—]/)[0].trim().split(/\s+/).slice(0, 2).join(" ");
+      const anchorKey = anchorProvenanceMap.get(cand.item.id);
+      const stemCount = franchiseCounts.get(stem) || 0;
+      const aCount = anchorKey ? (anchorCounts.get(anchorKey) || 0) : 0;
+
+      if (diverseSelected.length < 10 && (stemCount >= 2 || (anchorKey && aCount >= 4))) {
+        deferred.push(cand);
+        continue;
+      }
+      franchiseCounts.set(stem, stemCount + 1);
+      if (anchorKey) anchorCounts.set(anchorKey, aCount + 1);
+      diverseSelected.push(cand);
+    }
+    const topBatch = [...diverseSelected, ...deferred].slice(0, 20);
 
     // 5. Generate Grounded Explanations (Dual AI with fallback)
     const results: RecommendationResult[] = await Promise.all(

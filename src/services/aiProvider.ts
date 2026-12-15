@@ -56,11 +56,14 @@ export interface ParsedDiscoveryIntent {
   languageCode?: string; // e.g. "ko", "es", "en"
   countryCode?: string; // e.g. "KR", "ES", "IN"
   primaryGenreIds: number[];
+  excludedGenreIds?: number[];
   themes: string[]; // e.g. "Revenge", "Identity", "Moral ambiguity"
   storytellingPreferences: string[]; // e.g. "Plot twists", "Disturbing ending", "Slow burn"
   mood?: string;
   yearMin?: number;
   yearMax?: number;
+  yearRange?: { min?: number; max?: number };
+  runtimePreference?: "short" | "medium" | "long";
   hiddenGemsPreference?: boolean;
   explanation: string;
   isAiGenerated: boolean;

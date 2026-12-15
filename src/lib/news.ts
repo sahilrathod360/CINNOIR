@@ -329,6 +329,9 @@ function parseRssXml(xml: string, feed: FeedSource): NewsArticleItem[] {
     }
 
     const parsedDate = rawPubDate ? new Date(rawPubDate) : new Date();
+    if (!Number.isNaN(parsedDate.getTime()) && Date.now() - parsedDate.getTime() > 14 * 24 * 60 * 60 * 1000) {
+      continue;
+    }
     const publishedAt = Number.isNaN(parsedDate.getTime())
       ? new Date().toISOString()
       : parsedDate.toISOString();
