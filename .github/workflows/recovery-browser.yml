@@ -20,6 +20,11 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
+      - name: Verify deterministic discovery and account isolation
+        run: |
+          node_modules/.bin/tsx scripts/test-beta-phase2.mjs
+          node_modules/.bin/tsx scripts/test-beta-regressions.mjs
+          node_modules/.bin/tsx scripts/test-letterboxd-atomic.mjs
       - run: npm run build
       - name: Test the local app with Chrome
         run: |
