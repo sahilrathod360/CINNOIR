@@ -37,7 +37,7 @@ const handlers = new Map();
 const deleted = [];
 let claimed = false;
 let completed;
-const cacheNames = ["cinnoir-static-v3", "cinnoir-static-v4", "other-cache"];
+const cacheNames = ["cinnoir-static-v3", "cinnoir-static-v4", "cinnoir-static-v5", "other-cache"];
 runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), {
   URL,
   Response,
@@ -54,7 +54,7 @@ runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"
 });
 handlers.get("activate")({ waitUntil: (promise) => { completed = promise; } });
 await completed;
-assert.deepEqual(deleted, ["cinnoir-static-v3"]);
+assert.deepEqual(deleted, ["cinnoir-static-v3", "cinnoir-static-v4"]);
 assert.equal(claimed, true);
 
 function navigate(path) {
