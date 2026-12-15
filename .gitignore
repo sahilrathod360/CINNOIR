@@ -24,11 +24,22 @@
 .DS_Store
 *.pem
 
-# debug
+# debug & local logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+*.log
+.eslintcache
+lint_*.txt
+
+# Android build outputs & signing secrets
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.keystore
+*.jks
 
 # env files (can opt-in for committing if needed)
 .env*

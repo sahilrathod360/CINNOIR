@@ -191,17 +191,42 @@ export async function parseLetterboxdArchive(
   }
 
   const filesMap: Record<string, string> = {};
+  const MAX_ZIP_ENTRIES = 100;
+  const MAX_SINGLE_CSV_BYTES = 10 * 1024 * 1024;
+  const MAX_TOTAL_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
 
-  // Inspect entries safely (normalize path to lower-case forward slashes)
-  for (const [relativePath, zipEntry] of Object.entries(loadedZip.files)) {
+  const entries = Object.entries(loadedZip.files);
+  if (entries.length > MAX_ZIP_ENTRIES) {
+    throw new Error("Archive contains too many entries. Maximum allowed is 100 files.");
+  }
+
+  let totalUncompressedBytes = 0;
+
+  // Inspect entries safely (strictly prevent path traversal & ZIP bombs)
+  for (const [relativePath, zipEntry] of entries) {
     if (zipEntry.dir) continue;
-    // Discard macOS metadata directories and hidden files
-    if (relativePath.includes("__MACOSX/") || relativePath.startsWith(".")) continue;
-
     const normalizedPath = relativePath.replace(/\\/g, "/").toLowerCase();
+    if (
+      normalizedPath.includes("..") ||
+      normalizedPath.startsWith("/") ||
+      normalizedPath.includes("\0")
+    ) {
+      throw new Error("Unsafe archive entry path detected.");
+    }
+    // Discard macOS metadata directories and hidden files
+    if (normalizedPath.includes("__macosx/") || normalizedPath.startsWith(".")) continue;
     if (!normalizedPath.endsWith(".csv")) continue;
 
-    const content = await zipEntry.async("string");
+    const bytes = await zipEntry.async("uint8array");
+    if (bytes.byteLength > MAX_SINGLE_CSV_BYTES) {
+      throw new Error(`CSV entry ${normalizedPath} exceeds 10MB uncompressed limit.`);
+    }
+    totalUncompressedBytes += bytes.byteLength;
+    if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error("Archive uncompressed size exceeds 25MB safety limit.");
+    }
+
+    const content = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
     filesMap[normalizedPath] = content;
     result.detectedFiles.push(normalizedPath);
   }
