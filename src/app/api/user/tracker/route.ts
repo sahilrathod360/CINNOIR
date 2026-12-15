@@ -54,6 +54,8 @@ const TrackerActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+import { createHistoryReader } from "@/lib/supabase/historyReader";
+
 export async function GET() {
   try {
     const supabase = await createClient();
@@ -66,10 +68,11 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const read = createHistoryReader(supabase, user.id, true);
     const [showsRes, episodesRes, moviesRes] = await Promise.all([
-      supabase.from("tracked_shows").select("*").eq("user_id", user.id),
-      supabase.from("tracked_episodes").select("*").eq("user_id", user.id),
-      supabase.from("tracked_movies").select("*").eq("user_id", user.id),
+      read("tracked_shows", "*"),
+      read("tracked_episodes", "*"),
+      read("tracked_movies", "*"),
     ]);
 
     if (showsRes.error) {

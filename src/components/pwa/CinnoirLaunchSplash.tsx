@@ -13,20 +13,22 @@ export default function CinnoirLaunchSplash() {
     if (typeof window === "undefined") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    // Show only once per browser/app launch session, never on internal navigation
-    try {
-      if (sessionStorage.getItem(SPLASH_KEY)) return;
-      sessionStorage.setItem(SPLASH_KEY, "1");
-    } catch {
-      return;
-    }
-
-    setVisible(true);
-    const t1 = setTimeout(() => setExiting(true), 650);
-    const t2 = setTimeout(() => setVisible(false), 1050);
+    // Mark the session only when the splash actually starts, including Strict Mode remounts.
+    let exit: ReturnType<typeof setTimeout>;
+    let hide: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => {
+      try {
+        if (sessionStorage.getItem(SPLASH_KEY)) return;
+        sessionStorage.setItem(SPLASH_KEY, "1");
+      } catch { return; }
+      setVisible(true);
+      exit = setTimeout(() => setExiting(true), 650);
+      hide = setTimeout(() => setVisible(false), 1050);
+    });
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
+      cancelAnimationFrame(frame);
+      clearTimeout(exit);
+      clearTimeout(hide);
     };
   }, []);
 

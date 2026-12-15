@@ -8,6 +8,9 @@ import { Sparkles, ArrowUpRight, Star, SlidersHorizontal } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
 import { MediaItem } from "@/types";
+import { WatchedExclusionEngine } from "@/services/watchedExclusion";
+
+const EMPTY_RECOMMENDATIONS: MediaItem[] = [];
 
 export default function HomePersonalizedSection() {
   const isHydrated = useHydrated();
@@ -19,23 +22,29 @@ export default function HomePersonalizedSection() {
     : 0;
   const hasRealEvidence = Boolean(isHydrated && currentUser && evidenceCount > 0);
   const swrKey = hasRealEvidence && currentUser?.id ? `home-personalized:${currentUser.id}` : null;
-  const { data: personalizedItems = [], isLoading } = useSWR<MediaItem[]>(
+  const { data: recommendations = EMPTY_RECOMMENDATIONS, isLoading } = useSWR<MediaItem[]>(
     swrKey,
     async () => {
       const res = await fetch("/api/media/find-my-type", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mediaType: "movie", limit: 6 }),
+        body: JSON.stringify({ mediaType: "movie", accountId: currentUser?.id }),
       });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Personalised recommendations are unavailable");
       const data = await res.json();
       if (Array.isArray(data?.results)) {
-        return data.results.slice(0, 6).map((r: { media: MediaItem }) => r.media);
+        return data.results.map((r: { media: MediaItem }) => r.media);
       }
       return Array.isArray(data?.recommendations) ? data.recommendations.slice(0, 6) : [];
     },
     { dedupingInterval: 300_000, revalidateOnFocus: false }
   );
+  const personalizedItems = useMemo(() => {
+    const watched = new WatchedExclusionEngine({
+      watchedMediaIds: Object.keys(watchedMediaIds).filter((id) => watchedMediaIds[id]),
+    });
+    return watched.filterCandidates(recommendations).slice(0, 6);
+  }, [recommendations, watchedMediaIds]);
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#24272B]">
@@ -65,6 +74,7 @@ export default function HomePersonalizedSection() {
             <Link
               key={item.id}
               href={item.type === "tv" ? `/tv/${item.slug}` : `/movie/${item.slug}`}
+              prefetch={false}
               className="group space-y-2"
             >
               <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111214] border border-[#24272B] group-hover:border-[#791B24]/60 transition-all duration-300">

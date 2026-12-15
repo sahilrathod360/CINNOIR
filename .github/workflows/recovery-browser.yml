@@ -1,0 +1,36 @@
+name: CINNOIR isolated browser checks
+on:
+  push:
+    branches: [qa/dec15-browser]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54545
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: local-fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Verify deterministic discovery and account isolation
+        run: |
+          node_modules/.bin/tsx scripts/test-beta-phase2.mjs
+          node_modules/.bin/tsx scripts/test-beta-regressions.mjs
+          node_modules/.bin/tsx scripts/test-letterboxd-atomic.mjs
+      - run: npm run build
+      - name: Test the local app with Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          npm run start -- -H 127.0.0.1 -p 3177 > "$RUNNER_TEMP/next.log" 2>&1 &
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:3177/manifest.webmanifest -o /dev/null
+          node scripts/recovery-browser.cjs

@@ -72,6 +72,8 @@ export interface FindMyTypeResponse {
 
 export class RecommendationCatalogueUnavailable extends Error {}
 
+import { compilePlotFilter } from "./plotFilter";
+
 export class FindMyTypeEngine {
   /**
    * Main recommendation pipeline execution
@@ -79,7 +81,8 @@ export class FindMyTypeEngine {
   public static async execute(
     filters: FindMyTypeFilters,
     viewingHistory: UserViewingHistory = {},
-    tasteIntelligence?: UserTasteIntelligence
+    tasteIntelligence?: UserTasteIntelligence,
+    accountExclusion?: WatchedExclusionEngine
   ): Promise<FindMyTypeResponse> {
     const mediaType = filters.mediaType;
 
@@ -318,6 +321,7 @@ export class FindMyTypeEngine {
     const sessionExcludeSet = new Set(filters.excludeIds || []);
     const unWatchedCandidates = exclusionEngine
       .filterCandidates(allCandidates, Boolean(filters.rewatchMode))
+      .filter(item => filters.rewatchMode || !accountExclusion?.isWatched(item))
       .filter((item) => !sessionExcludeSet.has(item.id));
     const watchedExcludedCount = candidatesRetrievedCount - unWatchedCandidates.length;
 
@@ -327,6 +331,7 @@ export class FindMyTypeEngine {
       score: number;
       matchedThemes: string[];
       matchedTraits: string[];
+      matchedPlotTopic?: string;
     }> = [];
 
     const userThemes = [
@@ -344,6 +349,7 @@ export class FindMyTypeEngine {
     const normalizeFeedbackId = (id: string) => mediaMatchKey(id.replace(/^tmdb:(movie|tv):/, "tmdb-$1-"));
     const notMyTypeSet = new Set((tasteIntelligence?.feedbackNotMyTypeIds || []).map(normalizeFeedbackId));
     const lovedSet = new Set((tasteIntelligence?.feedbackLovedIds || []).map(normalizeFeedbackId));
+    const plotFilter = compilePlotFilter(filters.naturalQuery ?? "");
 
     for (const item of unWatchedCandidates) {
       const itemKey = mediaMatchKey(item.id, item.type, item.tmdbId);
@@ -417,6 +423,9 @@ export class FindMyTypeEngine {
       // G. Feedback & Anchor Provenance Boost
       if (lovedSet.has(itemKey)) score += 15;
       if (anchorProvenanceMap.has(item.id)) score += 16;
+      const matchedPlotTopic = plotFilter(item.synopsis);
+      if (matchedPlotTopic === null) continue;
+      if (matchedPlotTopic) score += 18;
 
       const finalScore = Math.round(score);
 
@@ -425,11 +434,14 @@ export class FindMyTypeEngine {
         score: finalScore,
         matchedThemes,
         matchedTraits,
+        matchedPlotTopic,
       });
     }
 
     // Sort by descending match score
-    scoredCandidates.sort((a, b) => b.score - a.score);
+    scoredCandidates.sort((a, b) =>
+      Number(Boolean(b.matchedPlotTopic)) - Number(Boolean(a.matchedPlotTopic)) || b.score - a.score
+    );
 
     const hasStrongEvidence =
       tasteIntelligence?.evidenceStrength === "strong" ||
@@ -443,7 +455,7 @@ export class FindMyTypeEngine {
 
     // 5. Generate Grounded Explanations (Dual AI with fallback)
     const results: RecommendationResult[] = await Promise.all(
-      topBatch.map(async ({ item, score, matchedThemes, matchedTraits }) => {
+      topBatch.map(async ({ item, score, matchedThemes, matchedTraits, matchedPlotTopic }) => {
         const evidenceBasis: string[] = [];
         const matchedGenres = item.genres.filter((g) =>
           (tasteIntelligence?.primaryGenres || []).includes(g)
@@ -478,7 +490,9 @@ export class FindMyTypeEngine {
 
         let whyItMatches =
           "Acclaimed catalogue pick — rate a few favourites to personalize your matches.";
-        if (matchedAnchorTitle) {
+        if (matchedPlotTopic) {
+          whyItMatches = `The synopsis points to a ${matchedPlotTopic}, matching what you asked for.`;
+        } else if (matchedAnchorTitle) {
           whyItMatches = `Recommended because you loved ${matchedAnchorTitle}${
             matchedGenres.length ? ` (${matchedGenres.slice(0, 2).join(" & ")})` : ""
           }.`;
@@ -487,7 +501,7 @@ export class FindMyTypeEngine {
         } else if (evidenceBasis.length > 0) {
           whyItMatches = `Matches your ${evidenceBasis.slice(0, 2).join(" · ")} taste profile.`;
         } else if (filters.naturalQuery?.trim()) {
-          whyItMatches = `Matched to your request (${item.genres.slice(0, 2).join(", ") || mediaType.toUpperCase()}).`;
+          whyItMatches = `Catalogue match based on the available filters (${item.genres.slice(0, 2).join(", ") || mediaType.toUpperCase()}).`;
         }
 
         const alignmentLabel: RecommendationResult["alignmentLabel"] =

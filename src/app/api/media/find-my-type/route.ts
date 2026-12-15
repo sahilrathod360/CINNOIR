@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
     };
 
     const viewingHistory: UserViewingHistory = body.viewingHistory || {};
+    let accountExclusion: Awaited<ReturnType<typeof loadUserTasteContext>>["exclusionEngine"] | undefined;
     let tasteIntelligence: UserTasteIntelligence | undefined = body.tasteIntelligence || undefined;
 
     // Load authoritative server-side watched history & taste signals for authenticated users
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
             .from("this_or_that_choices")
             .select("category, media_type")
             .eq("user_id", user.id)
+            .eq("media_type", filters.mediaType)
             .order("chosen_at", { ascending: false })
             .limit(30),
           supabase
@@ -76,6 +78,7 @@ export async function POST(req: NextRequest) {
             : Promise.resolve({ data: [] }),
         ]);
 
+        accountExclusion = ctx.exclusionEngine;
         const watchedItems = ctx.libraryItems.filter((i) => i.isWatched);
         viewingHistory.watchedMediaIds = Array.from(
           new Set([
@@ -247,7 +250,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Viewing history is temporarily unavailable. Please retry." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
     }
 
-    const response = await FindMyTypeEngine.execute(filters, viewingHistory, tasteIntelligence);
+    const response = await FindMyTypeEngine.execute(filters, viewingHistory, tasteIntelligence, accountExclusion);
 
     return NextResponse.json(response, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (err: unknown) {

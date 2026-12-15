@@ -80,7 +80,7 @@ export default function HomeUpcomingTVEpisodes({ items }: HomeUpcomingTVEpisodes
                   {item.showTitle} • S{item.seasonNumber} E{item.episodeNumber}
                 </span>
                 <h4 className="font-cinzel text-base font-bold text-[#EDEAE3]">
-                  "{item.episodeTitle}"
+                  &quot;{item.episodeTitle}&quot;
                 </h4>
                 <p className="text-xs text-[#77777F] line-clamp-2 mt-1">
                   {item.synopsis}

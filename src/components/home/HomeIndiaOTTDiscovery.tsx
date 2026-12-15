@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import Image from "next/image";
+import { useState } from "react";
+import useSWR from "swr";
 import Link from "next/link";
-import { Tv, Film, Star, Loader2, ArrowRight, Play, ExternalLink } from "lucide-react";
+import { Loader2, ArrowRight } from "lucide-react";
 import { MediaItem } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
 
@@ -19,27 +19,16 @@ const PROVIDERS = [
 export default function HomeIndiaOTTDiscovery() {
   const [selectedProvider, setSelectedProvider] = useState("all");
   const [mediaType, setMediaType] = useState<"movie" | "tv">("movie");
-  const [items, setItems] = useState<MediaItem[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchOTT = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/media/india-ott?provider=${selectedProvider}&type=${mediaType}`);
-      if (res.ok) {
-        const data = await res.json();
-        setItems(data.items || []);
-      }
-    } catch (err) {
-      console.error("Failed to load India OTT titles:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedProvider, mediaType]);
-
-  useEffect(() => {
-    fetchOTT();
-  }, [fetchOTT]);
+  const { data: items = [], isLoading: loading } = useSWR(
+    `/api/media/india-ott?provider=${selectedProvider}&type=${mediaType}`,
+    async (url: string): Promise<MediaItem[]> => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error("Streaming catalogue unavailable");
+      const data = await response.json();
+      return (data.items ?? []).filter((item: MediaItem) => item.type === mediaType);
+    },
+    { keepPreviousData: false, shouldRetryOnError: false }
+  );
 
   return (
     <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-6">

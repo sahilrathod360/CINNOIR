@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { fetchPublicWithCache } from "@/lib/publicCatalogCache";
+import useSWR from "swr";
 import Image from "next/image";
 import { Loader2, Tv, ExternalLink, Globe } from "lucide-react";
 import { StreamingAvailability, WatchmodeSourceItem } from "@/types";
@@ -25,9 +26,6 @@ const REGION_OPTIONS = [
   { code: "DE", label: "Germany" },
 ];
 
-// Client-side cache to eliminate duplicate network requests for the same media & country
-const clientWatchmodeCache = new Map<string, StreamingAvailability>();
-
 function ProviderLogo({ logoUrl, name }: { logoUrl?: string; name: string }) {
   const [hasError, setHasError] = useState(false);
 
@@ -41,7 +39,8 @@ function ProviderLogo({ logoUrl, name }: { logoUrl?: string; name: string }) {
 
   return (
     <div className="relative w-7 h-7 rounded-lg overflow-hidden shrink-0 bg-[#17171B] border border-white/5">
-      <img
+      <Image
+        unoptimized
         src={logoUrl}
         alt={name}
         width={28}
@@ -56,62 +55,17 @@ function ProviderLogo({ logoUrl, name }: { logoUrl?: string; name: string }) {
 
 export default function WatchProviderPanel({ mediaId, type, imdbId, title }: WatchProviderPanelProps) {
   const [country, setCountry] = useState("IN");
-  const [availability, setAvailability] = useState<StreamingAvailability | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const cacheKey = `${mediaId}-${type}-${country}`;
-    const cached = clientWatchmodeCache.get(cacheKey);
-    if (cached) {
-      setAvailability(cached);
-      setIsLoading(false);
-      setError("");
-      return;
-    }
-
-    const controller = new AbortController();
-    setIsLoading(true);
-    setError("");
-
-    async function fetchProviders() {
-      try {
-        const queryParams = new URLSearchParams({
-          type,
-          region: country,
-        });
-        if (imdbId) queryParams.set("imdbId", imdbId);
-
-        const url = `/api/media/watch-providers/${mediaId}?${queryParams.toString()}`;
-        const { data } = await fetchPublicWithCache<StreamingAvailability>(
-          `providers:${type}:${mediaId}:${country}`,
-          url,
-          "calendar",
-          controller.signal
-        );
-        clientWatchmodeCache.set(cacheKey, data);
-        if (!controller.signal.aborted) {
-          setAvailability(data);
-        }
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : "Provider data unavailable");
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    if (mediaId) {
-      fetchProviders();
-    }
-
-    return () => {
-      controller.abort();
-    };
-  }, [country, mediaId, type, imdbId]);
+  const query = new URLSearchParams({ type, region: country });
+  if (imdbId) query.set("imdbId", imdbId);
+  const url = mediaId ? `/api/media/watch-providers/${mediaId}?${query}` : null;
+  const { data: availability, isLoading, error: failure } = useSWR(
+    url,
+    async (key: string) => (await fetchPublicWithCache<StreamingAvailability>(
+      "providers:" + key, key, "calendar"
+    )).data,
+    { keepPreviousData: false, shouldRetryOnError: false }
+  );
+  const error = failure ? "Provider data unavailable" : "";
 
   const streamList = availability?.stream || [];
   const rentList = availability?.rent || [];

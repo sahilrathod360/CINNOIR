@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -58,12 +58,20 @@ interface SuggestedFriend {
 }
 
 export default function ProfileFriendsTab() {
+  const viewer = useCinnoirStore(state => state.currentUser?.id);
+  return <FriendsContent key={viewer ?? "guest"} />;
+}
+
+function FriendsContent() {
   const { currentUser, showToast } = useCinnoirStore();
+  const viewerId = currentUser?.id;
+  const searchVersion = useRef(0);
+  const comparisonVersion = useRef(0);
 
   const [friends, setFriends] = useState<FriendProfile[]>([]);
   const [incoming, setIncoming] = useState<FriendRequestItem[]>([]);
   const [outgoing, setOutgoing] = useState<FriendRequestItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(Boolean(viewerId));
   const [migrationRequired, setMigrationRequired] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -96,75 +104,68 @@ export default function ProfileFriendsTab() {
   } | null>(null);
 
   const handleCompareTaste = async (friendId: string) => {
+    const version = ++comparisonVersion.current;
+    setCompatData(null);
     setCompatLoading(true);
     setCompatError("");
     try {
-      const res = await fetch(`/api/social/compatibility?friendId=${encodeURIComponent(friendId)}`);
+      const res = await fetch(`/api/social/compatibility?friendId=${encodeURIComponent(friendId)}`, { cache: "no-store", signal: AbortSignal.timeout(15000) });
       const d = await res.json();
+      if (version !== comparisonVersion.current) return;
       if (!res.ok) {
         throw new Error(d?.error || "Could not load compatibility.");
       }
       setCompatData(d);
     } catch (err) {
+      if (version !== comparisonVersion.current) return;
       setCompatError(err instanceof Error ? err.message : "Could not compare taste.");
       setCompatData(null);
     } finally {
-      setCompatLoading(false);
+      if (version === comparisonVersion.current) setCompatLoading(false);
     }
   };
 
-  const loadFriendsData = useCallback(async () => {
-    if (!currentUser) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const [res, sugRes] = await Promise.all([
-        fetch("/api/social/friends"),
-        fetch("/api/social/suggestions"),
-      ]);
-      if (res.ok) {
-        const data = await res.json();
-        setFriends(data.friends || []);
-        setIncoming(data.incomingRequests || []);
-        setOutgoing(data.outgoingRequests || []);
-        setMigrationRequired(Boolean(data.migrationRequired));
-      }
-      if (sugRes.ok) {
-        const sData = await sugRes.json();
-        setSuggestions(sData.suggestions || []);
-        setSuggestionsMessage(sData.message || null);
-      }
-    } catch {
-      // Ignore transient error
-    } finally {
-      setIsLoading(false);
-    }
-  }, [currentUser]);
-
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    void loadFriendsData();
-  }, [loadFriendsData]);
+    if (!viewerId) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    const read = async (url: string) => {
+      const response = await fetch(url, { signal, cache: "no-store" });
+      if (!response.ok) throw new Error("Social data unavailable");
+      return response.json();
+    };
+    void read("/api/social/friends").then(data => {
+      if (controller.signal.aborted) return;
+      setFriends(data.friends || []);
+      setIncoming(data.incomingRequests || []);
+      setOutgoing(data.outgoingRequests || []);
+      setMigrationRequired(Boolean(data.migrationRequired));
+    }).catch(() => {
+      if (!controller.signal.aborted) showToast("Network Error", "Could not refresh friends.", "crimson");
+    }).finally(() => {
+      if (!controller.signal.aborted) setIsLoading(false);
+    });
+    void read("/api/social/suggestions").then(data => {
+      if (controller.signal.aborted) return;
+      setSuggestions(data.suggestions || []);
+      setSuggestionsMessage(data.message || null);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [viewerId, revision, showToast]);
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) {
-      setSearchResults([]);
-      setHasMoreUsers(false);
-      setIsSearching(false);
-      return;
-    }
-
-    setIsSearching(true);
-    setSearchError(null);
+    if (trimmed.length < 2) return;
+    const version = searchVersion.current;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/social/search?q=${encodeURIComponent(trimmed)}&limit=15&offset=0`, {
-          signal: controller.signal,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
         });
         const data = await res.json();
+        if (version !== searchVersion.current || controller.signal.aborted) return;
         if (res.ok) {
           setSearchResults(data.users || []);
           setHasMoreUsers(Boolean(data.hasMore));
@@ -173,11 +174,11 @@ export default function ProfileFriendsTab() {
           setSearchResults([]);
         }
       } catch (err) {
-        if ((err as Error)?.name !== "AbortError") {
+        if (version === searchVersion.current && (err as Error)?.name !== "AbortError") {
           setSearchError("Network error while searching users.");
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (version === searchVersion.current && !controller.signal.aborted) {
           setIsSearching(false);
         }
       }
@@ -192,18 +193,23 @@ export default function ProfileFriendsTab() {
   const loadMoreSearch = async () => {
     const trimmed = searchQuery.trim();
     if (trimmed.length < 2 || isSearching) return;
+    const version = searchVersion.current;
     setIsSearching(true);
     try {
       const res = await fetch(
-        `/api/social/search?q=${encodeURIComponent(trimmed)}&limit=15&offset=${searchResults.length}`
+        `/api/social/search?q=${encodeURIComponent(trimmed)}&limit=15&offset=${searchResults.length}`,
+        { signal: AbortSignal.timeout(12000), cache: "no-store" }
       );
       if (res.ok) {
         const data = await res.json();
+        if (version !== searchVersion.current) return;
         setSearchResults((prev) => [...prev, ...(data.users || [])]);
         setHasMoreUsers(Boolean(data.hasMore));
       }
+    } catch {
+      if (version === searchVersion.current) setSearchError("Network error while searching users.");
     } finally {
-      setIsSearching(false);
+      if (version === searchVersion.current) setIsSearching(false);
     }
   };
 
@@ -237,7 +243,7 @@ export default function ProfileFriendsTab() {
         remove_friend: "Removed from your friends list.",
       };
       showToast("Social Circle Updated", labels[payload.action] || "Updated", "gold");
-      await loadFriendsData();
+      setRevision(n => n + 1);
     } catch {
       showToast("Network Error", "Could not connect to server.", "crimson");
     } finally {
@@ -278,7 +284,14 @@ export default function ProfileFriendsTab() {
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              searchVersion.current++;
+              setSearchResults([]);
+              setHasMoreUsers(false);
+              setSearchError(null);
+              setIsSearching(e.target.value.trim().length >= 2);
+              setSearchQuery(e.target.value);
+            }}
             placeholder="Search cinephiles by @username or name (min. 2 chars)..."
             className="w-full pl-11 pr-10 py-2.5 rounded-xl bg-[#09090B] border border-white/10 text-xs sm:text-sm text-[#EDEAE3] placeholder-[#77777F] focus:outline-none focus:border-[#C5A46D]"
           />

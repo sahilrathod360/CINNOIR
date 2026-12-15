@@ -40,8 +40,11 @@ const ONBOARDING_GENRES = [
   "Comedy",
 ];
 
-export default function AuthModal({
-  isOpen,
+export default function AuthModal(props: AuthModalProps) {
+  return props.isOpen ? <AuthForm key={props.defaultMode} {...props} /> : null;
+}
+
+function AuthForm({
   onClose,
   defaultMode = "login",
 }: AuthModalProps) {
@@ -73,50 +76,37 @@ export default function AuthModal({
 
   const { showToast, checkAuth, updateProfile, updateSettings } = useCinnoirStore();
 
-  useEffect(() => {
-    if (isOpen && mode === "onboarding") return;
-    if (isOpen) {
-      setMode(defaultMode);
-      setErrorMessage(null);
-      setRecoverSent(false);
-    }
-  }, [isOpen, defaultMode]);
 
   useEffect(() => {
     if (mode !== "onboarding" || onboardingStep !== 1) return;
     const clean = username.trim().toLowerCase();
-    if (clean.length < 3) {
-      setUsernameAvailable(null);
-      return;
-    }
+    if (clean.length < 3) return;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/profiles/check-username?username=${encodeURIComponent(clean)}`)
+      fetch(`/api/profiles/check-username?username=${encodeURIComponent(clean)}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (typeof d?.available === "boolean") setUsernameAvailable(d.available);
+          if (!controller.signal.aborted && typeof d?.available === "boolean") setUsernameAvailable(d.available);
         })
         .catch(() => {});
     }, 300);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [username, mode, onboardingStep]);
 
   useEffect(() => {
     if (mode !== "onboarding" || onboardingStep !== 3) return;
     const q = favSearchQuery.trim();
-    if (q.length < 2) {
-      setFavSearchResults([]);
-      return;
-    }
+    if (q.length < 2) return;
     const controller = new AbortController();
-    setFavSearching(true);
     const timer = setTimeout(() => {
+      setFavSearching(true);
       fetch(`/api/media/search?query=${encodeURIComponent(q)}&type=all`, {
-        signal: controller.signal,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           const list = Array.isArray(d?.results) ? d.results.slice(0, 8) : [];
-          setFavSearchResults(list);
+          if (!controller.signal.aborted) setFavSearchResults(list);
         })
         .catch(() => {})
         .finally(() => {
@@ -128,8 +118,6 @@ export default function AuthModal({
       controller.abort();
     };
   }, [favSearchQuery, mode, onboardingStep]);
-
-  if (!isOpen) return null;
 
   const handleResendConfirmation = async () => {
     if (!email) {
@@ -215,7 +203,7 @@ export default function AuthModal({
         return;
       }
 
-      await checkAuth();
+      await checkAuth(true);
 
       if (mode === "signup") {
         setOnboardingStep(1);
@@ -376,7 +364,7 @@ export default function AuthModal({
                       id="onb-username"
                       type="text"
                       value={username}
-                      onChange={(e) => setUsername(e.target.value)}
+                      onChange={(e) => { setUsernameAvailable(null); setUsername(e.target.value); }}
                       className="w-full px-3 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7]"
                     />
                     {usernameAvailable === false && (
@@ -448,7 +436,7 @@ export default function AuthModal({
                       <label className="text-xs text-[#92979E] block">Primary Interest</label>
                       <select
                         value={preferredFormat}
-                        onChange={(e) => setPreferredFormat(e.target.value as any)}
+                        onChange={(e) => setPreferredFormat(e.target.value as typeof preferredFormat)}
                         className="w-full px-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
                       >
                         <option value="all">Movies &amp; TV</option>
@@ -470,7 +458,7 @@ export default function AuthModal({
                     <input
                       type="text"
                       value={favSearchQuery}
-                      onChange={(e) => setFavSearchQuery(e.target.value)}
+                      onChange={(e) => { setFavSearching(false); setFavSearchResults([]); setFavSearchQuery(e.target.value); }}
                       placeholder="Search movies or TV shows..."
                       className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
                     />
@@ -529,7 +517,7 @@ export default function AuthModal({
                 {onboardingStep > 1 ? (
                   <button
                     type="button"
-                    onClick={() => setOnboardingStep((s) => (s - 1) as any)}
+                    onClick={() => setOnboardingStep((step) => step === 4 ? 3 : step === 3 ? 2 : 1)}
                     className="px-3 py-2 text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
                   >
                     Back
@@ -540,7 +528,7 @@ export default function AuthModal({
                 {onboardingStep < 4 ? (
                   <button
                     type="button"
-                    onClick={() => setOnboardingStep((s) => (s + 1) as any)}
+                    onClick={() => setOnboardingStep((step) => step === 1 ? 2 : step === 2 ? 3 : 4)}
                     className="px-4 py-2 rounded-lg bg-[#791B24] hover:bg-[#8E202B] text-white text-xs font-semibold cursor-pointer"
                   >
                     Continue
@@ -637,7 +625,7 @@ export default function AuthModal({
                             required
                             autoComplete="username"
                             value={username}
-                            onChange={(e) => setUsername(e.target.value)}
+                            onChange={(e) => { setUsernameAvailable(null); setUsername(e.target.value); }}
                             placeholder="cinephile"
                             className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#08090A] border border-white/[0.08] text-sm text-[#E4E5E7] focus:outline-none focus:border-white/25"
                           />

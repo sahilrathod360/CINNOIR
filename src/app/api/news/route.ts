@@ -33,8 +33,11 @@ export async function GET(req: NextRequest) {
     });
 
     return NextResponse.json(data, {
+      status: data.allSourcesFailed ? 503 : 200,
       headers: {
-        "Cache-Control": "public, s-maxage=600, stale-while-revalidate=1200",
+        "Cache-Control": data.allSourcesFailed
+          ? "no-store"
+          : "public, s-maxage=600, stale-while-revalidate=1200",
       },
     });
   } catch (err) {

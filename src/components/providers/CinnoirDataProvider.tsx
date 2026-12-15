@@ -22,13 +22,17 @@ export async function swrJsonFetcher<T>(url: string): Promise<T> {
 
 export async function clearPrivateSwrCache(): Promise<void> {
   await mutate(
-    (key) =>
-      typeof key === "string" &&
-      (key.startsWith("/api/user/") ||
-        key.startsWith("/api/profiles/") ||
-        key.startsWith("/api/notifications") ||
-        key.startsWith("/api/social/") ||
-        key.startsWith("/api/media/find-my-type")),
+    (key) => {
+      const url = Array.isArray(key) ? key[0] : key;
+      return typeof url === "string" &&
+        (url.startsWith("/api/user/") ||
+          url.startsWith("/api/profiles/") ||
+          url.startsWith("/api/notifications") ||
+          url.startsWith("/api/social/") ||
+          url.startsWith("/api/media/find-my-type") ||
+          url.startsWith("/api/ai/chat") ||
+          url.startsWith("home-personalized:"));
+    },
     undefined,
     { revalidate: false }
   );

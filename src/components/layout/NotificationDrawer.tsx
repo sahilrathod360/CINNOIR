@@ -98,54 +98,52 @@ export default function NotificationDrawer() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [filterTab, setFilterTab] = useState<"all" | "unread">("all");
 
-  const fetchNotifications = useCallback(
-    async (offset = 0, append = false) => {
-      if (!currentUser) return;
-      try {
-        const res = await fetch(`/api/notifications?limit=20&offset=${offset}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data.notifications)) {
-          const mapped = data.notifications.map(mapDbNotification);
-          if (append) {
-            const existingIds = new Set(useCinnoirStore.getState().notifications.map((n) => n.id));
-            const merged = [
-              ...useCinnoirStore.getState().notifications,
-              ...mapped.filter((m: NotificationItem) => !existingIds.has(m.id)),
-            ];
-            setNotifications(merged);
-          } else {
-            setNotifications(mapped);
-          }
-          setHasMore(Boolean(data.hasMore));
-        }
-      } catch {
-        // Ignore transient network errors
-      }
-    },
-    [currentUser, setNotifications]
-  );
+  const viewer = currentUser?.id;
+  const pending = useRef(new Map<number, Promise<void>>());
+  const fetchNotifications = useCallback((offset = 0, append = false) => {
+    if (!viewer) return Promise.resolve();
+    const previous = pending.current.get(offset);
+    if (previous) return previous;
+    const request = fetch(`/api/notifications?limit=20&offset=${offset}`, {
+      cache: "no-store", signal: AbortSignal.timeout(12000),
+    }).then(res => res.ok ? res.json() : null).then(data => {
+      const state = useCinnoirStore.getState();
+      if (state.currentUser?.id !== viewer || !Array.isArray(data?.notifications)) return;
+      if (pending.current.get(offset) !== request) return;
+      const mapped: NotificationItem[] = data.notifications.map(mapDbNotification);
+      const seen = new Set(state.notifications.map(n => n.id));
+      setNotifications(append
+        ? [...state.notifications, ...mapped.filter(item => !seen.has(item.id))]
+        : mapped);
+      setHasMore(Boolean(data.hasMore));
+    }).catch(() => {}).finally(() => {
+      if (pending.current.get(offset) === request) pending.current.delete(offset);
+    });
+    pending.current.set(offset, request);
+    return request;
+  }, [viewer, setNotifications]);
 
   useEffect(() => {
-    if (!currentUser?.id) return;
+    if (!viewer) return;
+    const requests = pending.current;
     void fetchNotifications(0, false);
 
     let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
     try {
       const supabase = createClient();
       channel = supabase
-        .channel(`notifications:${currentUser.id}`)
+        .channel(`notifications:${viewer}`)
         .on(
           "postgres_changes",
           {
             event: "INSERT",
             schema: "public",
             table: "notifications",
-            filter: `user_id=eq.${currentUser.id}`,
+            filter: `user_id=eq.${viewer}`,
           },
           (payload) => {
             const row = payload.new as DbNotificationRow;
-            if (row?.id) {
+            if (row?.id && useCinnoirStore.getState().currentUser?.id === viewer) {
               const item = mapDbNotification(row);
               upsertNotification(item);
               showToast(item.title, item.message, "gold");
@@ -164,6 +162,7 @@ export default function NotificationDrawer() {
     }, 45_000);
 
     return () => {
+      requests.clear();
       clearInterval(pollInterval);
       if (channel) {
         try {
@@ -174,7 +173,7 @@ export default function NotificationDrawer() {
         }
       }
     };
-  }, [currentUser?.id, fetchNotifications, upsertNotification, showToast]);
+  }, [viewer, fetchNotifications, upsertNotification, showToast]);
 
   useEffect(() => {
     if (isNotificationsOpen && currentUser?.id) {

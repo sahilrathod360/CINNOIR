@@ -40,7 +40,12 @@ interface CinematicChatAssistantProps {
   onConversationIdChange?: (id: string | null) => void;
 }
 
-export default function CinematicChatAssistant({
+export default function CinematicChatAssistant(props: CinematicChatAssistantProps) {
+  const viewer = useCinnoirStore(state => state.currentUser?.id);
+  return <ChatSession key={JSON.stringify([viewer, props.externalConversationId])} {...props} />;
+}
+
+function ChatSession({
   externalConversationId,
   onConversationIdChange,
 }: CinematicChatAssistantProps) {
@@ -58,46 +63,34 @@ export default function CinematicChatAssistant({
 
   const endRef = useRef<HTMLDivElement>(null);
 
-  // Sync external conversation selection
+  const pending = useRef<AbortController | null>(null);
+  const viewerId = currentUser?.id;
   useEffect(() => {
-    if (externalConversationId === undefined) return;
-    setConversationId(externalConversationId);
-    if (!externalConversationId) {
-      setMessages([]);
-      return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    async function restore() {
+      if (!viewerId || externalConversationId === null) return;
+      let id = externalConversationId;
+      if (id === undefined) {
+        const list = await fetch("/api/ai/chat", { signal, cache: "no-store" });
+        if (!list.ok) return;
+        id = (await list.json()).conversations?.[0]?.id;
+      }
+      if (!id || signal.aborted) return;
+      const res = await fetch(`/api/ai/chat?conversationId=${encodeURIComponent(id)}`, { signal, cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!signal.aborted && Array.isArray(data.messages)) {
+        setConversationId(id);
+        setMessages(data.messages);
+      }
     }
-    if (currentUser) {
-      fetch(`/api/ai/chat?conversationId=${encodeURIComponent(externalConversationId)}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (Array.isArray(data?.messages)) {
-            setMessages(data.messages);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [externalConversationId, currentUser]);
-
-  // Load most recent conversation if no external ID is controlled
-  useEffect(() => {
-    if (!currentUser || externalConversationId !== undefined) return;
-    fetch("/api/ai/chat")
-      .then((res) => (res.ok ? res.json() : null))
-      .then(async (data) => {
-        if (data?.conversations && data.conversations.length > 0) {
-          const latestId = data.conversations[0].id;
-          setConversationId(latestId);
-          const convRes = await fetch(`/api/ai/chat?conversationId=${latestId}`);
-          if (convRes.ok) {
-            const convData = await convRes.json();
-            if (Array.isArray(convData.messages) && convData.messages.length > 0) {
-              setMessages(convData.messages);
-            }
-          }
-        }
-      })
-      .catch(() => {});
-  }, [currentUser, externalConversationId]);
+    void restore().catch(() => {
+      if (!controller.signal.aborted) setErrorMsg("Could not load this conversation.");
+    });
+    return () => pending.current?.abort();
+  }, [viewerId, externalConversationId]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -106,12 +99,15 @@ export default function CinematicChatAssistant({
   const sendMessage = async (textOverride?: string) => {
     const query = (textOverride ?? input).trim();
     if (!query || isLoading) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
 
     setErrorMsg(null);
     if (!textOverride) setInput("");
 
     const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
+      id: `u-${crypto.randomUUID()}`,
       role: "user",
       content: query,
     };
@@ -130,6 +126,7 @@ export default function CinematicChatAssistant({
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(55000)]),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: query,
@@ -143,6 +140,7 @@ export default function CinematicChatAssistant({
       });
 
       const data = await res.json();
+      if (controller.signal.aborted) return;
       if (!res.ok) {
         throw new Error(data.error || "AI assistant failed to respond.");
       }
@@ -159,7 +157,7 @@ export default function CinematicChatAssistant({
       }
 
       const assistantMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
+        id: `a-${crypto.randomUUID()}`,
         role: "assistant",
         content: data.reply,
         provider: data.provider,
@@ -168,13 +166,16 @@ export default function CinematicChatAssistant({
 
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to reach AI concierge.");
+      if (!controller.signal.aborted) setErrorMsg(err instanceof Error ? err.message : "Failed to reach AI concierge.");
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   };
 
   const handleNewChat = () => {
+    pending.current?.abort();
+    setIsLoading(false);
+    setLastRecQuery("");
     setConversationId(null);
     onConversationIdChange?.(null);
     setMessages([]);

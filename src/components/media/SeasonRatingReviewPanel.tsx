@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Star,
@@ -64,7 +64,14 @@ interface SeasonRatingReviewPanelProps {
   totalEpisodeCount: number;
 }
 
-export default function SeasonRatingReviewPanel({
+export default function SeasonRatingReviewPanel(props: SeasonRatingReviewPanelProps) {
+  const viewer = useCinnoirStore(state => state.currentUser?.id);
+  if (!props.activeSeason) return null;
+  const identity = JSON.stringify([viewer, props.tvTmdbId, props.activeSeason.seasonNumber]);
+  return <SeasonPanel key={identity} {...props} />;
+}
+
+function SeasonPanel({
   tvTmdbId,
   showTitle,
   overallSeriesRating,
@@ -80,8 +87,8 @@ export default function SeasonRatingReviewPanel({
   const [migrationPending, setMigrationPending] = useState(false);
 
   // Active season rating form state
-  const [ratingInput, setRatingInput] = useState<number>(0);
-  const [watchedDateInput, setWatchedDateInput] = useState<string>("");
+  const [ratingDraft, setRatingInput] = useState<number | null>(null);
+  const [dateDraft, setWatchedDateInput] = useState<string | null>(null);
   const [isSavingRating, setIsSavingRating] = useState(false);
 
   // Season review form state
@@ -99,39 +106,31 @@ export default function SeasonRatingReviewPanel({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState("");
 
-  const loadData = useCallback(async () => {
-    if (!tvTmdbId) return;
-    try {
-      const [rRes, revRes] = await Promise.all([
-        currentUser ? fetch(`/api/user/season-ratings?show=${tvTmdbId}`) : Promise.resolve(null),
-        fetch(`/api/user/season-reviews?show=${tvTmdbId}&season=${seasonNum}`),
-      ]);
-
-      if (rRes && rRes.ok) {
-        const rData = await rRes.json();
-        if (rData.migrationRequired) setMigrationPending(true);
-        setSeasonRatings(rData.ratings || []);
-      }
-      if (revRes.ok) {
-        const revData = await revRes.json();
-        if (revData.migrationRequired) setMigrationPending(true);
-        setSeasonReviews(revData.reviews || []);
-      }
-    } catch {
-      // Graceful fallback
+  const viewerId = currentUser?.id;
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    async function read(url: string) {
+      const res = await fetch(url, { signal, cache: "no-store" });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return signal.aborted ? null : data;
     }
-  }, [tvTmdbId, seasonNum, currentUser]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  // Sync active season rating inputs when season changes or ratings load
-  useEffect(() => {
-    const found = seasonRatings.find((r) => r.season_number === seasonNum);
-    setRatingInput(found?.rating ? Number(found.rating) : 0);
-    setWatchedDateInput(found?.watched_date || "");
-  }, [seasonNum, seasonRatings]);
+    if (viewerId) {
+      void read(`/api/user/season-ratings?show=${tvTmdbId}`).then(data => {
+        if (!data) return;
+        if (data.migrationRequired) setMigrationPending(true);
+        setSeasonRatings(data.ratings || []);
+      }).catch(() => {});
+    }
+    void read(`/api/user/season-reviews?show=${tvTmdbId}&season=${seasonNum}`).then(data => {
+      if (!data) return;
+      if (data.migrationRequired) setMigrationPending(true);
+      setSeasonReviews(data.reviews || []);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [tvTmdbId, seasonNum, viewerId, revision]);
 
   const ratedValues = seasonRatings
     .map((r) => Number(r.rating))
@@ -142,6 +141,8 @@ export default function SeasonRatingReviewPanel({
       : null;
 
   const existingSeasonRating = seasonRatings.find((r) => r.season_number === seasonNum);
+  const ratingInput = ratingDraft ?? Number(existingSeasonRating?.rating ?? 0);
+  const watchedDateInput = dateDraft ?? existingSeasonRating?.watched_date ?? "";
 
   const handleSaveSeasonRating = async (nextRating: number, nextDate: string) => {
     if (!currentUser) {
@@ -162,12 +163,18 @@ export default function SeasonRatingReviewPanel({
       });
       const data = await res.json();
       if (!res.ok) {
+        setRatingInput(null);
+        setWatchedDateInput(null);
         if (data.migrationRequired) setMigrationPending(true);
         showToast("Season Rating Unavailable", data.error || "Could not save season rating.", "crimson");
         return;
       }
       showToast("Season Rating Saved", `${showTitle} · Season ${seasonNum}`, "gold");
-      await loadData();
+      setRevision(n => n + 1);
+    } catch {
+      setRatingInput(null);
+      setWatchedDateInput(null);
+      showToast("Season Rating Unavailable", "Could not save season rating.", "crimson");
     } finally {
       setIsSavingRating(false);
     }
@@ -184,7 +191,7 @@ export default function SeasonRatingReviewPanel({
         setRatingInput(0);
         setWatchedDateInput("");
         showToast("Season Rating Removed", undefined, "default");
-        await loadData();
+        setRevision(n => n + 1);
       }
     } finally {
       setIsSavingRating(false);
@@ -233,7 +240,7 @@ export default function SeasonRatingReviewPanel({
       setReviewText("");
       setContainsSpoilers(false);
       showToast("Season Review Saved", `${showTitle} · Season ${seasonNum}`, "gold");
-      await loadData();
+      setRevision(n => n + 1);
     } finally {
       setIsSavingReview(false);
     }
@@ -245,7 +252,7 @@ export default function SeasonRatingReviewPanel({
     });
     if (res.ok) {
       showToast("Season Review Deleted", undefined, "default");
-      await loadData();
+      setRevision(n => n + 1);
     }
   };
 

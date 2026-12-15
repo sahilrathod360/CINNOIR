@@ -25,31 +25,32 @@ interface FriendTitleActivityItem {
 
 export default function FriendsTitleActivity({ mediaId }: { mediaId: string }) {
   const { currentUser, userRatings } = useCinnoirStore();
-  const [friendsActivity, setFriendsActivity] = useState<FriendTitleActivityItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const activityKey = currentUser && mediaId ? JSON.stringify([currentUser.id, mediaId]) : null;
+  const [activity, setActivity] = useState<{ key: string; items: FriendTitleActivityItem[] } | null>(null);
+  const friendsActivity = activity?.key === activityKey ? activity?.items ?? [] : [];
+  const loading = Boolean(activityKey && activity?.key !== activityKey);
 
   const localRating = userRatings[mediaId]?.rating;
 
   useEffect(() => {
-    if (!currentUser || !mediaId) return;
-    let active = true;
-    setLoading(true);
-    fetch(`/api/social/title-activity?mediaId=${encodeURIComponent(mediaId)}`)
+    if (!activityKey) return;
+    const controller = new AbortController();
+    fetch(`/api/social/title-activity?mediaId=${encodeURIComponent(mediaId)}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && data?.friendsActivity) {
-          setFriendsActivity(data.friendsActivity);
+        if (!controller.signal.aborted) {
+          setActivity({ key: activityKey, items: Array.isArray(data?.friendsActivity) ? data.friendsActivity : [] });
         }
       })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) setActivity({ key: activityKey, items: [] });
       });
 
-    return () => {
-      active = false;
-    };
-  }, [currentUser, mediaId]);
+    return () => controller.abort();
+  }, [activityKey, mediaId]);
 
   if (!currentUser) return null;
 

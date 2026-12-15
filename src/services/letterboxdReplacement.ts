@@ -476,6 +476,13 @@ export async function prepareLetterboxdReplacementDataset(params: {
   const letterboxdOwnedItems = finalLibraryItems.filter(
     (i) => i.importSource === "letterboxd"
   );
+  if (letterboxdOwnedItems.length === 0) {
+    throw new LetterboxdImportError(
+      "Every title in this archive is already protected by a manual library record. No changes were made.",
+      409,
+      "NO_REPLACEABLE_ITEMS"
+    );
+  }
 
   const p_library_items = letterboxdOwnedItems.map((item) => ({
     media_id: item.mediaId,
@@ -514,7 +521,7 @@ export async function prepareLetterboxdReplacementDataset(params: {
     .filter((i) => typeof i.rating === "number" && i.rating > 0)
     .map((item) => ({
       media_id: item.mediaId,
-      rating: Math.min(5, Math.max(1, Math.round(item.rating as number))),
+      rating: item.rating,
       rated_at: item.watchedDate
         ? new Date(item.watchedDate).toISOString()
         : new Date().toISOString(),
@@ -524,7 +531,7 @@ export async function prepareLetterboxdReplacementDataset(params: {
     .filter((i) => i.reviewText && i.reviewText.trim().length >= 3)
     .map((item) => ({
       media_id: item.mediaId,
-      rating: Math.min(5, Math.max(1, Math.round(item.rating || 5))),
+      rating: item.rating ?? 5,
       review_text: item.reviewText!.trim(),
       created_at: item.watchedDate
         ? new Date(item.watchedDate).toISOString()

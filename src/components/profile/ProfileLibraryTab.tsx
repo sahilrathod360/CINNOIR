@@ -579,18 +579,18 @@ export default function ProfileLibraryTab({
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 min-w-0 max-w-full">
           {/* Status Category Pills */}
           <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#17171B] border border-white/8 overflow-x-auto no-scrollbar max-w-full min-w-0">
-            {[
+            {([
               { id: "watched", label: `Watched (${stats.totalWatched})` },
               { id: "all", label: `All (${stats.totalItems})` },
               { id: "reviews", label: `Reviews (${stats.totalReviews})` },
               { id: "watchlist", label: `Watchlist (${stats.totalWatchlist})` },
               { id: "favorites", label: `Favorites (${stats.totalFavorites})` },
               { id: "liked", label: `Liked (${stats.totalLiked})` },
-            ].map((cat) => (
+            ] as const).map((cat) => (
               <button
                 key={cat.id}
                 onClick={() => {
-                  setStatusFilter(cat.id as any);
+                  setStatusFilter(cat.id);
                   setPage(1);
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
@@ -808,7 +808,7 @@ export default function ProfileLibraryTab({
             aria-label="Sort library"
             value={`${sortBy}-${sortOrder}`}
             onChange={(e) => {
-              const [sb, so] = e.target.value.split("-") as [any, any];
+              const [sb, so] = e.target.value.split("-") as [typeof sortBy, typeof sortOrder];
               setSortBy(sb);
               setSortOrder(so);
               setPage(1);

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { MOVIE_GENRES, TV_GENRES } from "@/services/mediaFilters";
 
+import type { TMDBMovieDTO, TMDBTVShowDTO } from "@/services/tmdb";
+
 export const dynamic = "force-dynamic";
 
 export type CalendarEventKind =
@@ -126,7 +128,7 @@ export async function GET(req: NextRequest) {
 
     // Fetch monthly Theatrical releases, monthly OTT/Digital movie releases, and TV streaming/airing releases in parallel
     const [theatricalRes, ottMoviesRes, tvAirRes] = await Promise.all([
-      tmdbGet<{ results?: any[] }>("/discover/movie", {
+      tmdbGet<{ results?: TMDBMovieDTO[] }>("/discover/movie", {
         region,
         with_release_type: 3,
         "release_date.gte": monthStart,
@@ -134,7 +136,7 @@ export async function GET(req: NextRequest) {
         sort_by: "popularity.desc",
         page: 1,
       }),
-      tmdbGet<{ results?: any[] }>("/discover/movie", {
+      tmdbGet<{ results?: TMDBMovieDTO[] }>("/discover/movie", {
         watch_region: region,
         with_watch_monetization_types: "flatrate|free|ads",
         with_release_type: 4,
@@ -143,7 +145,7 @@ export async function GET(req: NextRequest) {
         sort_by: "popularity.desc",
         page: 1,
       }),
-      tmdbGet<{ results?: any[] }>("/discover/tv", {
+      tmdbGet<{ results?: TMDBTVShowDTO[] }>("/discover/tv", {
         watch_region: region,
         with_watch_monetization_types: "flatrate|free|ads",
         "air_date.gte": monthStart,

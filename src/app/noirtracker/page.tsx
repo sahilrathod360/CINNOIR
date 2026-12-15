@@ -27,7 +27,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
-import { MediaItem, TVSeason, TVEpisode, TrackedShowStatus } from "@/types";
+import { MediaItem, TVSeason, TVEpisode } from "@/types";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
 import MediaImage from "@/components/media/MediaImage";
 import { formatReleaseDate } from "@/lib/dateUtils";
@@ -47,12 +47,16 @@ type EpisodeScheduleItem = {
 };
 
 export default function NoirTrackerPage() {
+  const viewer = useCinnoirStore(state => state.currentUser?.id);
+  return <TrackerSession key={viewer ?? "guest"} viewer={viewer} />;
+}
+
+function TrackerSession({ viewer }: { viewer?: string }) {
   const {
     trackedShows,
     trackedMovies,
     toggleEpisodeWatched,
     markSeasonWatched,
-    setShowStatus,
     untrackShow,
     trackShow,
     toggleMovieReminder,
@@ -76,116 +80,44 @@ export default function NoirTrackerPage() {
 
   // Upcoming content tracking control
   const [trackUpcomingOnly, setTrackUpcomingOnly] = useState<boolean>(false);
-  const [upcomingSuggestions, setUpcomingSuggestions] = useState<MediaItem[]>([]);
-  const [isLoadingUpcomingSuggestions, setIsLoadingUpcomingSuggestions] = useState<boolean>(false);
-  const [onlyUpcomingMovies, setOnlyUpcomingMovies] = useState<boolean>(true);
-  const [seasonRatingsByShow, setSeasonRatingsByShow] = useState<
-    Record<number, Array<{ season_number: number; rating: number | null }>>
-  >({});
-
-  // Check if an item is pending release (strictly in the future)
-  const isItemUpcoming = (item: MediaItem) => {
-    if (item.releaseStatus === "upcoming") return true;
-    if (!item.releaseDate) return false;
-    const today = new Date().toISOString().split("T")[0];
-    return item.releaseDate >= today;
-  };
-
-  // Load upcoming suggestions when modal opens
+  const [onlyUpcomingMovies, setOnlyUpcomingMovies] = useState(true);
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
-    if (addTrackerModalOpen && upcomingSuggestions.length === 0) {
-      setIsLoadingUpcomingSuggestions(true);
-      fetch("/api/media/category?category=upcoming&type=all")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.results && Array.isArray(data.results)) {
-            setUpcomingSuggestions(data.results);
-          }
-        })
-        .catch((err) => console.warn("Failed loading upcoming suggestions:", err))
-        .finally(() => setIsLoadingUpcomingSuggestions(false));
-    }
-  }, [addTrackerModalOpen, upcomingSuggestions.length]);
+    const update = () => setNow(Date.now());
+    const initial = window.setTimeout(update, 0);
+    const clock = window.setInterval(update, 60000);
+    return () => { window.clearTimeout(initial); window.clearInterval(clock); };
+  }, []);
+  const isItemUpcoming = (item: MediaItem) => item.releaseDate && now !== null
+    ? Date.parse(item.releaseDate) > now : item.releaseStatus === "upcoming";
 
-  // Automatically hydrate full details for tracked shows and movies on page load (at most once per ID)
+  const { data: upcoming, isLoading: isLoadingUpcomingSuggestions } = useSWR<{ results: MediaItem[] }>(
+    addTrackerModalOpen ? "/api/media/category?category=upcoming&type=all" : null
+  );
+  const upcomingSuggestions = upcoming?.results ?? [];
+
+  // checkAuth already reads the tracker into the store. Replaying mutation
+  // actions here sent writes for every saved item on a read-only page visit.
   const hydratedRef = useRef<Set<string>>(new Set());
   const trackedShowKeys = Object.keys(trackedShows).sort().join(",");
   const trackedMovieKeys = Object.keys(trackedMovies).sort().join(",");
-
-  const { data: seasonRatingsSwr } = useSWR<{
-    seasonRatings?: Array<{ tv_tmdb_id: number; season_number: number; rating: number | null }>;
-  }>("/api/user/season-ratings", {
-    revalidateOnFocus: false,
-    dedupingInterval: 20000,
-  });
-
-  const { data: trackerSwr } = useSWR<{
-    trackedShows?: Array<{
-      media_id: string;
-      status: TrackedShowStatus;
-      tracked_at: string;
-      last_watched_at?: string;
-    }>;
-    trackedEpisodes?: Array<{ media_id: string; season_number: number; episode_number: number }>;
-    trackedMovies?: Array<{
-      media_id: string;
-      release_date?: string;
-      release_type?: "theatrical" | "digital" | "festival";
-      reminder_enabled?: boolean;
-      is_watched?: boolean;
-    }>;
-  }>("/api/user/tracker", {
-    revalidateOnFocus: false,
-    dedupingInterval: 20000,
-  });
-
-  useEffect(() => {
-    if (!seasonRatingsSwr?.seasonRatings || !Array.isArray(seasonRatingsSwr.seasonRatings)) return;
-    const grouped: Record<number, Array<{ season_number: number; rating: number | null }>> = {};
-    for (const row of seasonRatingsSwr.seasonRatings) {
-      if (typeof row.tv_tmdb_id !== "number") continue;
-      if (!grouped[row.tv_tmdb_id]) grouped[row.tv_tmdb_id] = [];
-      grouped[row.tv_tmdb_id].push({
-        season_number: row.season_number,
-        rating: row.rating,
-      });
+  type SeasonScore = { tv_tmdb_id: number; season_number: number; rating: number | null };
+  const { data: seasonRatingsSwr } = useSWR<{ ratings: SeasonScore[] }>(
+    viewer ? ["/api/user/season-ratings", viewer] : null,
+    async ([url]: [string, string]) => {
+      const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+      if (!res.ok) throw new Error("Season ratings unavailable");
+      return res.json();
+    },
+    { revalidateOnFocus: true, dedupingInterval: 5000 }
+  );
+  const seasonRatingsByShow = useMemo(() => {
+    const grouped: Record<number, SeasonScore[]> = {};
+    for (const row of seasonRatingsSwr?.ratings ?? []) {
+      (grouped[row.tv_tmdb_id] ??= []).push(row);
     }
-    setSeasonRatingsByShow(grouped);
+    return grouped;
   }, [seasonRatingsSwr]);
-
-  useEffect(() => {
-    const data = trackerSwr;
-    if (!data) return;
-    if (data.trackedShows && Array.isArray(data.trackedShows)) {
-      const episodeMap: Record<string, string[]> = {};
-      if (data.trackedEpisodes && Array.isArray(data.trackedEpisodes)) {
-        data.trackedEpisodes.forEach((ep) => {
-          const epId = `${ep.media_id}-s${ep.season_number}e${ep.episode_number}`;
-          if (!episodeMap[ep.media_id]) episodeMap[ep.media_id] = [];
-          episodeMap[ep.media_id].push(epId);
-        });
-      }
-      data.trackedShows.forEach((s) => {
-        trackShow(s.media_id);
-        if (s.status) setShowStatus(s.media_id, s.status);
-        const eps = episodeMap[s.media_id];
-        if (eps && eps.length > 0) {
-          markSeasonWatched(s.media_id, eps, true);
-        }
-      });
-    }
-    if (data.trackedMovies && Array.isArray(data.trackedMovies)) {
-      data.trackedMovies.forEach((m) => {
-        trackMovie(m.media_id, m.release_date, m.release_type);
-        if (m.reminder_enabled !== undefined && !m.reminder_enabled) {
-          toggleMovieReminder(m.media_id);
-        }
-        if (m.is_watched) {
-          setMovieWatched(m.media_id, true);
-        }
-      });
-    }
-  }, [trackerSwr, trackShow, setShowStatus, markSeasonWatched, trackMovie, toggleMovieReminder, setMovieWatched]);
 
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {
@@ -276,6 +208,8 @@ export default function NoirTrackerPage() {
       setTrackingId(null);
       setAddTrackerModalOpen(false);
       setModalQuery("");
+      setModalResults([]);
+      setIsSearchingModal(false);
     }
   };
 
@@ -344,33 +278,24 @@ export default function NoirTrackerPage() {
     loadSchedule();
   }, []);
 
-  // Live debounced TMDB Search for Modal
   useEffect(() => {
-    if (!modalQuery.trim()) {
-      setModalResults([]);
-      setIsSearchingModal(false);
-      return;
-    }
-
-    setIsSearchingModal(true);
-    const timer = setTimeout(async () => {
+    if (!addTrackerModalOpen || !modalQuery.trim()) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/media/search?query=${encodeURIComponent(modalQuery.trim())}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.results) {
-            setModalResults(data.results);
-          }
-        }
-      } catch (e) {
-        console.warn("Modal search error:", e);
+        const res = await fetch(`/api/media/search?query=${encodeURIComponent(modalQuery.trim())}`, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        });
+        const data = res.ok ? await res.json() : null;
+        if (!controller.signal.aborted) setModalResults(data?.results ?? []);
+      } catch {
+        if (!controller.signal.aborted) setModalResults([]);
       } finally {
-        setIsSearchingModal(false);
+        if (!controller.signal.aborted) setIsSearchingModal(false);
       }
     }, 280);
-
-    return () => clearTimeout(timer);
-  }, [modalQuery]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [modalQuery, addTrackerModalOpen]);
 
   // Collect tracked TV shows
   const trackedShowList = useMemo(() => {
@@ -990,7 +915,7 @@ export default function NoirTrackerPage() {
                 .filter(({ media, record }) => {
                   if (!onlyUpcomingMovies) return true;
                   const target = new Date(record.releaseDate || media.releaseDate || "").getTime();
-                  return !isNaN(target) && target > Date.now();
+                  return now !== null && target > now;
                 })
                 .map(({ media, record }) => (
                 <div
@@ -1194,7 +1119,11 @@ export default function NoirTrackerPage() {
               <input
                 type="text"
                 value={modalQuery}
-                onChange={(e) => setModalQuery(e.target.value)}
+                onChange={(e) => {
+                  setModalResults([]);
+                  setIsSearchingModal(Boolean(e.target.value.trim()));
+                  setModalQuery(e.target.value);
+                }}
                 placeholder={
                   trackUpcomingOnly
                     ? "Search TMDB for upcoming films or series pending release..."

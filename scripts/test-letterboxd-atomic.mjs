@@ -60,9 +60,9 @@ function makePreviousLetterboxdRow(overrides = {}) {
 
 const sampleArchive = {
   watched: [{ name: "Parasite", year: 2019, uri: "https://letterboxd.com/film/parasite-2019/" }],
-  ratings: [{ name: "Parasite", year: 2019, rating: 5, uri: "https://letterboxd.com/film/parasite-2019/" }],
+  ratings: [{ name: "Parasite", year: 2019, rating: 4.5, uri: "https://letterboxd.com/film/parasite-2019/" }],
   diary: [],
-  reviews: [{ name: "Parasite", year: 2019, rating: 5, review: "Sharp social thriller.", uri: "https://letterboxd.com/film/parasite-2019/" }],
+  reviews: [{ name: "Parasite", year: 2019, rating: 4.5, review: "Sharp social thriller.", uri: "https://letterboxd.com/film/parasite-2019/" }],
   likedFilms: [{ name: "Parasite", year: 2019, uri: "https://letterboxd.com/film/parasite-2019/" }],
   watchlist: [{ name: "Cure", year: 1997, uri: "https://letterboxd.com/film/cure/" }],
   favoriteFilms: [{ name: "Parasite", year: 2019, uri: "https://letterboxd.com/film/parasite-2019/" }],
@@ -199,6 +199,8 @@ async function runTests() {
   assert.equal(firstPrep.requiresReplacement, false);
   assert.equal(firstPrep.preservedManualCount, 1);
   assert.equal(firstPrep.resolvedCount, 2);
+  assert.equal(firstPrep.rpcPayload.p_rating_items[0].rating, 4.5);
+  assert.equal(firstPrep.rpcPayload.p_review_items[0].rating, 4.5);
   db.runAtomicRpc(firstPrep.rpcPayload);
   const afterFirst = db.getState();
   assert.equal(afterFirst.library.length, 3); // 1 manual + Parasite + Cure

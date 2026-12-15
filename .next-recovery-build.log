@@ -1,0 +1,463 @@
+
+> cinnoir@0.1.0 build
+> next build --webpack
+
+Γû▓ Next.js 16.4.6 (webpack)
+- Environments: .env.local
+Γ£ô Running next.config.ts took 206ms
+
+  Creating an optimized production build ...
+Γ£ô Compiled successfully in 23.2s
+  Running TypeScript ...
+  Finished TypeScript in 25.7s ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/69) ...
+[TMDB] Network error connecting to /discover/movie: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /trending/movie/week: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /discover/movie: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /trending/tv/week: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+  Generating static pages using 15 workers (17/69) 
+[TMDB] Network error connecting to /movie/upcoming: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/36657: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/36658: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/1771: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/24428: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/85271: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/99861: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/84958: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/299536: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/453395: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/566525: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/634649: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/138501: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/986056: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/505642: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/533535: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/49538: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/36668: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/213375: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/127585: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/88396: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/88329: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/299537: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/497698: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/640146: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/114472: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /tv/92782: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/524434: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/822119: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/609681: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/1003596: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/299534: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/617126: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+[TMDB] Network error connecting to /movie/616037: [TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ENOTFOUND api.themoviedb.org
+      at ignore-listed frames {
+    errno: -3008,
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+    hostname: 'api.themoviedb.org'
+  }
+}
+  Generating static pages using 15 workers (34/69) 
+  Generating static pages using 15 workers (51/69) 
+Γ£ô Generating static pages using 15 workers (69/69) in 4.0s
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)                                 Revalidate  Expire
+Γöî Γùï /                                              15m      1y
+Γö£ Γùï /_not-found
+Γö£ Γùï /about
+Γö£ Γùï /ai-chat
+Γö£ Γùï /alchemy
+Γö£ ╞Æ /api/account/delete
+Γö£ ╞Æ /api/ai/chat
+Γö£ ╞Æ /api/auth/callback
+Γö£ ╞Æ /api/auth/login
+Γö£ ╞Æ /api/auth/logout
+Γö£ ╞Æ /api/auth/personal-session
+Γö£ ╞Æ /api/auth/recover
+Γö£ ╞Æ /api/auth/resend-confirmation
+Γö£ ╞Æ /api/auth/reset-password
+Γö£ ╞Æ /api/auth/signup
+Γö£ ╞Æ /api/auth/user
+Γö£ ╞Æ /api/collections
+Γö£ ╞Æ /api/collections/[id]
+Γö£ ╞Æ /api/comments
+Γö£ ╞Æ /api/comments/[id]
+Γö£ ╞Æ /api/diagnostics
+Γö£ ╞Æ /api/events/road-to-doomsday
+Γö£ ╞Æ /api/media/[...path]
+Γö£ ╞Æ /api/media/awards
+Γö£ ╞Æ /api/media/calendar
+Γö£ ╞Æ /api/media/external-ratings
+Γö£ ╞Æ /api/media/find-my-type
+Γö£ ╞Æ /api/media/india-ott
+Γö£ ╞Æ /api/news
+Γö£ ╞Æ /api/notifications
+Γö£ ╞Æ /api/notifications/[id]/read
+Γö£ ╞Æ /api/notifications/mark-all-read
+Γö£ ╞Æ /api/profiles/[username]
+Γö£ ╞Æ /api/profiles/[username]/activity
+Γö£ ╞Æ /api/profiles/[username]/followers
+Γö£ ╞Æ /api/profiles/[username]/following
+Γö£ ╞Æ /api/profiles/check-username
+Γö£ ╞Æ /api/profiles/me
+Γö£ ╞Æ /api/reactions
+Γö£ ╞Æ /api/reports
+Γö£ ╞Æ /api/reviews
+Γö£ ╞Æ /api/reviews/[id]
+Γö£ ╞Æ /api/reviews/[id]/like
+Γö£ ╞Æ /api/social/block
+Γö£ ╞Æ /api/social/compatibility
+Γö£ ╞Æ /api/social/follow
+Γö£ ╞Æ /api/social/friends
+Γö£ ╞Æ /api/social/search
+Γö£ ╞Æ /api/social/suggestions
+Γö£ ╞Æ /api/social/title-activity
+Γö£ ╞Æ /api/user/after-credits
+Γö£ ╞Æ /api/user/import-letterboxd
+Γö£ ╞Æ /api/user/library
+Γö£ ╞Æ /api/user/migrate-local-store
+Γö£ ╞Æ /api/user/profile-stats
+Γö£ ╞Æ /api/user/ratings
+Γö£ ╞Æ /api/user/reconcile-library
+Γö£ ╞Æ /api/user/season-ratings
+Γö£ ╞Æ /api/user/season-reviews
+Γö£ ╞Æ /api/user/season-reviews/[id]/comments
+Γö£ ╞Æ /api/user/season-reviews/[id]/like
+Γö£ ╞Æ /api/user/settings
+Γö£ ╞Æ /api/user/taste-dna
+Γö£ ╞Æ /api/user/this-or-that
+Γö£ ╞Æ /api/user/tracker
+Γö£ ╞Æ /api/user/watchlist
+Γö£ Γùï /apple-icon.png
+Γö£ Γùï /auth/reset-password
+Γö£ Γùï /calendar
+Γö£ Γùï /collections
+Γö£ ╞Æ /collections/[id]
+Γö£ Γùï /contact
+Γö£ Γùï /diagnostics
+Γö£ Γùï /discover
+Γö£ Γùï /find-my-type
+Γö£ Γùï /friends
+Γö£ Γùï /icon.png
+Γö£ Γùï /milestones
+Γö£ Γùï /moods
+Γö£ ╞Æ /movie/[slug]
+Γö£ Γùï /news                                          10m      1y
+Γö£ Γùï /noirtracker
+Γö£ ╞Æ /person/[id]
+Γö£ Γùï /privacy
+Γö£ Γùï /profile
+Γö£ ╞Æ /profile/[username]
+Γö£ Γùï /road-to-doomsday                              15m      1y
+Γö£ Γùï /taste-analysis
+Γö£ Γùï /terms
+Γö£ Γùï /this-or-that
+Γö£ ╞Æ /tv/[slug]
+Γöö Γùï /watchlist
+
+
+╞Æ Proxy (Middleware)
+
+Γùï  (Static)   prerendered as static content
+╞Æ  (Dynamic)  server-rendered on demand
+

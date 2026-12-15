@@ -46,6 +46,7 @@ interface WatchedCandidate {
 export class WatchedExclusionEngine {
   private readonly ids = new Set<string>();
   private readonly titles = new Set<string>();
+  private readonly imdbOnlyTitles = new Set<string>();
 
   constructor(history?: UserViewingHistory) {
     if (history) this.ingestHistory(history);
@@ -82,6 +83,12 @@ export class WatchedExclusionEngine {
       const type = item.mediaType ?? "movie";
       if (item.tmdbId || item.imdbId) {
         this.addWatchedItem({ ...item, type });
+        // Discover responses usually omit IMDb IDs. Only fall back to an
+        // exact year and title when there is no shared provider identifier.
+        if (!item.tmdbId && item.imdbId && item.year && item.year > 1800) {
+          const title = normalizeTitle(item.title);
+          if (title) this.imdbOnlyTitles.add(`${type}:${title}:${item.year}`);
+        }
         continue;
       }
       const title = normalizeTitle(item.title);
@@ -115,6 +122,7 @@ export class WatchedExclusionEngine {
       const title = name && normalizeTitle(name);
       return Boolean(title && (
         this.titles.has(`${type}:${title}`) || (year && this.titles.has(`${type}:${title}:${year}`))
+        || (!candidate.imdbId && year && this.imdbOnlyTitles.has(`${type}:${title}:${year}`))
       ));
     });
   }

@@ -71,3 +71,58 @@ const offline = await navigate("/discover");
 assert.equal(offline.status, 503);
 assert.match(await offline.text(), /Retry Connection/);
 console.log("Worker activation preserves unrelated caches and public navigation has an offline fallback.");
+
+const { useCinnoirStore } = await import("../src/store/useCinnoirStore");
+const originalFetch = globalThis.fetch;
+let activeAccount = "qa-a";
+let emptyTracker = false;
+const trackerCalls = [];
+let resolveFirstRatings;
+const firstRatings = new Promise((resolve) => { resolveFirstRatings = resolve; });
+try {
+  globalThis.fetch = async (path, options) => {
+    if (path === "/api/user/tracker") {
+      trackerCalls.push(options?.method ?? "GET");
+      const media_id = "tmdb-tv-77";
+      return Response.json({
+        trackedShows: emptyTracker ? [] : [{ media_id, status: "watching" }],
+        trackedMovies: emptyTracker ? [] : [{ media_id: "tmdb-movie-77", reminder_enabled: false }],
+        trackedEpisodes: [{ media_id, season_number: 2, episode_number: 4 },
+          { media_id, season_number: 2, episode_number: 4 }, { media_id }],
+      });
+    }
+    if (path === "/api/auth/user") {
+      return Response.json(activeAccount ? { user: { id: activeAccount } } : { user: null });
+    }
+    if (path === "/api/user/ratings") {
+      if (activeAccount === "qa-a") return firstRatings;
+      return Response.json({ ratings: [{ media_id: "tmdb-tv-77", rating: 4 }] });
+    }
+    return Response.json({});
+  };
+
+  await useCinnoirStore.getState().checkAuth(true);
+  activeAccount = "qa-b";
+  await useCinnoirStore.getState().checkAuth(true);
+  resolveFirstRatings(Response.json({ ratings: [{ media_id: "tmdb-movie-77", rating: 5 }] }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(useCinnoirStore.getState().currentUser?.id, "qa-b");
+  assert.deepEqual(Object.keys(useCinnoirStore.getState().userRatings), ["tmdb-tv-77"]);
+  assert.deepEqual(useCinnoirStore.getState().trackedShows["tmdb-tv-77"].watchedEpisodeIds, ["s2-e4"]);
+  assert.equal(useCinnoirStore.getState().trackedMovies["tmdb-movie-77"].reminderEnabled, false);
+  emptyTracker = true;
+  await useCinnoirStore.getState().checkAuth(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(useCinnoirStore.getState().trackedShows, {});
+  assert.deepEqual(useCinnoirStore.getState().trackedMovies, {});
+  assert.ok(trackerCalls.every(method => method === "GET"));
+
+  activeAccount = null;
+  await useCinnoirStore.getState().checkAuth(true);
+  assert.equal(useCinnoirStore.getState().currentUser, null);
+  assert.deepEqual(useCinnoirStore.getState().userRatings, {});
+  assert.deepEqual(useCinnoirStore.getState().notifications, []);
+  console.log("A late ratings response cannot overwrite the next account, and an expired session clears private state.");
+} finally {
+  globalThis.fetch = originalFetch;
+}

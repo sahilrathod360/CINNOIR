@@ -86,6 +86,11 @@ interface ExternalProfilePayload {
 }
 
 export default function ExternalProfileView({ username }: { username: string }) {
+  const viewer = useCinnoirStore(state => state.currentUser?.id);
+  return <ProfileContent key={JSON.stringify([viewer, username])} username={username} />;
+}
+
+function ProfileContent({ username }: { username: string }) {
   const { currentUser, showToast, openAuth } = useCinnoirStore();
   const [profile, setProfile] = useState<ExternalProfilePayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -96,11 +101,9 @@ export default function ExternalProfileView({ username }: { username: string }) 
 
   useEffect(() => {
     let active = true;
-    setIsLoading(true);
-    setErrorStatus(null);
-    setErrorMsg(null);
-
-    fetch(`/api/profiles/${encodeURIComponent(username)}`)
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    fetch(`/api/profiles/${encodeURIComponent(username)}`, { cache: "no-store", signal: controller.signal })
       .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!active) return;
@@ -115,11 +118,14 @@ export default function ExternalProfileView({ username }: { username: string }) 
         if (active) setErrorMsg("Network error while loading profile.");
       })
       .finally(() => {
+        clearTimeout(timeout);
         if (active) setIsLoading(false);
       });
 
     return () => {
       active = false;
+      clearTimeout(timeout);
+      controller.abort();
     };
   }, [username]);
 

@@ -27,12 +27,11 @@ export async function POST(req: NextRequest) {
     const { email } = parsed.data;
     const supabase = await createClient();
 
-    // Determine redirect origin
-    const origin = req.headers.get("origin") || "http://localhost:3000";
-    const redirectTo = `${origin}/auth/reset-password`;
+    const redirectTo = new URL("/api/auth/callback", req.nextUrl.origin);
+    redirectTo.searchParams.set("next", "/auth/reset-password");
 
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo,
+      redirectTo: redirectTo.href,
     });
 
     if (error) {

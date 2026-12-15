@@ -1,7 +1,11 @@
 import { mediaMatchKey } from "@/lib/mediaIdentity";
+import { createHistoryReader } from "@/lib/supabase/historyReader";
+import { compilePlotFilter } from "@/services/plotFilter";
+import { WatchedExclusionEngine } from "@/services/watchedExclusion";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { MediaDataService } from "@/services/tmdb";
+import { MediaDataService, TMDB_GENRES_MAP } from "@/services/tmdb";
 import { aiService, GeminiProvider, GroqProvider, UnifiedAIService } from "@/services/aiProvider";
 import { MediaItem, MediaType } from "@/types";
 import { z } from "zod";
@@ -47,6 +51,10 @@ function isRecommendationIntent(message: string): boolean {
   return hasCinemaFilter && lower.split(/\s+/).length <= 14;
 }
 
+function tmdbRatingText(item: MediaItem) {
+  return item.tmdbVoteAverage && item.tmdbVoteAverage > 0 ? `${item.tmdbVoteAverage}/10` : "rating unavailable";
+}
+
 function deterministicRankCandidates(
   candidates: MediaItem[],
   requestedGenreIds: number[],
@@ -57,7 +65,7 @@ function deterministicRankCandidates(
   return [...candidates].sort((a, b) => {
     const score = (item: MediaItem) => {
       let s = (item.communityRating || 0) * 4;
-      s += Math.min((item.tmdbVoteCount || 100) / 1000, 8);
+      s += Math.min((item.tmdbVoteCount || 0) / 1000, 8);
       for (const g of item.genres || []) {
         if (topGenreLower.has(g.toLowerCase())) s += 8;
         if (preferLessViolent && (g.toLowerCase() === "horror" || g.toLowerCase() === "war")) {
@@ -65,7 +73,7 @@ function deterministicRankCandidates(
         }
       }
       if (requestedGenreIds.length > 0) {
-        s += Math.min((item.genres || []).length, 2) * 3;
+        s += requestedGenreIds.filter(id => item.genres.includes(TMDB_GENRES_MAP[id])).length * 6;
       }
       return s;
     };
@@ -78,7 +86,12 @@ export async function GET(req: NextRequest) {
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
+
+    if (authError && authError.name !== "AuthSessionMissingError") {
+      return NextResponse.json({ error: "Your session could not be verified." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
 
     if (!user) {
       return NextResponse.json({ conversations: [], messages: [], authenticated: false });
@@ -180,7 +193,12 @@ export async function POST(req: NextRequest) {
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
+
+    if (authError && authError.name !== "AuthSessionMissingError") {
+      return NextResponse.json({ error: "Your session could not be verified." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
 
     // Persist user feedback ("watched" or "not_interested") cleanly into user_settings.preferences
     if (user && feedbackAction && feedbackMediaId) {
@@ -215,8 +233,10 @@ export async function POST(req: NextRequest) {
 
     // 1. Gather authenticated user's complete CINNOIR taste, watched history & AI feedback
     const watchedIds = new Set<string>();
+    const unmatchedImports = new WatchedExclusionEngine();
     const notInterestedIds = new Set<string>();
-    const sessionExcludedIds = new Set<string>(excludeIds);
+    const sessionExcludedIds = new Set(excludeIds.map((id) => mediaMatchKey(id)));
+    const wantsRecommendations = isRecommendationIntent(message);
     const favoriteTitles: string[] = [];
     const dislikedTitles: string[] = [];
     const watchlistTitles: string[] = [];
@@ -226,27 +246,28 @@ export async function POST(req: NextRequest) {
     let reviewCount = 0;
 
     if (user) {
+      const read = createHistoryReader(supabase, user.id, wantsRecommendations && !includeWatched);
       const [
         ratingsRes,
         libraryRes,
         watchlistRes,
         trackedShowsRes,
         trackedMoviesRes,
-        reviewsRes,
+        reviewsRes, journalRes, episodesRes, seasonsRes,
         settingsRes,
         prevMsgsRes,
         tasteProfileRes,
         thisOrThatRes,
       ] = await Promise.all([
-        supabase.from("user_ratings").select("media_id, rating").eq("user_id", user.id),
-        supabase
-          .from("user_library_items")
-          .select("media_id, media_type, tmdb_id, title, rating, is_watched, watched_date, genres")
-          .eq("user_id", user.id),
-        supabase.from("watchlist_items").select("media_id, status").eq("user_id", user.id),
-        supabase.from("tracked_shows").select("media_id").eq("user_id", user.id),
-        supabase.from("tracked_movies").select("media_id, is_watched").eq("user_id", user.id),
-        supabase.from("reviews").select("media_id, rating").eq("user_id", user.id),
+        read("user_ratings", "media_id, rating", ["media_id"]),
+        read("user_library_items", "media_id, media_type, tmdb_id, title, release_year, rating, is_watched, watched_date, genres"),
+        read("watchlist_items", "media_id, status"),
+        read("tracked_shows", "media_id"),
+        read("tracked_movies", "media_id, is_watched"),
+        read("reviews", "media_id, rating"),
+        read("cinema_journal_entries", "media_id"),
+        read("tracked_episodes", "media_id"),
+        read("user_season_ratings", "tv_tmdb_id, rating, is_watched, watched_date", ["tv_tmdb_id", "season_number"]),
         supabase.from("user_settings").select("preferences").eq("user_id", user.id).maybeSingle(),
         conversationId
           ? supabase
@@ -268,6 +289,17 @@ export async function POST(req: NextRequest) {
           .limit(25),
       ]);
 
+      if (wantsRecommendations && !includeWatched && [
+        ratingsRes, libraryRes, watchlistRes, trackedShowsRes, trackedMoviesRes, reviewsRes, settingsRes, journalRes, episodesRes, seasonsRes,
+      ].some(({ error }) => Boolean(error))) {
+        return NextResponse.json({ error: "Viewing history is temporarily unavailable." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+      }
+      for (const row of journalRes.data) watchedIds.add(mediaMatchKey(row.media_id));
+      for (const row of episodesRes.data) watchedIds.add(mediaMatchKey(row.media_id, "tv"));
+      for (const row of seasonsRes.data) {
+        if (row.is_watched || row.watched_date || Number(row.rating) > 0) watchedIds.add(`tmdb-tv-${row.tv_tmdb_id}`);
+      }
+
       if (tasteProfileRes.data?.archetype) {
         tasteArchetype = tasteProfileRes.data.archetype;
       }
@@ -285,6 +317,11 @@ export async function POST(req: NextRequest) {
       (libraryRes.data || []).forEach((item) => {
         if (item.is_watched || item.watched_date || Number(item.rating) > 0) {
           watchedIds.add(mediaMatchKey(item.media_id, item.media_type, item.tmdb_id));
+            if (!item.tmdb_id && item.title) {
+              unmatchedImports.ingestHistory({ letterboxdWatched: [{
+                title: item.title, year: item.release_year, mediaType: item.media_type,
+              }] });
+            }
         }
         if (item.rating && Number(item.rating) >= 4 && item.title) {
           favoriteTitles.push(item.title);
@@ -324,13 +361,13 @@ export async function POST(req: NextRequest) {
         (prefs.aiWatchedIds as string[]).forEach((id) => watchedIds.add(mediaMatchKey(id)));
       }
       if (Array.isArray(prefs.aiNotInterestedIds)) {
-        (prefs.aiNotInterestedIds as string[]).forEach((id) => notInterestedIds.add(id));
+        (prefs.aiNotInterestedIds as string[]).forEach((id) => notInterestedIds.add(mediaMatchKey(id)));
       }
 
       for (const m of (prevMsgsRes.data || []) as { recommendations?: { id?: string }[] }[]) {
         if (Array.isArray(m.recommendations)) {
           m.recommendations.forEach((r) => {
-            if (r?.id) sessionExcludedIds.add(r.id);
+            if (r?.id) sessionExcludedIds.add(mediaMatchKey(r.id));
           });
         }
       }
@@ -361,7 +398,6 @@ export async function POST(req: NextRequest) {
 - Lower-rated titles (≤2★): ${dislikedTitles.length > 0 ? dislikedTitles.slice(0, 5).join(", ") : "None recorded"}`
       : "User is currently browsing as a guest (not signed in).";
 
-    const wantsRecommendations = isRecommendationIntent(message);
     let recommendations: MediaItem[] = [];
     let assistantReply = "";
     let respondingProvider: "gemini" | "groq" | "deterministic" =
@@ -383,16 +419,19 @@ export async function POST(req: NextRequest) {
       const preferLessViolent = /\b(less violent|not too violent|less gore|without gore|milder)\b/i.test(message);
       const primaryCategory = explicitHiddenGem ? "hidden_gems" : "all";
 
-      const filterCandidates = (list: MediaItem[], respectSessionExclude: boolean) => {
+      const plotFilter = compilePlotFilter(message);
+      const filterCandidates = (list: MediaItem[]) => {
         const seen = new Set<string>();
         return list.filter((item) => {
           if (item.type !== intent.interpretedMediaType) return false;
-          if (seen.has(item.id)) return false;
-          seen.add(item.id);
-          if (notInterestedIds.has(item.id)) return false;
-          if (respectSessionExclude && sessionExcludedIds.has(item.id)) return false;
+          if (intent.languageCode && item.language.toLowerCase() !== intent.languageCode.toLowerCase()) return false;
+          const key = mediaMatchKey(item.id, item.type, item.tmdbId);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          if (notInterestedIds.has(key) || notInterestedIds.has(item.id)) return false;
+          if (sessionExcludedIds.has(key) || plotFilter(item.synopsis) === null) return false;
           if (!includeWatched) {
-            if (watchedIds.has(mediaMatchKey(item.id, item.type, item.tmdbId))) {
+            if (watchedIds.has(key) || unmatchedImports.isWatched(item)) {
               return false;
             }
           }
@@ -451,7 +490,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      let filtered = filterCandidates(candidates, true);
+      let filtered = filterCandidates(candidates);
 
       // Relax rating/hidden-gem filter if fewer than 4 fresh candidates
       if (filtered.length < 4) {
@@ -460,12 +499,7 @@ export async function POST(req: NextRequest) {
           language: intent.languageCode,
           minRating: 6.0,
         });
-        filtered = filterCandidates([...candidates, ...(relaxed?.results || [])], true);
-      }
-
-      // If user explicitly exhausted all fresh candidates, allow non-watched pool from TMDB
-      if (filtered.length === 0) {
-        filtered = filterCandidates(candidates, false);
+        filtered = filterCandidates([...candidates, ...(relaxed?.results || [])]);
       }
 
       const ranked = deterministicRankCandidates(
@@ -480,7 +514,7 @@ export async function POST(req: NextRequest) {
         const candidateSummary = recommendations
           .map(
             (r, idx) =>
-              `${idx + 1}. "${r.title}" (${r.releaseYear}, ${r.type.toUpperCase()}, TMDB ${r.communityRating}/10, Genres: ${r.genres.join(", ")}) — ${r.synopsis.slice(0, 150)}`
+              `${idx + 1}. "${r.title}" (${r.releaseYear}, ${r.type.toUpperCase()}, TMDB ${tmdbRatingText(r)}, Genres: ${r.genres.join(", ")}) — ${r.synopsis.slice(0, 150)}`
           )
           .join("\n");
 
@@ -490,8 +524,8 @@ ${userTasteContext}
 STRICT RULES:
 - Only recommend or reference the verified TMDB candidates listed below. NEVER invent titles, years, cast, or ratings.
 - Clearly distinguish verified TMDB facts from your interpretive recommendation note.
-- ${preferLessViolent ? "Highlight why the selected picks are less graphic/violent while preserving psychological tension." : ""}
-- ${!includeWatched && watchedIds.size > 0 ? `Confirm that ${watchedIds.size} watched titles from their CINNOIR archive were excluded.` : ""}
+- ${preferLessViolent ? "Do not guarantee low violence. These summaries do not verify graphic content." : ""}
+- ${!includeWatched && watchedIds.size > 0 ? `Do not claim a specific count of filtered titles.` : ""}
 - Keep the response concise and complete (2-3 short paragraphs).
 
 Verified TMDB Candidates:
@@ -530,7 +564,7 @@ ${candidateSummary}`;
       const tmdbContextSearch = await MediaDataService.universalSearch(message.slice(0, 60), "all", 1);
       const tmdbFacts = [
         ...tmdbContextSearch.results.slice(0, 3).map(
-          (m) => `Title: "${m.title}" (${m.releaseYear}, ${m.type}, TMDB ${m.communityRating}/10, Dir: ${m.director || "N/A"}) — ${m.synopsis.slice(0, 140)}`
+          (m) => `Title: "${m.title}" (${m.releaseYear}, ${m.type}, TMDB ${tmdbRatingText(m)}, Dir: ${m.director || "N/A"}) — ${m.synopsis.slice(0, 140)}`
         ),
         ...tmdbContextSearch.people.slice(0, 2).map(
           (p) => `Person: ${p.name} (${p.knownForDepartment}; known for: ${p.knownForTitles.join(", ")})`

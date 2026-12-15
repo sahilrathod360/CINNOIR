@@ -20,25 +20,34 @@ interface ConversationSummary {
 }
 
 export default function AIChatPage() {
+  const accountId = useCinnoirStore((state) => state.currentUser?.id);
+  return <AccountChatPage key={accountId ?? "guest"} />;
+}
+
+function AccountChatPage() {
   const { currentUser, openAuth } = useCinnoirStore();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
 
-  const loadConversations = useCallback(async () => {
-    if (!currentUser) return;
+  const loadConversations = useCallback(async (signal?: AbortSignal) => {
+    if (!currentUser) return null;
     try {
-      const res = await fetch("/api/ai/chat");
-      if (!res.ok) return;
-      const data = await res.json();
-      setConversations(data.conversations || []);
+      const res = await fetch("/api/ai/chat", { signal, cache: "no-store" });
+      if (!res.ok) return null;
+      const data: { conversations?: ConversationSummary[] } = await res.json();
+      return data.conversations ?? [];
     } catch {
-      // Ignore
+      return null;
     }
   }, [currentUser]);
 
   useEffect(() => {
-    void loadConversations();
+    const controller = new AbortController();
+    void loadConversations(controller.signal).then((conversations) => {
+      if (!controller.signal.aborted && conversations) setConversations(conversations);
+    });
+    return () => controller.abort();
   }, [loadConversations]);
 
   const handleDeleteConversation = async (id: string) => {
@@ -159,7 +168,9 @@ export default function AIChatPage() {
             externalConversationId={selectedId}
             onConversationIdChange={(newId) => {
               setSelectedId(newId);
-              if (newId) void loadConversations();
+              if (newId) void loadConversations().then((conversations) => {
+                if (conversations) setConversations(conversations);
+              });
             }}
           />
         </div>

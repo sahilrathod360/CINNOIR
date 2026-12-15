@@ -36,7 +36,7 @@ export default function HomeCommunitySocial() {
               Thematic Custom Lists
             </h3>
             <p className="text-xs text-[#77777F] leading-relaxed">
-              Assemble ordered or unordered collections. From "Nocturnal Minds: Bleak Realism" to "Celluloid Shadows: Indian Neo-Noir", share lists publicly or archive them privately.
+              Assemble ordered or unordered collections. From &quot;Nocturnal Minds: Bleak Realism&quot; to &quot;Celluloid Shadows: Indian Neo-Noir&quot;, share lists publicly or archive them privately.
             </p>
           </div>
 

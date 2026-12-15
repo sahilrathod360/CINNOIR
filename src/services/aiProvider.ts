@@ -21,37 +21,33 @@ export function cleanAndParseJSON<T>(raw: string): T | null {
   }
 }
 
-/**
- * Resilient fetch with exponential backoff.
- * Fails fast on permanent auth/model errors (400, 401, 403, 404) without useless retries.
- */
-async function fetchAIWithRetry(url: string, init: RequestInit): Promise<Response | null> {
-  const maxAttempts = 2;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
+interface AIResponse {
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  choices?: Array<{ message?: { content?: string } }>;
+}
+
+/** Retry transient provider failures within one deadline, including body reads. */
+async function fetchAIWithRetry(url: string, init: RequestInit): Promise<AIResponse | null> {
+  const provider = new URL(url).hostname;
+  const deadline = AbortSignal.timeout(7000);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const response = await fetch(url, { ...init, signal: controller.signal });
-
-      // Immediate fail on permanent client errors
-      if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 404) {
-        console.warn(`[AI] Non-retryable HTTP ${response.status} from ${new URL(url).hostname}`);
-        return response;
-      }
-
-      if (response.ok || attempt === maxAttempts - 1) {
-        return response;
-      }
-    } catch (error) {
-      if (attempt === maxAttempts - 1) {
-        console.warn("[AI] Request failed after retries:", error instanceof Error ? error.message : "unknown error");
+      const response = await fetch(url, { ...init, signal: deadline });
+      if (response.ok) return (await response.json()) as AIResponse;
+      if (response.status !== 429 && response.status < 500) {
+        console.warn("[AI] Provider rejected request:", provider, response.status);
         return null;
       }
-    } finally {
-      clearTimeout(timeoutId);
+      if (response.body) await response.body.cancel();
+    } catch {
+      if (deadline.aborted || attempt === 1) break;
     }
-    await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+    if (attempt === 0 && !deadline.aborted) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    if (deadline.aborted) break;
   }
+  console.warn("[AI] Provider " + (deadline.aborted ? "timed out:" : "unavailable:"), provider);
   return null;
 }
 
@@ -214,7 +210,9 @@ export function deterministicExplanation(
   if (matchedTraits.length > 0) {
     whyItMatches += `, aligned with your preference for ${matchedTraits.join(" and ")}.`;
   } else {
-    whyItMatches += ` with high critical regard (${candidate.communityRating || candidate.tmdbVoteAverage || 7.5}★).`;
+    whyItMatches += candidate.tmdbVoteAverage && candidate.tmdbVoteAverage > 0
+      ? `. TMDB users rated it ${candidate.tmdbVoteAverage}/10.`
+      : ".";
   }
 
   let potentialMismatch: string | undefined = undefined;
@@ -268,7 +266,7 @@ Format:
 }`;
 
     try {
-      const res = await fetchAIWithRetry(
+      const data = await fetchAIWithRetry(
         `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,
         {
           method: "POST",
@@ -288,8 +286,7 @@ Format:
         }
       );
 
-      if (!res || !res.ok) return null;
-      const data = await res.json();
+      if (!data) return null;
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) return null;
 
@@ -357,7 +354,7 @@ User's Preferred Traits: ${topTraits.join(", ")}
 ${queryIntent ? `User Query Intent: ${queryIntent}` : ""}`;
 
     try {
-      const res = await fetchAIWithRetry(
+      const data = await fetchAIWithRetry(
         `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,
         {
           method: "POST",
@@ -372,8 +369,7 @@ ${queryIntent ? `User Query Intent: ${queryIntent}` : ""}`;
         }
       );
 
-      if (!res || !res.ok) return null;
-      const data = await res.json();
+      if (!data) return null;
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!text) return null;
 
@@ -407,7 +403,7 @@ ${queryIntent ? `User Query Intent: ${queryIntent}` : ""}`;
         { role: "user", parts: [{ text: userMessage }] },
       ];
 
-      const res = await fetchAIWithRetry(
+      const data = await fetchAIWithRetry(
         `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,
         {
           method: "POST",
@@ -426,8 +422,7 @@ ${queryIntent ? `User Query Intent: ${queryIntent}` : ""}`;
         }
       );
 
-      if (!res || !res.ok) return null;
-      const data = await res.json();
+      if (!data) return null;
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
       return typeof text === "string" && text.trim() ? text.trim() : null;
     } catch (err) {
@@ -473,7 +468,7 @@ Format:
 }`;
 
     try {
-      const res = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
+      const data = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -491,8 +486,7 @@ Format:
         }),
       });
 
-      if (!res || !res.ok) return null;
-      const data = await res.json();
+      if (!data) return null;
       const content = data.choices?.[0]?.message?.content;
       if (!content) return null;
 
@@ -559,7 +553,7 @@ User Preferred Traits: ${topTraits.join(", ")}
 ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
 
     try {
-      const res = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
+      const data = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -574,8 +568,7 @@ ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
         }),
       });
 
-      if (!res || !res.ok) return null;
-      const data = await res.json();
+      if (!data) return null;
       const content = data.choices?.[0]?.message?.content;
       if (!content) return null;
 
@@ -610,7 +603,7 @@ ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
         { role: "user", content: userMessage },
       ];
 
-      const res = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
+      const data = await fetchAIWithRetry("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -624,8 +617,7 @@ ${queryIntent ? `Query Intent: ${queryIntent}` : ""}`;
         }),
       });
 
-      if (!res || !res.ok) return null;
-      const data = await res.json();
+      if (!data) return null;
       const text = data.choices?.[0]?.message?.content;
       return typeof text === "string" && text.trim() ? text.trim() : null;
     } catch (err) {

@@ -161,11 +161,17 @@ function normalizeRegionCode(raw?: string): string {
   return REGIONS.some((r) => r.code === upper) ? upper : "IN";
 }
 
+const EMPTY_CALENDAR_EVENTS: CalendarEventItem[] = [];
+
 export default function ReleaseCalendarPage() {
   const { userSettings } = useCinnoirStore();
   const preferredCountry = userSettings?.playback?.preferredCountry;
 
-  const [region, setRegion] = useState<string>(() => normalizeRegionCode(preferredCountry));
+  const [regionOverride, setRegionOverride] = useState<{ preference?: string; region: string }>();
+  const region = regionOverride && regionOverride.preference === preferredCountry
+    ? regionOverride.region
+    : normalizeRegionCode(preferredCountry);
+  const setRegion = (nextRegion: string) => setRegionOverride({ preference: preferredCountry, region: nextRegion });
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -174,16 +180,17 @@ export default function ReleaseCalendarPage() {
   const [channel, setChannel] = useState<ReleaseChannel>("all");
   const [languageFilter, setLanguageFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [events, setEvents] = useState<CalendarEventItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (preferredCountry) {
-      setRegion(normalizeRegionCode(preferredCountry));
-    }
-  }, [preferredCountry]);
+  const [requestedDate, setSelectedDate] = useState<string | null>(null);
+  const [monthResponse, setMonthResponse] = useState<{
+    key: string;
+    events: CalendarEventItem[];
+    error: string | null;
+  } | null>(null);
+  const requestKey = `calendar:${region}:${selectedMonth}`;
+  const currentMonth = monthResponse?.key === requestKey ? monthResponse : null;
+  const events = currentMonth?.events ?? EMPTY_CALENDAR_EVENTS;
+  const isLoading = currentMonth === null;
+  const errorMsg = currentMonth?.error ?? null;
 
   const shiftMonth = (delta: number) => {
     const [y, m] = selectedMonth.split("-").map(Number);
@@ -212,36 +219,30 @@ export default function ReleaseCalendarPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setIsLoading(true);
-    setErrorMsg(null);
 
     const url = `/api/media/calendar?region=${encodeURIComponent(region)}&month=${encodeURIComponent(
       selectedMonth
     )}`;
-    const cacheKey = `calendar:${region}:${selectedMonth}`;
 
     fetchPublicWithCache<{ events?: CalendarEventItem[] }>(
-      cacheKey,
+      requestKey,
       url,
       "calendar",
       controller.signal
     )
       .then(({ data }) => {
         if (!controller.signal.aborted) {
-          setEvents(Array.isArray(data.events) ? data.events : []);
+          setMonthResponse({ key: requestKey, events: Array.isArray(data.events) ? data.events : [], error: null });
         }
       })
       .catch((err) => {
-        if ((err as Error)?.name !== "AbortError") {
-          setErrorMsg("Unable to fetch regional release schedules right now.");
+        if (!controller.signal.aborted && (err as Error)?.name !== "AbortError") {
+          setMonthResponse({ key: requestKey, events: EMPTY_CALENDAR_EVENTS, error: "Unable to fetch regional release schedules right now." });
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false);
       });
 
     return () => controller.abort();
-  }, [region, selectedMonth]);
+  }, [region, selectedMonth, requestKey]);
 
   const isTheatrical = (ev: CalendarEventItem) => ev.kind === "theatrical";
   const isOtt = (ev: CalendarEventItem) =>
@@ -294,17 +295,12 @@ export default function ReleaseCalendarPage() {
     return map;
   }, [filteredEvents]);
 
-  // Auto-select first populated day (or today if populated) when month/events load
-  useEffect(() => {
-    if (selectedDate && eventsByDate.has(selectedDate)) return;
-    const today = getTodayStr();
-    if (today.startsWith(selectedMonth) && eventsByDate.has(today)) {
-      setSelectedDate(today);
-      return;
-    }
-    const firstDate = filteredEvents[0]?.date || null;
-    setSelectedDate(firstDate);
-  }, [filteredEvents, eventsByDate, selectedMonth, selectedDate]);
+  const [today] = useState(getTodayStr);
+  const selectedDate = requestedDate && eventsByDate.has(requestedDate)
+    ? requestedDate
+    : today.startsWith(selectedMonth) && eventsByDate.has(today)
+      ? today
+      : filteredEvents[0]?.date ?? null;
 
   // Build calendar grid cells (Monday-first)
   const calendarCells = useMemo(() => {

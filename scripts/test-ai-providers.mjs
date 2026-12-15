@@ -109,6 +109,47 @@ assert.strictEqual(unconfiguredResult.providerName, "deterministic", "Successful
 assert.strictEqual(unconfiguredResult.isAiGenerated, false);
 console.log("✓ UnifiedAIService properly falls back through primary -> secondary -> deterministic.");
 
+const originalFetch = globalThis.fetch;
+const originalTimeout = AbortSignal.timeout;
+const providerCalls = [];
+const groqResponse = () => Response.json({
+  choices: [{ message: { content: JSON.stringify({ genreNames: ["Thriller"], languageCode: "ko" }) } }],
+});
+const liveShape = new UnifiedAIService(new GeminiProvider("fixture-key"), new GroqProvider("fixture-key"));
+
+try {
+  globalThis.fetch = async (url) => {
+    const host = new URL(url).hostname;
+    providerCalls.push(host);
+    return host.includes("googleapis.com") ? new Response(null, { status: 401 }) : groqResponse();
+  };
+  assert.equal((await liveShape.parseQuery("Korean thriller", "movie")).providerName, "groq");
+  assert.equal(providerCalls.length, 2, "A permanent provider rejection must not retry");
+
+  AbortSignal.timeout = () => originalTimeout(25);
+  globalThis.fetch = async (url, { signal }) => {
+    if (!new URL(url).hostname.includes("googleapis.com")) return groqResponse();
+    return new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+      },
+    }));
+  };
+  const keepNodeAlive = setTimeout(() => {}, 1000);
+  try {
+    assert.equal((await liveShape.parseQuery("Korean thriller", "movie")).providerName, "groq");
+  } finally {
+    clearTimeout(keepNodeAlive);
+  }
+
+  globalThis.fetch = async () => new Response(null, { status: 403 });
+  assert.equal((await liveShape.parseQuery("Korean thriller", "movie")).providerName, "deterministic");
+  console.log("Provider HTTP rejection, stalled response body, and deterministic fallback passed.");
+} finally {
+  globalThis.fetch = originalFetch;
+  AbortSignal.timeout = originalTimeout;
+}
+
 // 5. Check Live Provider Availability (without fabricating)
 console.log("\n5. Checking Live AI Credentials...");
 const gemini = new GeminiProvider();

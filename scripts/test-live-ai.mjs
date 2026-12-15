@@ -25,11 +25,13 @@ console.log("Gemini Key Configured:", Boolean(geminiKey && geminiKey.length > 5)
 console.log("Groq Key Configured:  ", Boolean(groqKey && groqKey.length > 5));
 
 async function runLiveTests() {
+  const geminiConfigured = geminiKey.length > 5;
+  const groqConfigured = groqKey.length > 5;
   let geminiSuccess = false;
   let groqSuccess = false;
 
   // Test 1: Live Gemini
-  if (geminiKey && geminiKey.length > 5) {
+  if (geminiConfigured) {
     try {
       console.log("\n[TEST 1] Testing live Gemini API with gemini-3.5-flash-lite...");
       const gemini = new GeminiProvider(geminiKey);
@@ -56,7 +58,7 @@ async function runLiveTests() {
   }
 
   // Test 2: Live Groq
-  if (groqKey && groqKey.length > 5) {
+  if (groqConfigured) {
     try {
       console.log("\n[TEST 2] Testing live Groq API with openai/gpt-oss-20b...");
       const groq = new GroqProvider(groqKey);
@@ -82,8 +84,16 @@ async function runLiveTests() {
   }
 
   console.log("\n=== LIVE AI INTEGRATION SUMMARY ===");
-  console.log("Gemini Status:", geminiSuccess ? "PASS" : geminiKey ? "FAIL" : "NOT VERIFIED (No key)");
-  console.log("Groq Status:  ", groqSuccess ? "PASS" : groqKey ? "FAIL" : "NOT VERIFIED (No key)");
+  console.log("Gemini Status:", geminiSuccess ? "PASS" : geminiConfigured ? "FAIL" : "NOT VERIFIED (No key)");
+  console.log("Groq Status:  ", groqSuccess ? "PASS" : groqConfigured ? "FAIL" : "NOT VERIFIED (No key)");
+  if ((geminiConfigured && !geminiSuccess) || (groqConfigured && !groqSuccess)) {
+    process.exitCode = 1;
+  } else if (!geminiConfigured || !groqConfigured) {
+    process.exitCode = 2;
+  }
 }
 
-runLiveTests().catch(console.error);
+runLiveTests().catch((error) => {
+  console.error(error instanceof Error ? error.message : "Unexpected live AI test error.");
+  process.exitCode = 1;
+});

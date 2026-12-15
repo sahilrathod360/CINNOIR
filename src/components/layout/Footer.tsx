@@ -21,7 +21,7 @@ export default function Footer() {
               </span>
             </Link>
             <p className="font-cinzel text-xs tracking-[0.25em] text-[#C5A46D] uppercase">
-              "Every story leaves a mark."
+              &quot;Every story leaves a mark.&quot;
             </p>
             <p className="text-xs text-[#77777F] leading-relaxed max-w-sm">
               An evocative, non-derivative cinematic sanctuary for tracking, discovering, reviewing, and analyzing the deepest layers of world cinema and episodic storytelling.

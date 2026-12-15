@@ -96,7 +96,7 @@ function PosterGrid({ items, fallbackHref }: { items: MediaItem[]; fallbackHref:
       {items.map((item) => {
         const href = item.type === "tv" ? `/tv/${item.slug}` : `/movie/${item.slug}`;
         return (
-          <Link key={item.id} href={href} className="group space-y-2">
+          <Link key={item.id} href={href} prefetch={false} className="group space-y-2">
             <div className="cinema-poster-card relative aspect-[2/3] w-full rounded-xl bg-[#111214] border border-[#24272B] group-hover:border-[#791B24]/60">
               <Image
                 src={item.posterUrl}
@@ -247,6 +247,7 @@ export default async function HomePage() {
             <Link
               key={item.id}
               href={`/movie/${item.slug}`}
+              prefetch={false}
               className="group rounded-xl overflow-hidden bg-[#111214] border border-[#24272B] hover:border-[#791B24]/50 transition-colors"
             >
               <div className="relative aspect-[16/9] w-full bg-[#18181D]">

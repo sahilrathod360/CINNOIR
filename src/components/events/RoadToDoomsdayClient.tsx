@@ -78,12 +78,15 @@ export default function RoadToDoomsdayClient({
   const [countdown, setCountdown] = useState<CountdownParts | null>(null);
 
   useEffect(() => {
-    const targetMs = new Date(INDIA_RELEASE_ISO).getTime();
-    setCountdown(computeCountdown(targetMs, Date.now()));
-    const timer = setInterval(() => {
-      setCountdown(computeCountdown(targetMs, Date.now()));
-    }, 1000);
-    return () => clearInterval(timer);
+    const targetMs = Date.parse(INDIA_RELEASE_ISO);
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const next = computeCountdown(targetMs, Date.now());
+      setCountdown(next);
+      if (!next.released) timer = setTimeout(tick, 1000);
+    };
+    timer = setTimeout(tick, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   // Backdrop slideshow

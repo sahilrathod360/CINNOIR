@@ -3,6 +3,24 @@ import { MediaDataService, fetchFromTMDB } from "@/services/tmdb";
 import { WatchmodeService } from "@/services/watchmode";
 import { TVmazeService } from "@/services/tvmaze";
 import { ExternalProviders } from "@/services/externalProviders";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
+
+async function loadCatalogueHistory(expectedAccount?: string | null) {
+  const [{ createClient }, { loadUserTasteContext }] = await Promise.all([
+    import("@/lib/supabase/server"),
+    import("@/lib/supabase/userTasteContext"),
+  ]);
+  const client = await createClient();
+  const { data: { user }, error } = await client.auth.getUser();
+  if (error && error.name !== "AuthSessionMissingError") throw error;
+  if (expectedAccount != null && user?.id !== expectedAccount) return { accountChanged: true } as const;
+  if (!user) return { accountChanged: false } as const;
+  const context = await loadUserTasteContext(client, user.id, {
+    requireViewingHistory: true,
+    enrichMetadataLimit: 0,
+  });
+  return { accountChanged: false, exclusion: context.exclusionEngine } as const;
+}
 
 export async function GET(
   req: NextRequest,
@@ -128,44 +146,20 @@ export async function GET(
     const excludeWatched = searchParams.get("excludeWatched") !== "false";
     const excludedIds = new Set(excludeParam.split(",").filter(Boolean));
 
-    if (excludeWatched) {
-      try {
-        const { createClient } = await import("@/lib/supabase/server");
-        const supabase = await createClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (user) {
-          const [libRes, ratingsRes, showsRes] = await Promise.all([
-            supabase
-              .from("user_library_items")
-              .select("media_id, tmdb_id, media_type, is_watched, rating")
-              .eq("user_id", user.id),
-            supabase.from("user_ratings").select("media_id").eq("user_id", user.id),
-            supabase.from("tracked_shows").select("media_id").eq("user_id", user.id),
-          ]);
-          for (const row of libRes.data || []) {
-            if (row.is_watched || (row.rating && Number(row.rating) > 0)) {
-              excludedIds.add(row.media_id);
-              if (row.tmdb_id) {
-                excludedIds.add(`tmdb-${row.media_type === "tv" ? "tv" : "movie"}-${row.tmdb_id}`);
-              }
-            }
-          }
-          for (const r of ratingsRes.data || []) excludedIds.add(r.media_id);
-          for (const s of showsRes.data || []) excludedIds.add(s.media_id);
-        }
-      } catch {
-        // Non-blocking fallback
+    try {
+      const history = excludeWatched ? await loadCatalogueHistory(searchParams.get("accountId")) : undefined;
+      if (history?.accountChanged) {
+        return NextResponse.json({ error: "Your session changed. Please retry." }, { status: 409, headers: PRIVATE_NO_STORE_HEADERS });
       }
+      const results = await MediaDataService.getMoodTitles(moodKey, type, page, excludedIds, history?.exclusion);
+      return NextResponse.json({
+        source: "tmdb_live",
+        mood: moodKey,
+        ...results,
+      }, excludeWatched ? { headers: PRIVATE_NO_STORE_HEADERS } : undefined);
+    } catch {
+      return NextResponse.json({ error: "Viewing history is temporarily unavailable." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
     }
-
-    const results = await MediaDataService.getMoodTitles(moodKey, type, page, excludedIds);
-    return NextResponse.json({
-      source: "tmdb_live",
-      mood: moodKey,
-      ...results,
-    });
   }
 
   if (endpoint === "this-or-that") {
@@ -180,8 +174,8 @@ export async function GET(
   }
 
   if (endpoint === "recommendations") {
-    const genresParam = searchParams.get("genres") || "Thriller,Drama,Mystery";
-    const themesParam = searchParams.get("themes") || "Identity,Morality";
+    const genresParam = searchParams.get("genres") || "";
+    const themesParam = searchParams.get("themes") || "";
     const avoidedParam = searchParams.get("avoided") || "";
     const excludeParam = searchParams.get("exclude") || "";
 
@@ -190,17 +184,23 @@ export async function GET(
     const avoidedGenres = avoidedParam.split(",").map((s) => s.trim()).filter(Boolean);
     const excludedIds = new Set(excludeParam.split(",").map((s) => s.trim()).filter(Boolean));
 
-    const recs = await MediaDataService.getPersonalizedRecommendations(
-      topGenres,
-      preferredThemes,
-      avoidedGenres,
-      excludedIds
-    );
+    try {
+      const history = await loadCatalogueHistory();
+      const recs = await MediaDataService.getPersonalizedRecommendations(
+        topGenres,
+        preferredThemes,
+        avoidedGenres,
+        excludedIds,
+        history.exclusion,
+      );
 
-    return NextResponse.json({
-      source: "tmdb_live",
-      recommendations: recs,
-    });
+      return NextResponse.json({
+        source: "tmdb_live",
+        recommendations: recs,
+      }, { headers: PRIVATE_NO_STORE_HEADERS });
+    } catch {
+      return NextResponse.json({ error: "Viewing history is temporarily unavailable." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
   }
 
   if (endpoint === "upcoming-episodes") {
@@ -390,7 +390,6 @@ export async function GET(
 
   // TVmaze Supplementary Season Episodes
   if (endpoint.startsWith("tv-episodes/")) {
-    const id = endpoint.replace("tv-episodes/", "");
     const imdbId = searchParams.get("imdbId") || undefined;
     const tvdbId = searchParams.get("tvdbId") ? parseInt(searchParams.get("tvdbId")!, 10) : undefined;
     const title = searchParams.get("title") || undefined;

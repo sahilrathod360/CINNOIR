@@ -2,28 +2,22 @@
 
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
   Sparkles,
   Brain,
   ShieldCheck,
-  Film,
-  Tv,
   Star,
-  CheckCircle2,
   AlertCircle,
   HelpCircle,
   BarChart3,
-  Flame,
   ArrowRight,
   RefreshCw,
-  Search,
   Bookmark,
   Check,
-  ChevronDown,
 } from "lucide-react";
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { useHydrated } from "@/hooks/useHydrated";
+import { mediaMatchKey } from "@/lib/mediaIdentity";
 import { TasteProfile, PersonalizedRecommendation } from "@/types";
 import MediaImage from "@/components/media/MediaImage";
 import { CentralTasteEngine, TasteDNA2Output } from "@/services/centralTasteEngine";
@@ -103,8 +97,36 @@ const AVOID_GENRE_OPTIONS = [
   "Western",
 ];
 
+function useTasteRequest<T>(url: string | null, owner: string, revision: string) {
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([owner, revision, url, attempt]);
+  const [result, setResult] = useState<{ key: string; data: T | null } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    let active = true;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    fetch(url, { cache: "no-store", signal: controller.signal })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (active) setResult({ key, data }); })
+      .catch(() => { if (active) setResult({ key, data: null }); })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [key, url]);
+  return {
+    data: result?.key === key ? result.data : null,
+    loading: Boolean(url && result?.key !== key),
+    retry: () => setAttempt(n => n + 1),
+  };
+}
+
 export default function TasteAnalysisPage() {
   const {
+    currentUser, isAuthLoading, trackedShows,
     userRatings,
     watchlist,
     trackedMovies,
@@ -115,32 +137,18 @@ export default function TasteAnalysisPage() {
     setWatchlistStatus,
     trackMovie,
     trackShow,
-    showToast,
   } = useCinnoirStore();
 
   const isHydrated = useHydrated();
   const [activeTab, setActiveTab] = useState<"profile" | "interview" | "recommendations">("profile");
-  const [cloudTasteDna, setCloudTasteDna] = useState<TasteDNA2Output | null>(null);
-  const [tasteDnaLoading, setTasteDnaLoading] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    setTasteDnaLoading(true);
-    fetch("/api/user/taste-dna")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && data?.tasteDna) {
-          setCloudTasteDna(data.tasteDna);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setTasteDnaLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const owner = currentUser?.id ?? "guest";
+  const ready = isHydrated && !isAuthLoading;
+  const revision = useMemo(() => JSON.stringify(Object.entries(userRatings).map(([id, r]) => [id, r.rating])), [userRatings]);
+  const dna = useTasteRequest<{ tasteDna: TasteDNA2Output }>(
+    ready && currentUser ? "/api/user/taste-dna" : null, owner, revision
+  );
+  const cloudTasteDna = dna.data?.tasteDna;
+  const tasteDnaLoading = dna.loading;
 
   const localTasteDna = useMemo(() => {
     const safeRatings = isHydrated ? userRatings : {};
@@ -176,46 +184,42 @@ export default function TasteAnalysisPage() {
   }, [isHydrated, userRatings, mediaCatalog, interviewAnswers]);
 
   const tasteDna = cloudTasteDna || localTasteDna;
-  const [recommendations, setRecommendations] = useState<{
+  type Shelves = {
     movies: PersonalizedRecommendation[];
     tvShows: PersonalizedRecommendation[];
     hiddenGems: PersonalizedRecommendation[];
     strongestMatches: PersonalizedRecommendation[];
     outsideUsualTaste: PersonalizedRecommendation[];
-  } | null>(null);
-  const [recLoading, setRecLoading] = useState(false);
+  };
 
   const ratedCount = isHydrated ? Object.keys(userRatings).length : 0;
   const isDataSufficient = ratedCount >= 3;
 
   const liveProfile: TasteProfile | null = useMemo(() => {
-    return isHydrated ? calculateLiveTasteProfile() : null;
+    return isHydrated && Object.keys(userRatings).length ? calculateLiveTasteProfile() : null;
   }, [isHydrated, userRatings, calculateLiveTasteProfile]);
 
-  // Fetch real personalized recommendations from TMDB
-  useEffect(() => {
-    if (activeTab === "recommendations" && !recommendations && !recLoading) {
-      setRecLoading(true);
-      const topGenres = liveProfile?.primaryGenres?.join(",") || "Thriller,Drama,Mystery";
-      const themes = liveProfile?.favouriteThemes?.join(",") || "Identity,Morality";
-      const avoided = interviewAnswers?.avoidedGenres?.join(",") || "";
-      const exclude = [...Object.keys(userRatings), ...Object.keys(watchlist)].join(",");
-
-      const url = `/api/media/recommendations?genres=${encodeURIComponent(topGenres)}&themes=${encodeURIComponent(
-        themes
-      )}&avoided=${encodeURIComponent(avoided)}&exclude=${encodeURIComponent(exclude)}`;
-
-      fetch(url)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.recommendations) {
-            setRecommendations(data.recommendations);
-          }
-        })
-        .catch((err) => console.warn("Failed loading recommendations:", err))
-        .finally(() => setRecLoading(false));
+  const params = new URLSearchParams({
+    genres: liveProfile?.primaryGenres?.join(",") ?? "",
+    themes: liveProfile?.favouriteThemes?.join(",") ?? "",
+    avoided: interviewAnswers?.avoidedGenres?.join(",") ?? "",
+  });
+  const request = useTasteRequest<{ recommendations: Shelves }>(
+    ready && activeTab === "recommendations" ? "/api/media/recommendations?" + params : null,
+    owner, revision
+  );
+  const recLoading = request.loading;
+  const recommendations = useMemo(() => {
+    const shelves = request.data?.recommendations;
+    if (!shelves) return null;
+    const excluded = new Set([userRatings, watchlist, trackedMovies, trackedShows]
+      .flatMap(records => Object.keys(records).map(id => mediaMatchKey(id))));
+    const visible = { ...shelves };
+    for (const key of Object.keys(visible) as (keyof Shelves)[]) {
+      visible[key] = shelves[key].filter(({ media }) => !excluded.has(mediaMatchKey(media.id, media.type)));
     }
-  }, [activeTab, liveProfile, userRatings, watchlist, interviewAnswers, recommendations, recLoading]);
+    return visible;
+  }, [request.data, userRatings, watchlist, trackedMovies, trackedShows]);
 
   const handleToggleAvoidGenre = (genre: string) => {
     const current = interviewAnswers?.avoidedGenres || [];
@@ -945,7 +949,7 @@ export default function TasteAnalysisPage() {
             <div className="p-12 rounded-2xl bg-[#17171B]/60 border border-white/8 text-center space-y-3">
               <p className="text-sm text-[#77777F]">Recommendations could not be retrieved.</p>
               <button
-                onClick={() => setRecommendations(null)}
+                onClick={request.retry}
                 className="text-xs text-[#C5A46D] hover:underline cursor-pointer"
               >
                 Retry Recommendation Engine
@@ -1011,11 +1015,11 @@ function RecommendationSection({
               <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#C5A46D]/15 text-[#C5A46D] font-semibold">
-                    {matchScore}% MATCH
+                    {matchScore === 1 ? "1 GENRE" : `${matchScore} GENRES`}
                   </span>
                   <div className="flex items-center gap-1 text-xs text-[#C5A46D]">
                     <Star className="w-3.5 h-3.5 fill-[#C5A46D]" />
-                    <span>{media.communityRating.toFixed(1)}</span>
+                    <span>{media.communityRating > 0 ? media.communityRating.toFixed(1) : "—"}</span>
                   </div>
                 </div>
 

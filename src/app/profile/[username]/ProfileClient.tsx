@@ -37,7 +37,7 @@ import {
   Users,
   Download,
 } from "lucide-react";
-import { useCinnoirStore } from "@/store/useCinnoirStore";
+import { useCinnoirStore, type StoredWatchlistItem } from "@/store/useCinnoirStore";
 import { MOCK_GENRES } from "@/data/mockData";
 import { MediaItem, StarRatingValue } from "@/types";
 import MediaPosterCard from "@/components/media/MediaPosterCard";
@@ -45,6 +45,7 @@ import MediaImage from "@/components/media/MediaImage";
 import ProfileLibraryTab from "@/components/profile/ProfileLibraryTab";
 import ProfileFriendsTab from "@/components/profile/ProfileFriendsTab";
 import ExternalProfileView from "@/components/profile/ExternalProfileView";
+import type { UserLibraryItem } from "@/services/centralTasteEngine";
 import { requestJson } from "@/lib/api-client";
 
 // Dynamically import the heavy edit profile modal to keep initial profile page load lightweight
@@ -59,6 +60,8 @@ const EditProfileModal = dynamic(
     ssr: false,
   }
 );
+
+type ProfileLibraryItem = UserLibraryItem & { originalLanguage?: string; countries?: string[] };
 
 interface ProfileClientProps {
   username?: string;
@@ -133,7 +136,7 @@ function OwnProfileView({
 
   // Live Database-Backed Library State
   const [libraryData, setLibraryData] = useState<{
-    items: any[];
+    items: ProfileLibraryItem[];
     stats: {
       totalItems: number;
       totalWatched: number;
@@ -181,16 +184,16 @@ function OwnProfileView({
         if (sData?.success) setProfileStats(sData);
       }
       if (res.ok) {
-        const data = await res.json();
+        const data: NonNullable<typeof libraryData> & { success?: boolean } = await res.json();
         if (data.success && data.stats) {
           setLibraryData(data);
 
           // Synchronize Zustand store with central database library
           if (data.items && Array.isArray(data.items)) {
             const ratingsMap: Record<string, { mediaId: string; rating: StarRatingValue; ratedAt: string }> = {};
-            const watchlistMap: Record<string, any> = {};
+            const watchlistMap: Record<string, StoredWatchlistItem> = {};
 
-            data.items.forEach((item: any) => {
+            data.items.forEach((item) => {
               if (item.rating) {
                 ratingsMap[item.mediaId] = {
                   mediaId: item.mediaId,
@@ -284,20 +287,6 @@ function OwnProfileView({
   const [isFollowing, setIsFollowing] = useState(false);
   const [friendStatus, setFriendStatus] = useState<"none" | "pending" | "friends">("none");
 
-  const [seasonRatingsList, setSeasonRatingsList] = useState<
-    Array<{ tv_tmdb_id: number; season_number: number; rating: number | null; watched_date: string | null }>
-  >([]);
-  const [seasonReviewsList, setSeasonReviewsList] = useState<
-    Array<{
-      id: string;
-      tv_tmdb_id: number;
-      season_number: number;
-      rating: number | null;
-      review_text: string;
-      created_at: string;
-    }>
-  >([]);
-
   const { data: seasonRatingsData } = useSWR<{
     seasonRatings?: Array<{
       tv_tmdb_id: number;
@@ -347,17 +336,8 @@ function OwnProfileView({
     dedupingInterval: 30000,
   });
 
-  useEffect(() => {
-    if (Array.isArray(seasonRatingsData?.seasonRatings)) {
-      setSeasonRatingsList(seasonRatingsData.seasonRatings);
-    }
-  }, [seasonRatingsData]);
-
-  useEffect(() => {
-    if (Array.isArray(seasonReviewsData?.reviews)) {
-      setSeasonReviewsList(seasonReviewsData.reviews);
-    }
-  }, [seasonReviewsData]);
+  const seasonRatingsList = seasonRatingsData?.seasonRatings ?? [];
+  const seasonReviewsList = seasonReviewsData?.reviews ?? [];
 
   useEffect(() => {
     if (ownProfileData?.profile) {
@@ -448,8 +428,8 @@ function OwnProfileView({
   const userReviews = useMemo(() => {
     if (libraryData?.items && libraryData.items.length > 0) {
       const itemsWithReviews = libraryData.items
-        .filter((it: any) => it.reviewText && it.reviewText.trim().length > 0)
-        .map((it: any) => ({
+        .filter((it) => it.reviewText && it.reviewText.trim().length > 0)
+        .map((it) => ({
           id: `rev-${it.mediaId}`,
           mediaId: it.mediaId,
           mediaTitle: it.title,
@@ -504,8 +484,8 @@ function OwnProfileView({
   const ratedItems = useMemo(() => {
     if (libraryData?.items && libraryData.items.length > 0) {
       const fromLib = libraryData.items
-        .filter((it: any) => typeof it.rating === "number" && it.rating > 0)
-        .map((it: any) => {
+        .filter((it): it is ProfileLibraryItem & { rating: number } => typeof it.rating === "number" && it.rating > 0)
+        .map((it) => {
           const item: MediaItem = mediaCatalog[it.mediaId] || {
             id: it.mediaId,
             tmdbId: it.tmdbId || 0,
@@ -667,7 +647,7 @@ function OwnProfileView({
       ids
         .map((id) => {
           if (mediaCatalog[id]) return mediaCatalog[id];
-          const libItem = libraryData?.items?.find((item: any) => item.mediaId === id);
+          const libItem = libraryData?.items?.find((item) => item.mediaId === id);
           if (libItem) {
             return {
               id: libItem.mediaId,
@@ -713,7 +693,7 @@ function OwnProfileView({
   };
 
   const handleExportArchive = (format: "json" | "csv") => {
-    const exportRows = (libraryData?.items || []).map((item: any) => ({
+    const exportRows = (libraryData?.items || []).map((item) => ({
       mediaId: item.mediaId || "",
       title: item.title || mediaCatalog[item.mediaId]?.title || "",
       mediaType: item.mediaType || "movie",
@@ -798,9 +778,9 @@ function OwnProfileView({
   const recentWatchedItems = useMemo(() => {
     const items = Array.isArray(libraryData?.items) ? libraryData.items : [];
     return items
-      .filter((it: any) => it.isWatched || it.rating || it.watchedDate)
+      .filter((it) => it.isWatched || it.rating || it.watchedDate)
       .slice()
-      .sort((a: any, b: any) => {
+      .sort((a, b) => {
         const da = a.watchedDate || a.updatedAt || "";
         const db = b.watchedDate || b.updatedAt || "";
         return db.localeCompare(da);
@@ -811,10 +791,10 @@ function OwnProfileView({
   const diaryGroups = useMemo(() => {
     const items = Array.isArray(libraryData?.items) ? libraryData.items : [];
     const dated = items
-      .filter((it: any) => Boolean(it.watchedDate))
+      .filter((it): it is ProfileLibraryItem & { watchedDate: string } => Boolean(it.watchedDate))
       .slice()
-      .sort((a: any, b: any) => String(b.watchedDate).localeCompare(String(a.watchedDate)));
-    const groups = new Map<string, any[]>();
+      .sort((a, b) => String(b.watchedDate).localeCompare(String(a.watchedDate)));
+    const groups = new Map<string, ProfileLibraryItem[]>();
     for (const item of dated) {
       const d = new Date(item.watchedDate);
       const label = Number.isNaN(d.getTime())
@@ -829,7 +809,7 @@ function OwnProfileView({
 
   const { decadeBreakdown, languageBreakdown, countryBreakdown } = useMemo(() => {
     const items = (libraryData?.items || []).filter(
-      (it: any) => it.isWatched || it.rating || it.watchedDate
+      (it) => it.isWatched || it.rating || it.watchedDate
     );
     const decades = new Map<string, number>();
     const langs = new Map<string, number>();
@@ -1234,7 +1214,7 @@ function OwnProfileView({
                       className="group relative aspect-[2/3] rounded-lg overflow-hidden bg-[#181A1E] border border-white/[0.08] hover:border-white/30 transition-colors"
                     >
                       <MediaImage
-                        src={fav.posterUrl || (fav as any).poster}
+                        src={fav.posterUrl || ("poster" in fav && typeof fav.poster === "string" ? fav.poster : "")}
                         alt={fav.title}
                         fill
                         sizes="160px"
@@ -1290,7 +1270,7 @@ function OwnProfileView({
                       className="group relative aspect-[2/3] rounded-lg overflow-hidden bg-[#181A1E] border border-white/[0.08] hover:border-white/30 transition-colors"
                     >
                       <MediaImage
-                        src={fav.posterUrl || (fav as any).poster}
+                        src={fav.posterUrl || ("poster" in fav && typeof fav.poster === "string" ? fav.poster : "")}
                         alt={fav.title}
                         fill
                         sizes="160px"
@@ -1322,7 +1302,7 @@ function OwnProfileView({
               </p>
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
-                {recentWatchedItems.map((it: any) => {
+                {recentWatchedItems.map((it) => {
                   const poster = it.posterPath?.startsWith("http")
                     ? it.posterPath
                     : it.posterPath
@@ -1395,7 +1375,7 @@ function OwnProfileView({
                   </span>
                 </div>
                 <div className="divide-y divide-white/[0.05] rounded-xl bg-[#111214] border border-white/[0.08]">
-                  {entries.map((entry: any) => {
+                  {entries.map((entry) => {
                     const dayNum = String(entry.watchedDate).slice(8, 10) || "—";
                     const poster = entry.posterPath?.startsWith("http")
                       ? entry.posterPath

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { MediaDataService } from "@/services/tmdb";
 import { CentralTasteEngine, UserLibraryItem, PairwiseChoice } from "@/services/centralTasteEngine";
-import { ThisOrThatMatchup, ThisOrThatItem } from "@/types";
+import { ThisOrThatItem } from "@/types";
+import { inferMediaTypeFromId, mediaMatchKey } from "@/lib/mediaIdentity";
 import { ensureUserProfile } from "@/lib/supabase/ensureProfile";
 import { buildValidatedMatchups, normalizeCategory } from "@/lib/thisOrThatPairing";
 
@@ -81,10 +82,11 @@ export async function GET(req: NextRequest) {
           id: a.tmdb_id ? `tmdb-${itemType}-${a.tmdb_id}` : a.media_id,
           type: itemType,
           title: a.title,
-          year: a.release_year || 2020,
+          year: a.release_year || 0,
           posterUrl: poster,
           backdropUrl: backdrop,
-          communityRating: a.rating ? a.rating * 2 : 0,
+          // A personal score is not a community vote.
+          communityRating: 0,
           genres: a.genres || [],
           synopsis: a.overview || "From your personal watched cinema library.",
           highlights: (a.genres || []).slice(0, 3),
@@ -128,7 +130,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid vote" }, { status: 400 });
+    if (body.accountId !== undefined && body.accountId !== user.id) {
+      return NextResponse.json({ error: "Session changed" }, { status: 409 });
+    }
     const { itemAId, itemBId, chosenItemId, mediaType = "movie", category = "general", outcome = "choice" } = body;
 
     // Do not treat skipped, neither, or unwatched titles as negative taste signals
@@ -136,11 +142,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, skipped: true, outcome });
     }
 
-    if (!itemAId || !itemBId || !chosenItemId) {
-      return NextResponse.json({ error: "itemAId, itemBId, and chosenItemId are required" }, { status: 400 });
-    }
-    if (chosenItemId !== itemAId && chosenItemId !== itemBId && outcome !== "like_both") {
-      return NextResponse.json({ error: "chosenItemId must match either itemAId or itemBId" }, { status: 400 });
+    if ((mediaType !== "movie" && mediaType !== "tv") ||
+        typeof category !== "string" || category.length > 100 ||
+        ![itemAId, itemBId].every(id => typeof id === "string" && id.trim() && id.length <= 256 &&
+          inferMediaTypeFromId(id, mediaType) === mediaType) ||
+        mediaMatchKey(itemAId, mediaType) === mediaMatchKey(itemBId, mediaType) ||
+        !(outcome === "like_both" ? chosenItemId === "both" :
+          outcome === "choice" && (chosenItemId === itemAId || chosenItemId === itemBId))) {
+      return NextResponse.json({ error: "Invalid comparison or choice" }, { status: 400 });
     }
 
     // Ensure profile row exists to satisfy foreign key constraint on this_or_that_choices & user_taste_profiles
@@ -158,7 +167,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (choiceErr) {
-      console.warn("this_or_that_choices insert notice:", choiceErr.message);
+      return NextResponse.json({ error: "Choice could not be saved." }, { status: 503 });
     }
 
     // 2. Fetch user's library and all choices to update Central Taste Profile
@@ -168,7 +177,7 @@ export async function POST(req: NextRequest) {
     ]);
 
     if (libRes.data && libRes.data.length > 0) {
-      const items: UserLibraryItem[] = libRes.data.map((r: any) => ({
+      const items: UserLibraryItem[] = libRes.data.map((r) => ({
         id: r.id,
         userId: r.user_id,
         mediaId: r.media_id,
@@ -190,7 +199,7 @@ export async function POST(req: NextRequest) {
         importSource: r.import_source,
       }));
 
-      const choices: PairwiseChoice[] = (choicesRes.data || []).map((c: any) => ({
+      const choices: PairwiseChoice[] = (choicesRes.data || []).map((c) => ({
         id: c.id,
         userId: c.user_id,
         itemAId: c.item_a_id,
@@ -223,7 +232,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ success: true, message: "Choice recorded and taste intelligence calibrated." });
+    return NextResponse.json({ success: true, message: "Choice recorded." });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";
     console.error("POST /api/user/this-or-that Error:", err);

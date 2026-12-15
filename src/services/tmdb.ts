@@ -1,3 +1,4 @@
+import type { WatchedExclusionEngine } from "./watchedExclusion";
 import { extractTmdbIdFromMediaId, mediaMatchKey } from "@/lib/mediaIdentity";
 import {
   MediaItem,
@@ -10,6 +11,7 @@ import {
   PersonDetails,
   EpisodeSearchResult,
   ThisOrThatItem,
+  ThisOrThatMatchup,
 } from "@/types";
 import {
   CATEGORY_MAP,
@@ -230,6 +232,15 @@ export interface TMDBSeasonDTO {
     air_date: string;
     vote_average: number;
   }>;
+}
+
+interface PersonalizedCatalogueMatch {
+  media: MediaItem;
+  category: "movie" | "tv" | "hidden_gem" | "strongest_match" | "outside_taste";
+  matchScore: number;
+  whyMatch: string;
+  potentialDislike: string;
+  explanation: string;
 }
 
 // --- TMDB Image Paths ---
@@ -555,7 +566,7 @@ export function normalizeTMDBMovie(
   const isUpcoming = releaseDate > today;
 
   // Rating normalized to 5-star scale
-  const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 4.0;
+  const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 0;
 
   return {
     id: `tmdb-movie-${dto.id}`,
@@ -572,10 +583,10 @@ export function normalizeTMDBMovie(
     releaseStatus: isUpcoming ? "upcoming" : "released",
     runtime: dto.runtime,
     genres,
-    subgenres: genres.length > 1 ? genres.slice(1) : ["Auteur Cinema"],
-    storytellingPreferences: ["Atmospheric", "Character-driven", "Visual Splendor"],
-    themes: ["Identity", "Morality", "Existential Conflict"],
-    language: dto.original_language?.toUpperCase() || "EN",
+    subgenres: genres.slice(1),
+    storytellingPreferences: [],
+    themes: [],
+    language: dto.original_language?.toUpperCase() || "",
     country: dto.production_countries?.[0]?.name || "Global",
     director,
     cast,
@@ -598,7 +609,7 @@ export function normalizeTMDBMovie(
         : undefined,
     recommendations: (dto.recommendations?.results || []).slice(0, 6).map((m) => normalizeTMDBMovie(m)),
     communityRating,
-    communityVotesCount: dto.vote_count || 500,
+    communityVotesCount: dto.vote_count ?? 0,
     tmdbVoteAverage: dto.vote_average,
     tmdbVoteCount: dto.vote_count,
     isTrending: false,
@@ -705,7 +716,7 @@ export function normalizeTMDBTV(
     ? `https://image.tmdb.org/t/p/w500${preferredTvLogo.file_path}`
     : undefined;
 
-  const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 4.0;
+  const communityRating = dto.vote_average ? Number(((dto.vote_average / 2).toFixed(1))) : 0;
 
   // Normalized seasons
   let normalizedSeasons: TVSeason[] | undefined = options?.seasons;
@@ -735,14 +746,14 @@ export function normalizeTMDBTV(
     releaseYear,
     releaseDate: firstAirDate,
     releaseStatus: dto.status === "Returning Series" ? "airing" : "released",
-    seasonsCount: dto.number_of_seasons || (normalizedSeasons ? normalizedSeasons.length : 1),
-    episodesCount: dto.number_of_episodes || 10,
+    seasonsCount: dto.number_of_seasons ?? normalizedSeasons?.length ?? 0,
+    episodesCount: dto.number_of_episodes ?? 0,
     seasons: normalizedSeasons,
     genres,
-    subgenres: genres.length > 1 ? genres.slice(1) : ["Serialized Drama"],
-    storytellingPreferences: ["Nonlinear storytelling", "Slow burn", "Complex World-Building"],
-    themes: ["Power", "Allegiance", "Moral Ambiguity"],
-    language: dto.original_language?.toUpperCase() || "EN",
+    subgenres: genres.slice(1),
+    storytellingPreferences: [],
+    themes: [],
+    language: dto.original_language?.toUpperCase() || "",
     country: dto.origin_country?.[0] || "Global",
     network,
     director: creator,
@@ -764,7 +775,7 @@ export function normalizeTMDBTV(
         : undefined,
     recommendations: (dto.recommendations?.results || []).slice(0, 6).map((t) => normalizeTMDBTV(t)),
     communityRating,
-    communityVotesCount: dto.vote_count || 500,
+    communityVotesCount: dto.vote_count ?? 0,
     tmdbVoteAverage: dto.vote_average,
     tmdbVoteCount: dto.vote_count,
     isTrending: false,
@@ -999,7 +1010,7 @@ export const MediaDataService = {
               episodeNumber: ep.episode_number,
               episodeTitle: ep.name || `Episode ${ep.episode_number}`,
               airDate: ep.air_date,
-              synopsis: ep.overview || `A crucial unfolding chapter in the saga of ${s.name}.`,
+              synopsis: ep.overview || "No synopsis available.",
               network: s.networks?.[0]?.name || "Broadcast",
               stillUrl: tmdbImage(ep.still_path || s.backdrop_path, "w780"),
             };
@@ -1258,24 +1269,24 @@ export const MediaDataService = {
                 episodeNumber: ep.episode_number,
                 seasonNumber: ep.season_number,
                 title: ep.name || `Episode ${ep.episode_number}`,
-                synopsis: ep.overview || `An essential episode in Season ${ep.season_number}.`,
-                runtimeMinutes: ep.runtime || 50,
+                synopsis: ep.overview || "No synopsis available.",
+                runtimeMinutes: ep.runtime ?? 0,
                 stillUrl: tmdbImage(ep.still_path || data.backdrop_path, "w780"),
                 airDate: ep.air_date || "",
-                rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
+                rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 0,
               }));
             } else {
-              const count = Math.max(1, s.episode_count || 8);
+              const count = Math.max(0, s.episode_count ?? 0);
               episodes = Array.from({ length: count }, (_, i) => ({
                 id: `tmdb-ep-${data.id}-s${s.season_number}-e${i + 1}`,
                 episodeNumber: i + 1,
                 seasonNumber: s.season_number,
                 title: `Episode ${i + 1}`,
                 synopsis: `Episode ${i + 1} of Season ${s.season_number}.`,
-                runtimeMinutes: 50,
+                runtimeMinutes: 0,
                 stillUrl: tmdbImage(s.poster_path || data.backdrop_path, "w780"),
                 airDate: "",
-                rating: 4.5,
+                rating: 0,
               }));
             }
 
@@ -1332,10 +1343,10 @@ export const MediaDataService = {
         seasonNumber: ep.season_number,
         title: ep.name || `Episode ${ep.episode_number}`,
         synopsis: ep.overview || "No synopsis available.",
-        runtimeMinutes: ep.runtime || 50,
+        runtimeMinutes: ep.runtime ?? 0,
         stillUrl: tmdbImage(ep.still_path, "w780"),
         airDate: ep.air_date || "",
-        rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 4.5,
+        rating: ep.vote_average ? Number(((ep.vote_average / 2).toFixed(1))) : 0,
       })),
     };
     seasonEpisodesCache.set(cacheKey, result);
@@ -1956,7 +1967,8 @@ export const MediaDataService = {
     moodKey: string,
     type: "all" | "movie" | "tv" = "all",
     page: number = 1,
-    excludedIds: Set<string> = new Set()
+    excludedIds: Set<string> = new Set(),
+    viewingHistory?: WatchedExclusionEngine,
   ): Promise<{ results: MediaItem[]; totalResults: number; totalPages: number; page: number }> {
     const normalizedKey = moodKey.toLowerCase().replace(/\s+/g, "-");
     const MOOD_CONFIGS: Record<
@@ -2129,14 +2141,16 @@ export const MediaDataService = {
     }
 
     const excluded = new Set([...excludedIds].map((id) => mediaMatchKey(id)));
+    const isExcluded = (item: MediaItem) =>
+      excluded.has(mediaMatchKey(item.id, item.type, item.tmdbId)) || viewingHistory?.isWatched(item);
     const items: MediaItem[] = [];
     const rawMovies = (movieData?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excluded.has(mediaMatchKey(m.id, m.type, m.tmdbId))));
+      .filter((m) => Boolean(m.posterUrl && !isExcluded(m)));
 
     const rawTVs = (tvData?.results || [])
       .map((t) => normalizeTMDBTV(t))
-      .filter((t) => Boolean(t.posterUrl && !excluded.has(mediaMatchKey(t.id, t.type, t.tmdbId))));
+      .filter((t) => Boolean(t.posterUrl && !isExcluded(t)));
 
     if (type === "movie") {
       items.push(...rawMovies);
@@ -2169,7 +2183,7 @@ export const MediaDataService = {
     type: "all" | "movie" | "tv" = "all",
     page: number = 1,
     rawCategory: string = "All"
-  ): Promise<any[]> {
+  ): Promise<ThisOrThatMatchup[]> {
     const isTV = type === "tv";
     const isMovie = type === "movie";
     const category: ThisOrThatCategory = normalizeCategory(rawCategory);
@@ -2236,16 +2250,17 @@ export const MediaDataService = {
    * Discovers movies and shows tailored to user profile across 5 distinct categories.
    */
   async getPersonalizedRecommendations(
-    topGenres: string[] = ["Thriller", "Drama", "Mystery"],
-    preferredThemes: string[] = ["Identity", "Morality"],
+    topGenres: string[] = [],
+    preferredThemes: string[] = [],
     avoidedGenres: string[] = [],
-    excludedIds: Set<string> = new Set()
+    excludedIds: Set<string> = new Set(),
+    viewingHistory?: WatchedExclusionEngine,
   ): Promise<{
-    movies: any[];
-    tvShows: any[];
-    hiddenGems: any[];
-    strongestMatches: any[];
-    outsideUsualTaste: any[];
+    movies: PersonalizedCatalogueMatch[];
+    tvShows: PersonalizedCatalogueMatch[];
+    hiddenGems: PersonalizedCatalogueMatch[];
+    strongestMatches: PersonalizedCatalogueMatch[];
+    outsideUsualTaste: PersonalizedCatalogueMatch[];
   }> {
     const genreMap: Record<string, number> = {
       Action: 28,
@@ -2273,7 +2288,7 @@ export const MediaDataService = {
       .map((g) => genreMap[g])
       .filter(Boolean)
       .slice(0, 3);
-    const withGenresParam = targetGenreIds.length > 0 ? targetGenreIds.join(",") : "53,18";
+    const withGenresParam = targetGenreIds.length > 0 ? targetGenreIds.join("|") : "";
 
     // Disallow avoided genres
     const withoutGenresParam = avoidedGenres
@@ -2281,6 +2296,13 @@ export const MediaDataService = {
       .filter(Boolean)
       .join(",");
 
+    const tvIds: Record<string, number> = {
+      ...genreMap, Action: 10759, Adventure: 10759, Fantasy: 10765, "Science Fiction": 10765,
+      "Sci-Fi": 10765, War: 10768, "Action & Adventure": 10759, "Sci-Fi & Fantasy": 10765,
+      "War & Politics": 10768, Kids: 10762, News: 10763, Reality: 10764, Soap: 10766, Talk: 10767,
+    };
+    const tvFilters = (genres: string[], separator: string) =>
+      [...new Set(genres.map(g => tvIds[g]).filter(id => id >= 10759 || [16,35,80,99,18,10751,9648,37].includes(id)))].join(separator);
     const [popMovies, popTV, gemsMovie, altMovie] = await Promise.all([
       fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
         sort_by: "vote_average.desc",
@@ -2291,13 +2313,15 @@ export const MediaDataService = {
       }),
       fetchFromTMDB<{ results: TMDBTVShowDTO[] }>("/discover/tv", {
         sort_by: "vote_average.desc",
-        with_genres: "18,80,9648",
-        without_genres: withoutGenresParam,
+        with_genres: tvFilters(topGenres, "|"),
+        without_genres: tvFilters(avoidedGenres, ","),
         "vote_count.gte": 300,
         page: 1,
       }),
       fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
         sort_by: "vote_average.desc",
+        with_genres: withGenresParam,
+        without_genres: withoutGenresParam,
         "vote_count.gte": 150,
         "vote_count.lte": 2000,
         "vote_average.gte": 7.8,
@@ -2305,7 +2329,7 @@ export const MediaDataService = {
       }),
       fetchFromTMDB<{ results: TMDBMovieDTO[] }>("/discover/movie", {
         sort_by: "popularity.desc",
-        without_genres: withGenresParam,
+        without_genres: [...targetGenreIds, ...withoutGenresParam.split(",")].filter(Boolean).join(","),
         "vote_average.gte": 7.5,
         "vote_count.gte": 600,
         page: 1,
@@ -2314,65 +2338,62 @@ export const MediaDataService = {
 
     const formatRec = (
       media: MediaItem,
-      category: "movie" | "tv" | "hidden_gem" | "strongest_match" | "outside_taste",
-      baseScore: number
+      category: PersonalizedCatalogueMatch["category"],
     ) => {
-      const genreMatches = media.genres.filter((g) => topGenres.includes(g));
-      const whyMatch =
-        genreMatches.length > 0
-          ? `Aligns with your verified preference for ${genreMatches.join(" & ")}.`
-          : `High-caliber ${media.communityRating}★ cinematic masterwork that complements your taste.`;
-
-      const potentialDislike =
-        media.genres.includes("Horror")
-          ? "Features intense visceral suspense that demands tolerance for dread."
-          : media.releaseYear < 1990
-          ? "Slower narrative exposition typical of classical cinema pacing."
-          : "Demands attentive viewing to untangle multi-layered character motivations.";
-
-      const matchScore = Math.min(
-        98,
-        Math.max(72, Math.round(baseScore + genreMatches.length * 6 + (media.communityRating - 7.0) * 8))
-      );
-
-      return {
-        media,
-        category,
-        matchScore,
-        whyMatch,
-        potentialDislike,
-        explanation: `${matchScore}% match based on ${genreMatches.length} overlapping genre signals and strong provider resonance.`,
-      };
+      const genreMatches = [...new Set(media.genres.filter(g => topGenres.includes(g) ||
+        (media.type === "tv" && tvIds[g] && topGenres.some(a => tvIds[a] === tvIds[g]))))];
+      const synopsis = media.synopsis.toLowerCase();
+      const terms = preferredThemes.filter(t => t.trim().length >= 4 && synopsis.includes(t.trim().toLowerCase()));
+      const whyMatch = terms.length
+        ? `The synopsis mentions ${terms.slice(0, 2).join(" and ")}.`
+        : genreMatches.length
+          ? `Shares ${genreMatches.join(" and ")} with your selected genres.`
+          : "A catalogue suggestion outside the matched genres.";
+      const potentialDislike = genreMatches.length
+        ? "Genre overlap alone cannot predict tone or pacing."
+        : "No direct genre overlap was found.";
+      return { media, category, matchScore: genreMatches.length, whyMatch, potentialDislike, explanation: whyMatch };
     };
+
+    const excluded = new Set([...excludedIds].map((id) => mediaMatchKey(id)));
+    const isEligible = (item: MediaItem) =>
+      Boolean(item.posterUrl) &&
+      !item.genres.some(g => avoidedGenres.includes(g) ||
+        (item.type === "tv" && tvIds[g] && avoidedGenres.some(a => tvIds[a] === tvIds[g]))) &&
+      !excluded.has(mediaMatchKey(item.id, item.type, item.tmdbId)) &&
+      !viewingHistory?.isWatched(item);
 
     const moviesList = (popMovies?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .filter(isEligible)
       .slice(0, 6)
-      .map((m) => formatRec(m, "movie", 84));
+      .map((m) => formatRec(m, "movie"));
 
     const tvList = (popTV?.results || [])
       .map((t) => normalizeTMDBTV(t))
-      .filter((t) => Boolean(t.posterUrl && !excludedIds.has(t.id)))
+      .filter(isEligible)
       .slice(0, 6)
-      .map((t) => formatRec(t, "tv", 86));
+      .map((t) => formatRec(t, "tv"));
 
     const hiddenGemsList = (gemsMovie?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .filter(isEligible)
+      .filter(m => !topGenres.length || m.genres.some(g => topGenres.includes(g)))
+      .filter(m => !moviesList.some(entry => entry.media.id === m.id))
       .slice(0, 6)
-      .map((m) => formatRec(m, "hidden_gem", 89));
+      .map((m) => formatRec(m, "hidden_gem"));
 
     const strongestMatchesList = [...moviesList, ...tvList]
-      .sort((a, b) => b.matchScore - a.matchScore)
+      .filter(item => item.matchScore > 0)
+      .sort((a, b) => b.matchScore - a.matchScore || b.media.communityRating - a.media.communityRating)
       .slice(0, 6)
       .map((item) => ({ ...item, category: "strongest_match" as const }));
 
     const outsideList = (altMovie?.results || [])
       .map((m) => normalizeTMDBMovie(m))
-      .filter((m) => Boolean(m.posterUrl && !excludedIds.has(m.id)))
+      .filter(isEligible)
       .slice(0, 6)
-      .map((m) => formatRec(m, "outside_taste", 78));
+      .map((m) => formatRec(m, "outside_taste"));
 
     return {
       movies: moviesList,

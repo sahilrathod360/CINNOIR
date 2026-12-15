@@ -63,6 +63,11 @@ const QUICK_MOODS = [
 ];
 
 export default function FindMyTypePage() {
+  const viewer = useCinnoirStore(state => state.currentUser?.id);
+  return <DiscoverySession key={viewer ?? "guest"} />;
+}
+
+function DiscoverySession() {
   const accountId = useCinnoirStore((state) => state.currentUser?.id ?? null);
   return <FindMyTypeSession key={accountId ?? "guest"} accountId={accountId} />;
 }
@@ -224,9 +229,11 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
   }, [recommendationFeedback, tasteAnchors, mediaType, userProfile.favoriteGenres]);
 
   const abortRef = useRef<AbortController | null>(null);
+  const scheduled = useRef<number | undefined>(undefined);
 
   const fetchRecommendations = useCallback(
     async (targetPage: number = 1, overrideQuery?: string, forceRefresh: boolean = false) => {
+      window.clearTimeout(scheduled.current);
       if (abortRef.current) {
         abortRef.current.abort();
       }
@@ -277,7 +284,7 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
         const res = await fetch("/api/media/find-my-type", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
           body: JSON.stringify({
             accountId,
             mediaType,
@@ -353,11 +360,13 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
   );
 
   useEffect(() => {
-    fetchRecommendations(1);
+    // Wait until typing pauses. Explicit submissions cancel this pending request.
+    scheduled.current = window.setTimeout(() => void fetchRecommendations(1), naturalQuery.trim() ? 350 : 0);
     return () => {
+      window.clearTimeout(scheduled.current);
       abortRef.current?.abort();
     };
-  }, [fetchRecommendations]);
+  }, [fetchRecommendations, naturalQuery]);
 
   // CRITICAL PHASE 1 FIX:
   // Marking a Movie or TV Show as Watched writes ONLY to user_library_items via setWatchlistStatus(id, "watched")
@@ -760,7 +769,6 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
                   type="button"
                   onClick={() => {
                     setNaturalQuery("");
-                    fetchRecommendations(1, "");
                   }}
                   aria-label="Clear query"
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
@@ -811,7 +819,6 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
                 type="button"
                 onClick={() => {
                   setNaturalQuery(ex);
-                  fetchRecommendations(1, ex);
                 }}
                 className="hidden sm:inline-flex px-2.5 py-1 rounded-md bg-[#0C0D0F] border border-white/[0.05] text-xs text-[#92979E] hover:text-[#E4E5E7] cursor-pointer"
               >
@@ -1083,7 +1090,7 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
                   <label className="text-xs font-medium text-[#E4E5E7] block">Runtime</label>
                   <select
                     value={runtimeCategory}
-                    onChange={(e) => setRuntimeCategory(e.target.value as any)}
+                    onChange={(e) => setRuntimeCategory(e.target.value as typeof runtimeCategory)}
                     className="w-full px-3 py-2 rounded-lg bg-[#08090A] border border-white/[0.08] text-xs text-[#E4E5E7]"
                   >
                     <option value="any">Any Runtime</option>

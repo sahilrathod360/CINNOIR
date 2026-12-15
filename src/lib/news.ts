@@ -125,6 +125,10 @@ function extractSubjectTag(title: string): string | null {
 
 function isCinemaOrTVRelevant(title: string, summary: string, rawCategories: string[]): boolean {
   const text = `${title} ${summary} ${rawCategories.join(" ")}`.toLowerCase();
+  // A game casting story can mention an actor's TV credits in its summary.
+  const gamingLead = /\b(video games?|gameplay|playstation|xbox|nintendo|game (?:sets|launches|release|trailer|developer|studio)|gaming)\b/i;
+  const screenLead = /\b(films?|movies?|tv|television|live.action|screen adaptation|series adaptation|box office|documentary)\b/i;
+  if (gamingLead.test(title) && !screenLead.test(title)) return false;
 
   // Reject non-screen entertainment noise (politics, pure sports, royal gossip, music-only tours, crypto, lifestyle)
   const offTopicNoise =
@@ -164,20 +168,19 @@ function classifyArticle(
     categories.add(defaultMedium);
   }
 
-  let primaryCategory: Exclude<NewsCategory, "All News" | "Trending"> = defaultMedium;
+  let primaryCategory = categories.has(defaultMedium)
+    ? defaultMedium
+    : categories.values().next().value ?? defaultMedium;
 
   if (/\b(trailer|teaser|first look|sneak peek|official clip|promo)\b/i.test(haystack)) {
     categories.add("Trailers");
     if (/\b(trailer|teaser|first look)\b/i.test(titleLower)) primaryCategory = "Trailers";
   }
 
-  if (
-    /\b(casting|cast as|joins the cast|joins cast|to star|set to star|attached to star|starring|boards|recast|tapped to play|set to play|in talks to play|cast in)\b/i.test(
-      haystack
-    )
-  ) {
+  const castingNews = /\b(casting|casts|cast as|joins (?:the )?cast|to star|recast|tapped to play|set to play|in talks to play|cast in)\b/i;
+  if (castingNews.test(`${title} ${summary}`)) {
     categories.add("Casting");
-    if (/\b(casting|cast as|joins|starring|to star|boards|recast)\b/i.test(titleLower)) {
+    if (castingNews.test(titleLower)) {
       primaryCategory = "Casting";
     }
   }
@@ -375,6 +378,38 @@ function deduplicateArticles(items: NewsArticleItem[]): NewsArticleItem[] {
   return deduped;
 }
 
+async function refreshBaseNews() {
+  const results = await Promise.allSettled(
+    RSS_FEEDS.map(async (feed) => {
+      const res = await fetch(feed.url, {
+        headers: { "User-Agent": "CINNOIR-News/1.0 (https://cinnoir.vercel.app)" },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) throw new Error(`${feed.name} HTTP ${res.status}`);
+      const xml = await res.text();
+      return { source: feed.name, items: parseRssXml(xml, feed) };
+    })
+  );
+
+  const activeSet = new Set<string>();
+  const rawCombined: NewsArticleItem[] = [];
+  for (const r of results) {
+    if (r.status === "fulfilled" && r.value.items.length > 0) {
+      activeSet.add(r.value.source);
+      rawCombined.push(...r.value.items);
+    }
+  }
+
+  rawCombined.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+  const items = scoreAndRankArticles(deduplicateArticles(rawCombined)).slice(0, 220);
+  const sourcesActive = Array.from(activeSet);
+  if (items.length === 0) return null;
+  cachedBaseNews = { items, sourcesActive, fetchedAt: Date.now() };
+  return cachedBaseNews;
+}
+
+let newsRefresh: ReturnType<typeof refreshBaseNews> | null = null;
+
 export async function getCinemaNews(options?: {
   category?: NewsCategory;
   query?: string;
@@ -401,33 +436,10 @@ export async function getCinemaNews(options?: {
     sourcesActive = cachedBaseNews.sourcesActive;
     cached = true;
   } else {
-    const results = await Promise.allSettled(
-      RSS_FEEDS.map(async (feed) => {
-        const res = await fetch(feed.url, {
-          headers: { "User-Agent": "CINNOIR-News/1.0 (https://cinnoir.vercel.app)" },
-          signal: AbortSignal.timeout(6000),
-        });
-        if (!res.ok) throw new Error(`${feed.name} HTTP ${res.status}`);
-        const xml = await res.text();
-        return { source: feed.name, items: parseRssXml(xml, feed) };
-      })
-    );
-
-    const activeSet = new Set<string>();
-    const rawCombined: NewsArticleItem[] = [];
-    for (const r of results) {
-      if (r.status === "fulfilled" && r.value.items.length > 0) {
-        activeSet.add(r.value.source);
-        rawCombined.push(...r.value.items);
-      }
-    }
-
-    rawCombined.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
-    allItems = scoreAndRankArticles(deduplicateArticles(rawCombined)).slice(0, 220);
-    sourcesActive = Array.from(activeSet);
-
-    if (allItems.length > 0) {
-      cachedBaseNews = { items: allItems, fetchedAt: now, sourcesActive };
+    const fresh = await (newsRefresh ??= refreshBaseNews().finally(() => { newsRefresh = null; }));
+    if (fresh) {
+      allItems = fresh.items;
+      sourcesActive = fresh.sourcesActive;
     } else if (cachedBaseNews) {
       allItems = cachedBaseNews.items;
       sourcesActive = cachedBaseNews.sourcesActive;
