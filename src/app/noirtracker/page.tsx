@@ -63,6 +63,8 @@ export default function NoirTrackerPage() {
     getNextUnwatchedEpisode,
     mediaCatalog,
     cacheMedia,
+    currentUser,
+    hydrateTracker,
   } = useCinnoirStore();
 
   const [activeTab, setActiveTab] = useState<NoirTab>("overview");
@@ -79,9 +81,6 @@ export default function NoirTrackerPage() {
   const [upcomingSuggestions, setUpcomingSuggestions] = useState<MediaItem[]>([]);
   const [isLoadingUpcomingSuggestions, setIsLoadingUpcomingSuggestions] = useState<boolean>(false);
   const [onlyUpcomingMovies, setOnlyUpcomingMovies] = useState<boolean>(true);
-  const [seasonRatingsByShow, setSeasonRatingsByShow] = useState<
-    Record<number, Array<{ season_number: number; rating: number | null }>>
-  >({});
 
   // Check if an item is pending release (strictly in the future)
   const isItemUpcoming = (item: MediaItem) => {
@@ -109,12 +108,11 @@ export default function NoirTrackerPage() {
 
   // Automatically hydrate full details for tracked shows and movies on page load (at most once per ID)
   const hydratedRef = useRef<Set<string>>(new Set());
-  const trackedShowKeys = Object.keys(trackedShows).sort().join(",");
-  const trackedMovieKeys = Object.keys(trackedMovies).sort().join(",");
 
+  const viewerId = currentUser?.id;
   const { data: seasonRatingsSwr } = useSWR<{
-    seasonRatings?: Array<{ tv_tmdb_id: number; season_number: number; rating: number | null }>;
-  }>("/api/user/season-ratings", {
+    ratings?: Array<{ tv_tmdb_id: number; season_number: number; rating: number | null }>;
+  }>(viewerId ? `/api/user/season-ratings?viewer=${encodeURIComponent(viewerId)}` : null, {
     revalidateOnFocus: false,
     dedupingInterval: 20000,
   });
@@ -134,15 +132,14 @@ export default function NoirTrackerPage() {
       reminder_enabled?: boolean;
       is_watched?: boolean;
     }>;
-  }>("/api/user/tracker", {
+  }>(viewerId ? `/api/user/tracker?viewer=${encodeURIComponent(viewerId)}` : null, {
     revalidateOnFocus: false,
     dedupingInterval: 20000,
   });
 
-  useEffect(() => {
-    if (!seasonRatingsSwr?.seasonRatings || !Array.isArray(seasonRatingsSwr.seasonRatings)) return;
+  const seasonRatingsByShow = useMemo(() => {
     const grouped: Record<number, Array<{ season_number: number; rating: number | null }>> = {};
-    for (const row of seasonRatingsSwr.seasonRatings) {
+    for (const row of seasonRatingsSwr?.ratings || []) {
       if (typeof row.tv_tmdb_id !== "number") continue;
       if (!grouped[row.tv_tmdb_id]) grouped[row.tv_tmdb_id] = [];
       grouped[row.tv_tmdb_id].push({
@@ -150,42 +147,13 @@ export default function NoirTrackerPage() {
         rating: row.rating,
       });
     }
-    setSeasonRatingsByShow(grouped);
+    return grouped;
   }, [seasonRatingsSwr]);
 
   useEffect(() => {
-    const data = trackerSwr;
-    if (!data) return;
-    if (data.trackedShows && Array.isArray(data.trackedShows)) {
-      const episodeMap: Record<string, string[]> = {};
-      if (data.trackedEpisodes && Array.isArray(data.trackedEpisodes)) {
-        data.trackedEpisodes.forEach((ep) => {
-          const epId = `${ep.media_id}-s${ep.season_number}e${ep.episode_number}`;
-          if (!episodeMap[ep.media_id]) episodeMap[ep.media_id] = [];
-          episodeMap[ep.media_id].push(epId);
-        });
-      }
-      data.trackedShows.forEach((s) => {
-        trackShow(s.media_id);
-        if (s.status) setShowStatus(s.media_id, s.status);
-        const eps = episodeMap[s.media_id];
-        if (eps && eps.length > 0) {
-          markSeasonWatched(s.media_id, eps, true);
-        }
-      });
-    }
-    if (data.trackedMovies && Array.isArray(data.trackedMovies)) {
-      data.trackedMovies.forEach((m) => {
-        trackMovie(m.media_id, m.release_date, m.release_type);
-        if (m.reminder_enabled !== undefined && !m.reminder_enabled) {
-          toggleMovieReminder(m.media_id);
-        }
-        if (m.is_watched) {
-          setMovieWatched(m.media_id, true);
-        }
-      });
-    }
-  }, [trackerSwr, trackShow, setShowStatus, markSeasonWatched, trackMovie, toggleMovieReminder, setMovieWatched]);
+    if (!trackerSwr) return;
+    hydrateTracker(trackerSwr);
+  }, [trackerSwr, hydrateTracker]);
 
   useEffect(() => {
     Object.keys(trackedShows).forEach(async (id) => {
@@ -227,7 +195,7 @@ export default function NoirTrackerPage() {
         }
       }
     });
-  }, [trackedShowKeys, trackedMovieKeys]);
+  }, [trackedShows, trackedMovies, mediaCatalog, cacheMedia]);
 
   const handleTrackItem = async (item: MediaItem) => {
     setTrackingId(item.id);
@@ -346,30 +314,37 @@ export default function NoirTrackerPage() {
 
   // Live debounced TMDB Search for Modal
   useEffect(() => {
-    if (!modalQuery.trim()) {
+    const query = modalQuery.trim();
+    if (!query) {
       setModalResults([]);
       setIsSearchingModal(false);
       return;
     }
 
+    const controller = new AbortController();
     setIsSearchingModal(true);
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/media/search?query=${encodeURIComponent(modalQuery.trim())}`);
+        const res = await fetch(`/api/media/search?query=${encodeURIComponent(query)}`, {
+          signal: controller.signal,
+        });
         if (res.ok) {
           const data = await res.json();
-          if (data.results) {
-            setModalResults(data.results);
-          }
+          setModalResults(Array.isArray(data.results) ? data.results : []);
         }
-      } catch (e) {
-        console.warn("Modal search error:", e);
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          console.warn("Modal search error:", error);
+        }
       } finally {
-        setIsSearchingModal(false);
+        if (!controller.signal.aborted) setIsSearchingModal(false);
       }
     }, 280);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [modalQuery]);
 
   // Collect tracked TV shows
