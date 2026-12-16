@@ -115,6 +115,27 @@ interface CinnoirStoreState {
   toggleMovieReminder: (mediaId: string) => void;
   setMovieWatched: (mediaId: string, isWatched: boolean) => void;
 
+  hydrateTracker: (payload: {
+    trackedShows?: Array<{
+      media_id: string;
+      status: TrackedShowStatus;
+      tracked_at?: string;
+      last_watched_at?: string;
+    }>;
+    trackedEpisodes?: Array<{
+      media_id: string;
+      season_number: number;
+      episode_number: number;
+    }>;
+    trackedMovies?: Array<{
+      media_id: string;
+      release_date?: string | null;
+      release_type?: "theatrical" | "digital" | "festival";
+      reminder_enabled?: boolean;
+      is_watched?: boolean;
+      tracked_at?: string;
+    }>;
+  }) => void;
   trackShow: (mediaId: string, status?: TrackedShowStatus) => void;
   untrackShow: (mediaId: string) => void;
   setShowStatus: (mediaId: string, status: TrackedShowStatus) => void;
@@ -1341,6 +1362,51 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
       },
 
       trackedShows: {},
+
+      hydrateTracker: (payload) => {
+        const episodeMap: Record<string, string[]> = {};
+        for (const episode of payload.trackedEpisodes || []) {
+          if (
+            !episode.media_id ||
+            !Number.isSafeInteger(episode.season_number) ||
+            !Number.isSafeInteger(episode.episode_number)
+          ) {
+            continue;
+          }
+          if (!episodeMap[episode.media_id]) episodeMap[episode.media_id] = [];
+          episodeMap[episode.media_id].push(
+            `s${episode.season_number}-e${episode.episode_number}`
+          );
+        }
+
+        const nextShows: Record<string, TrackedShowRecord> = {};
+        for (const show of payload.trackedShows || []) {
+          if (!show.media_id) continue;
+          nextShows[show.media_id] = {
+            mediaId: show.media_id,
+            status: show.status || "watching",
+            watchedEpisodeIds: Array.from(new Set(episodeMap[show.media_id] || [])),
+            trackedAt: show.tracked_at || new Date(0).toISOString(),
+            lastWatchedAt: show.last_watched_at,
+          };
+        }
+
+        const nextMovies: Record<string, TrackedMovieRecord> = {};
+        for (const movie of payload.trackedMovies || []) {
+          if (!movie.media_id) continue;
+          nextMovies[movie.media_id] = {
+            mediaId: movie.media_id,
+            releaseDate: movie.release_date || "",
+            releaseType: movie.release_type || "theatrical",
+            country: "",
+            reminderEnabled: movie.reminder_enabled ?? true,
+            isWatched: movie.is_watched ?? false,
+            trackedAt: movie.tracked_at || new Date(0).toISOString(),
+          };
+        }
+
+        set({ trackedShows: nextShows, trackedMovies: nextMovies });
+      },
 
       trackShow: (mediaId, status = "watching") => {
         const media = get().mediaCatalog[mediaId];
