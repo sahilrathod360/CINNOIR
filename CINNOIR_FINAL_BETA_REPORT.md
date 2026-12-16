@@ -61,10 +61,14 @@
 
 ## 4. Defects Discovered, Fixed & Remaining
 
-### Fixed During This Session
-1. **[P2] Gemini Live AI Timeout (`src/services/aiProvider.ts`)**: `gemini-3.5-flash-lite` timed out at `7000ms` in `test:ai-live`. Updated model to `gemini-flash-lite-latest` and deadline to `12000ms`; re-ran `npm run test:ai-live` -> both Gemini and Groq **PASS**.
-2. **[P2] Inflated Empty-Result Precision (`scripts/eval-recommendations-100.mjs`)**: Empty recommendation batches (`9/100`) were scored as `1.0` instead of `0.0`. Fixed to `0.0`; honest re-run recorded `Precision@5 = 0.848`, `Precision@10 = 0.844`, `NDCG@10 = 0.905`.
-3. **[P3] Repo-Wide ESLint Failure (`scripts/recovery-browser.cjs`)**: Fixed 2 `@typescript-eslint/no-require-imports` errors; `npx eslint . --quiet` now exits `0`.
+### Fixed During This Release
+1. **[P1] NOIRTRACKER Watching-to-Completion Lifecycle (`src/components/noirtracker/CompletionDialog.tsx`, `src/app/noirtracker/page.tsx`, `src/store/useCinnoirStore.ts`)**: Added `CompletionDialog` for movie, season, and ended-series completion with 0.5–5.0 star rating, optional review (with spoiler toggle), skip option, ongoing-series protection (never permanently marks `Returning Series` as `completed`), and immediate Zustand `watchedMediaIds` + SWR `/api/user/profile-stats` & `/api/media/find-my-type` synchronization.
+2. **[P1] Recommendation Pipeline & Today's Picks (`src/app/api/media/find-my-type/route.ts`, `src/components/home/HomePersonalizedSection.tsx`)**: Increased `enrichMetadataLimit` from `4` to `12`, expanded & rotated `tasteAnchors` beyond the top 4 static titles, added synopsis/review thematic & storytelling extraction, and replaced `Picked for your taste` with **Today's Picks for Your Taste** (timezone-local daily cache, movie+TV mix, explicit Refresh button, `whyItMatches` explanations, and cold-start transparency).
+3. **[P2] Restored Visible Live Ambient Background (`src/components/layout/LazyLivingBackground.tsx`)**: Fixed near-invisible background opacity (`~2.8–13%`) by restoring GPU-composited crimson/steel/amber radial glow layers (`0.14–0.24` alpha) with tab-hidden pausing and `prefers-reduced-motion` support.
+4. **[P2] Gemini Live AI Timeout (`src/services/aiProvider.ts`)**: `gemini-3.5-flash-lite` timed out at `7000ms` in `test:ai-live`. Updated model to `gemini-flash-lite-latest` and deadline to `12000ms`; re-ran `npm run test:ai-live` -> both Gemini and Groq **PASS**.
+5. **[P2] Inflated Empty-Result Precision (`scripts/eval-recommendations-100.mjs`)**: Empty recommendation batches (`9/100`) were scored as `1.0` instead of `0.0`. Fixed to `0.0`; honest re-run recorded `Precision@5 = 0.848`, `Precision@10 = 0.844`, `NDCG@10 = 0.905`.
+6. **[P2/P3] Official CN Brand Identity Integration (`Variation 1 — Open Foot`)**: Created `CinnoirMonogram.tsx`, updated `CinnoirWordmark.tsx`, `Footer.tsx`, `CinnoirLaunchSplash.tsx` (600–900ms CN reveal), `public/brand/*` SVGs/PNGs, `favicon.ico`/`favicon.svg`, `1200x630` `og-image.png`, PWA icons (`72–512` + maskable), Android mipmap/adaptive/monochrome/splash assets, and bumped `sw.js` to `cinnoir-static-v6`.
+7. **[P3] Repo-Wide ESLint Failure (`scripts/recovery-browser.cjs`)**: Fixed 2 `@typescript-eslint/no-require-imports` errors; `npx eslint . --quiet` now exits `0`.
 
 ### Remaining Open Defects (Accepted for Closed Beta, Tracked for Post-Beta)
 - **[P2] Cold-Load Latency on Detail & Category Routes**: On `https://cinnoir.vercel.app`, cold `/movie/550` took `7835ms` (`2189ms` warm), cold `/tv/1396` took `4309ms` (`1190ms` warm), `/discover` category click-to-API took `5476ms`, and `/api/media/calendar` took `2512ms`.
@@ -84,6 +88,9 @@
   - Latency Median / P95: `865 ms / 1479 ms`
 - **Spot-Check Examples**:
   - *Strong*: `"Korean revenge thrillers"` -> `No Mercy (2019)`, `Night in Paradise (2020)`, `I Saw the Devil (2010)`, `Sympathy for Mr. Vengeance (2002)`, `Ballerina (2023)`.
+  - *Owner Representative Taste Validation (Read-Only, Unwatched Sample)*:
+    - Strong matches: `No Mercy (2019, KO)` [Revenge/Thriller], `The Girl with the Dragon Tattoo (2009, SV)` [Dark secrets/Crime/Thriller], `Army of Shadows (1969, FR)` [Moral ambiguity/Character study], `The Silence of the Lambs (1991, EN)` [Psychological crime].
+    - Weak matches (honest disclosure): `Gladiator (2000)` and `Braveheart (1995)` surfaced via TMDB's `/recommendations` for `Incendies` (tagged `Drama` + `War`) despite not matching psychological realism/crime.
   - *Weak*: `"Movies similar to Oldboy (any language)"` top-3 (`Luckiest Girl Alive`, `Goodnight Mommy`, `Sorry, Wrong Number`) were weak thematic matches before `No Mercy` and `Psycho`; `"Psychological thrillers without supernatural horror"` returned only `1` title (`Psycho`).
 
 ---

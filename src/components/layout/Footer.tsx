@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Sparkles, Film, Heart } from "lucide-react";
 import InstallCinnoirButton from "@/components/pwa/InstallCinnoirButton";
+import CinnoirWordmark from "@/components/brand/CinnoirWordmark";
 
 export default function Footer() {
   return (
@@ -9,13 +10,11 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 lg:gap-8 pb-12 border-b border-white/[0.06]">
           {/* Brand Column */}
           <div className="lg:col-span-2 space-y-4">
-            <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="font-cinzel text-xl font-bold tracking-[0.22em] text-[#F2EFE9]">
-                CINNOIR
-              </span>
+            <Link href="/" className="inline-flex items-center gap-2.5 text-[#F2EFE9]">
+              <CinnoirWordmark size="md" />
             </Link>
             <p className="text-xs tracking-[0.2em] text-[#969BA3] uppercase">
-              Every story leaves a mark.
+              Cinema, Curated for You.
             </p>
             <p className="text-xs text-[#969BA3]/80 leading-relaxed max-w-sm">
               A cinematic platform for discovering, rating, tracking, and analyzing world cinema and episodic television.

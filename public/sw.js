@@ -1,4 +1,4 @@
-const STATIC_CACHE = "cinnoir-static-v5";
+const STATIC_CACHE = "cinnoir-static-v6";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",

@@ -29,6 +29,7 @@ import {
 import { useCinnoirStore } from "@/store/useCinnoirStore";
 import { MediaItem, TVSeason, TVEpisode } from "@/types";
 import DynamicCountdown from "@/components/noirtracker/DynamicCountdown";
+import CompletionDialog, { CompletionPromptState } from "@/components/noirtracker/CompletionDialog";
 import MediaImage from "@/components/media/MediaImage";
 import { formatReleaseDate } from "@/lib/dateUtils";
 
@@ -77,6 +78,7 @@ function TrackerSession({ viewer }: { viewer?: string }) {
   const [modalResults, setModalResults] = useState<MediaItem[]>([]);
   const [isSearchingModal, setIsSearchingModal] = useState(false);
   const [trackingId, setTrackingId] = useState<string | null>(null);
+  const [completionPrompt, setCompletionPrompt] = useState<CompletionPromptState | null>(null);
 
   // Upcoming content tracking control
   const [trackUpcomingOnly, setTrackUpcomingOnly] = useState<boolean>(false);
@@ -230,9 +232,48 @@ function TrackerSession({ viewer }: { viewer?: string }) {
     });
   };
 
+  const evaluateTvCompletion = (mediaId: string, seasonNumber: number, nextWatchedTags: string[]) => {
+    const media = mediaCatalog[mediaId];
+    if (!media || media.type !== "tv") return;
+    const seasons = (media.seasons || []).filter((s) => s.seasonNumber > 0 && (s.episodes?.length || 0) > 0);
+    if (seasons.length === 0) return;
+
+    const watchedSet = new Set(nextWatchedTags.map((t) => t.toLowerCase()));
+    const targetSeason = seasons.find((s) => s.seasonNumber === seasonNumber);
+    const seasonDone =
+      targetSeason &&
+      (targetSeason.episodes || []).every((ep) => watchedSet.has(`s${seasonNumber}-e${ep.episodeNumber}`));
+    if (!seasonDone) return;
+
+    const allSeasonsDone = seasons.every((s) =>
+      (s.episodes || []).every((ep) => watchedSet.has(`s${s.seasonNumber}-e${ep.episodeNumber}`))
+    );
+    const isOngoing =
+      media.releaseStatus === "airing" ||
+      media.releaseStatus === "upcoming" ||
+      media.tvmazeStatus === "Running";
+    const isEnded = !isOngoing;
+
+    if (allSeasonsDone && isEnded) {
+      setCompletionPrompt({ scope: "series", media, isOngoingSeries: false });
+    } else {
+      setCompletionPrompt({
+        scope: "season",
+        media,
+        seasonNumber,
+        isOngoingSeries: !isEnded,
+      });
+    }
+  };
+
   const handleToggleEpisode = (mediaId: string, seasonNumber: number, episodeNumber: number, epId: string) => {
     const canonicalTag = `s${seasonNumber}-e${episodeNumber}`;
+    const prevWatched = trackedShows[mediaId]?.watchedEpisodeIds || [];
+    const wasWatched = isEpisodeWatched(prevWatched, seasonNumber, episodeNumber, epId);
     void toggleEpisodeWatched(mediaId, canonicalTag || epId);
+    if (!wasWatched) {
+      evaluateTvCompletion(mediaId, seasonNumber, [...prevWatched, canonicalTag]);
+    }
   };
 
   const handleUntrackShow = (mediaId: string) => {
@@ -241,11 +282,19 @@ function TrackerSession({ viewer }: { viewer?: string }) {
 
   const handleMarkSeason = (
     mediaId: string,
-    _seasonNumber: number,
+    seasonNumber: number,
     episodeIds: string[],
     watched: boolean
   ) => {
+    const prevWatched = trackedShows[mediaId]?.watchedEpisodeIds || [];
     void markSeasonWatched(mediaId, episodeIds, watched);
+    if (watched) {
+      const addedTags = episodeIds.map((id) => {
+        const m = id.match(/s(\d+)[-_]?e(\d+)/i) || id.match(/ep?[-_]?(\d+)[-_](\d+)/i);
+        return m ? `s${m[1]}-e${m[2]}` : id;
+      });
+      evaluateTvCompletion(mediaId, seasonNumber, Array.from(new Set([...prevWatched, ...addedTags])));
+    }
   };
 
   const handleToggleMovieReminder = (mediaId: string) => {
@@ -254,6 +303,12 @@ function TrackerSession({ viewer }: { viewer?: string }) {
 
   const handleSetMovieWatched = (mediaId: string, watched: boolean) => {
     setMovieWatched(mediaId, watched);
+    if (watched) {
+      const media = mediaCatalog[mediaId];
+      if (media) {
+        setCompletionPrompt({ scope: "movie", media });
+      }
+    }
   };
 
   const handleUntrackMovie = (mediaId: string) => {
@@ -1301,6 +1356,11 @@ function TrackerSession({ viewer }: { viewer?: string }) {
           </div>
         </div>
       )}
+
+      <CompletionDialog
+        prompt={completionPrompt}
+        onClose={() => setCompletionPrompt(null)}
+      />
     </div>
   );
 }

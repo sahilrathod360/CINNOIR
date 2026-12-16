@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
 
       if (user) {
         const [ctx, tasteRes, choicesRes, profileRes, seasonRatingsRes] = await Promise.all([
-          loadUserTasteContext(supabase, user.id, { enrichMetadataLimit: 4, requireViewingHistory: true }),
+          loadUserTasteContext(supabase, user.id, { enrichMetadataLimit: 12, requireViewingHistory: true }),
           supabase
             .from("user_taste_profiles")
             .select("top_genres, favorite_themes, disliked_themes")
@@ -160,13 +160,20 @@ export async function POST(req: NextRequest) {
           }));
 
         const seenAnchorIds = new Set<number>();
-        const autoAnchors = [...favAnchorItems, ...seasonAnchors, ...ratedAnchors]
-          .filter((a) => {
-            if (!a.tmdbId || seenAnchorIds.has(a.tmdbId)) return false;
-            seenAnchorIds.add(a.tmdbId);
-            return true;
-          })
-          .slice(0, 4);
+        const allCandidateAnchors = [...favAnchorItems, ...seasonAnchors, ...ratedAnchors].filter((a) => {
+          if (!a.tmdbId || seenAnchorIds.has(a.tmdbId)) return false;
+          seenAnchorIds.add(a.tmdbId);
+          return true;
+        });
+        // Rotate secondary anchors by page/day seed so large 400+ libraries explore beyond the same 4 titles
+        const rotationOffset = allCandidateAnchors.length > 6 ? ((filters.page || 1) - 1) * 2 : 0;
+        const autoAnchors = [
+          ...allCandidateAnchors.slice(0, 2),
+          ...allCandidateAnchors.slice(2 + (rotationOffset % Math.max(1, allCandidateAnchors.length - 2))),
+          ...allCandidateAnchors.slice(2),
+        ]
+          .filter((a, idx, arr) => arr.findIndex((x) => x.tmdbId === a.tmdbId) === idx)
+          .slice(0, 6);
 
         const highRatedSameType = watchedItems.filter(
           (i) => i.mediaType === filters.mediaType && (i.rating || 0) >= 4.0
@@ -207,6 +214,31 @@ export async function POST(req: NextRequest) {
           4
         );
 
+        // Extract thematic & storytelling signals from high-rated titles' synopses & reviews
+        const inferredThemes = new Set<string>();
+        const inferredTraits = new Set<string>();
+        const THEME_MATCHERS: Array<[RegExp, string]> = [
+          [/\b(revenge|vengeance|retaliat|aveng)/i, "Revenge"],
+          [/\b(psycholog|obsession|paranoia|delusion|insomnia|split|identity|trauma)/i, "Psychological tension"],
+          [/\b(corrupt|morally|antihero|cartel|criminal|betray|crime|mob|gangster)/i, "Moral ambiguity"],
+          [/\b(secret|hidden|conspiracy|truth|mystery|unravel|disappear)/i, "Dark secrets"],
+          [/\b(tragic|grief|loss|heartbreak|forbidden|doomed)/i, "Tragic romance"],
+          [/\b(twist|shocking|unpredictable|deception|con)/i, "Unpredictable revelations"],
+        ];
+        for (const item of highRatedSameType.slice(0, 40)) {
+          const corpus = `${item.overview || ""} ${item.reviewText || ""}`;
+          if (!corpus.trim()) continue;
+          for (const [rx, label] of THEME_MATCHERS) {
+            if (rx.test(corpus)) inferredThemes.add(label);
+          }
+          if (/\b(character|study|slow|quiet|brooding|intimate)\b/i.test(corpus)) {
+            inferredTraits.add("Character-driven");
+          }
+          if (/\b(twist|shocking|revelation|non-linear|unreliable)\b/i.test(corpus)) {
+            inferredTraits.add("Plot twists");
+          }
+        }
+
         tasteIntelligence = {
           ...(tasteIntelligence || {}),
           primaryGenres: Array.from(
@@ -230,10 +262,15 @@ export async function POST(req: NextRequest) {
             new Set([
               ...(tasteIntelligence?.favoriteThemes || []),
               ...((tasteRes.data?.favorite_themes as string[]) || []),
+              ...Array.from(inferredThemes),
+            ])
+          ).slice(0, 8),
+          preferredStorytellingTraits: Array.from(
+            new Set([
+              ...(tasteIntelligence?.preferredStorytellingTraits || []),
+              ...Array.from(inferredTraits),
             ])
           ).slice(0, 6),
-          preferredStorytellingTraits:
-            tasteIntelligence?.preferredStorytellingTraits || [],
           avoidedTropes: tasteIntelligence?.avoidedTropes || [],
           preferredCountries: prefCountries,
           preferredLanguages: prefLanguages,

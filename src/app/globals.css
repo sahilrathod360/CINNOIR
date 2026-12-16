@@ -463,8 +463,38 @@ canvas {
   transform-origin: top right;
 }
 
+@keyframes cinnoirSplashC {
+  0% { opacity: 0; transform: translateX(-8px) scale(0.94); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes cinnoirSplashN {
+  0% { opacity: 0; clip-path: inset(0 0 100% 0); }
+  100% { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+
+@keyframes cinnoirSplashText {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.cinnoir-splash-c {
+  animation: cinnoirSplashC 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cinnoir-splash-n {
+  animation: cinnoirSplashN 320ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.cinnoir-splash-text {
+  animation: cinnoirSplashText 260ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .cinnoir-menu-in {
+  .cinnoir-menu-in,
+  .cinnoir-splash-c,
+  .cinnoir-splash-n,
+  .cinnoir-splash-text {
     animation: none !important;
   }
 }

@@ -1315,6 +1315,10 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               ...state.trackedMovies,
               [mediaId]: { ...record, isWatched },
             },
+            watchedMediaIds: {
+              ...state.watchedMediaIds,
+              [mediaId]: isWatched,
+            },
             watchlist: nextWatchlist,
           };
         });
@@ -1395,6 +1399,10 @@ export const useCinnoirStore = create<CinnoirStoreState>()(
               ...state.trackedShows,
               [mediaId]: { ...record, status },
             },
+            watchedMediaIds:
+              status === "completed"
+                ? { ...state.watchedMediaIds, [mediaId]: true }
+                : state.watchedMediaIds,
           };
         });
 

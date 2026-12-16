@@ -26,20 +26,29 @@ export default function LazyLivingBackground() {
         isHidden ? "cinnoir-ambient-paused" : ""
       }`}
     >
-      {/* Top atmospheric cinema glow */}
+      {/* Top projector crimson-obsidian wash */}
       <div
-        className="cinnoir-ambient-orb-a absolute -top-40 left-1/2 -translate-x-1/2 w-[90vw] max-w-[1100px] h-[460px] rounded-full opacity-55"
+        className="cinnoir-ambient-orb-a absolute -top-36 left-1/2 -translate-x-1/2 w-[105vw] max-w-[1320px] h-[540px] rounded-full opacity-90"
         style={{
           background:
-            "radial-gradient(ellipse at center, color-mix(in srgb, var(--accent-deep) 24%, transparent) 0%, transparent 68%)",
+            "radial-gradient(ellipse at center, rgba(166, 38, 51, 0.24) 0%, rgba(121, 27, 36, 0.12) 38%, transparent 72%)",
         }}
       />
       {/* Secondary cool steel ambient depth */}
       <div
-        className="cinnoir-ambient-orb-b absolute top-[38vh] -right-32 w-[65vw] max-w-[760px] h-[520px] rounded-full opacity-35"
+        className="cinnoir-ambient-orb-b absolute top-[32vh] -right-24 w-[70vw] max-w-[840px] h-[560px] rounded-full opacity-80"
         style={{
           background:
-            "radial-gradient(ellipse at center, rgba(146, 151, 158, 0.08) 0%, transparent 70%)",
+            "radial-gradient(ellipse at center, rgba(146, 151, 158, 0.14) 0%, rgba(100, 108, 120, 0.06) 45%, transparent 72%)",
+        }}
+      />
+      {/* Lower left subtle amber/crimson counterweight */}
+      <div
+        className="cinnoir-ambient-orb-a absolute bottom-[-18vh] -left-24 w-[65vw] max-w-[780px] h-[460px] rounded-full opacity-75"
+        style={{
+          background:
+            "radial-gradient(ellipse at center, rgba(166, 38, 51, 0.14) 0%, rgba(197, 164, 109, 0.05) 45%, transparent 72%)",
+          animationDelay: "-6s",
         }}
       />
     </div>
