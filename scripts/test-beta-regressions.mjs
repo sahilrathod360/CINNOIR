@@ -71,3 +71,34 @@ const offline = await navigate("/discover");
 assert.equal(offline.status, 503);
 assert.match(await offline.text(), /Retry Connection/);
 console.log("Worker activation preserves unrelated caches and public navigation has an offline fallback.");
+
+
+const trackerPageSource = readFileSync(
+  new URL("../src/app/noirtracker/page.tsx", import.meta.url),
+  "utf8"
+);
+const trackerStoreSource = readFileSync(
+  new URL("../src/store/useCinnoirStore.ts", import.meta.url),
+  "utf8"
+);
+const trackerHydrationEffect = trackerPageSource.slice(
+  trackerPageSource.indexOf("const { data: trackerSwr"),
+  trackerPageSource.indexOf("const handleTrackItem")
+);
+assert.match(trackerHydrationEffect, /hydrateTracker\(trackerSwr\)/);
+assert.doesNotMatch(
+  trackerHydrationEffect,
+  /trackShow\(|trackMovie\(|markSeasonWatched\(|toggleMovieReminder\(|setMovieWatched\(/
+);
+assert.match(trackerPageSource, /seasonRatingsSwr\?\.ratings/);
+assert.doesNotMatch(trackerPageSource, /seasonRatingsSwr\?\.seasonRatings/);
+assert.match(trackerStoreSource, /hydrateTracker: \(payload\) =>/);
+assert.match(trackerStoreSource, /Number\.isSafeInteger\(episode\.season_number\)/);
+assert.doesNotMatch(
+  trackerStoreSource.slice(
+    trackerStoreSource.indexOf("hydrateTracker: (payload) =>"),
+    trackerStoreSource.indexOf("trackShow: (mediaId, status")
+  ),
+  /season_number \|\| 1|episode_number \|\| 1/
+);
+console.log("NOIRTRACKER hydrates server reads without replaying mutations or inventing episode identities.");
