@@ -2,13 +2,15 @@
 
 ## Bind the recovery preview to the isolated QA project
 
-Vercel configuration inspection showed NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY existed for beta-audit and production only. The recommendations handler calls createClient before catalogue retrieval. Missing variables throw SupabaseConfigError there. Added both settings exclusively to recovery/dec15-discovery previews using CINNOIR QA's public client configuration. Retest after rebuild. Production settings untouched.
+Vercel configuration inspection showed NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY existed for beta-audit and production only. The recommendations handler calls createClient before catalogue retrieval. Missing variables throw SupabaseConfigError there. Added both settings exclusively to recovery/dec15-discovery previews using CINNOIR QA's public client configuration. Hosted recommendation retests passed after rebuild. Production settings remained untouched.
 
 ## Latest hosted result
 
-Recovery commit 2153739eb83c331cc530dca9de03a51c7ddeefac is READY at https://cinnoir-adqsbuyxt-sahil-c92b.vercel.app. All five GitHub files matched the tested copies. TypeScript, lint on the four changed code files and both beta regression scripts passed. The preview served HTML for /taste-analysis and /find-my-type, but GET /api/media/recommendations?genres=Crime&avoided=Horror returned HTTP 503 for a guest. No live recommendations verified. The catch block covers both history and catalogue calls, so the message alone cannot identify the failed service. First check preview QA configuration and isolate the failed stage. Never bypass exclusion checks when history is unavailable. Production homepage returned CINNOIR content. No production changes.
+Recovery commit 25bcd22a8aa8f4f2bc480a42821199af5b3e49fb is READY at https://cinnoir-a0mvhg636-sahil-c92b.vercel.app. Vercel completed the Next.js production build and generated 69 routes. The exact commit served /noirtracker with HTTP 200. Guest requests to /api/user/tracker and /api/user/season-ratings returned HTTP 401 with private no-store headers.
 
-Personal use of this candidate, closed beta, public launch and Android release are all NO-GO. Existing production remains unchanged. No production database operation is authorized by this report.
+The original recommendation HTTP 503 was caused by missing NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in recovery previews. The recommendations handler initialized Supabase before catalogue retrieval, so it failed before TMDB could run. Both public client settings were added only to recovery/dec15-discovery previews using the isolated CINNOIR QA project. Production settings were untouched. A hosted retest on the exact candidate returned HTTP 200 with source tmdb_live for Crime while avoiding Horror.
+
+The candidate remains NO-GO for personal daily use, closed beta, public launch and Android release. Authenticated two-account workflows, database-backed tracker writes, full lint, interactive browser coverage, performance measurements, PWA recovery and Android device checks remain open. Existing production remains unchanged. No production database operation is authorized by this report.
 
 ## Baseline and safeguards
 
@@ -16,7 +18,7 @@ Personal use of this candidate, closed beta, public launch and Android release a
 - [x] Compared the changed sources against GitHub beta. No layout, navigation, styling, animation or dependency edits in this batch. No account or history writes. Free resources only. Never touch InsightLens. Production migrations require separate explicit approval.
 - [x] Read the current and historical beta checklist. Historical passes are not evidence for the new candidate. Supabase listed both projects as healthy. QA SQL, table and advisor requests returned INVALID_ARGUMENT. Production migration listing ended with 20261105000014_fix_rls_recursion_and_table_grants. Check actual definitions before drawing conclusions about manually applied SQL.
 - [x] TypeScript noEmit passed. ESLint passed for the three changed files. Source scan found 39 set-state-in-effect errors and one purity error across 25 files, plus 135 warnings. Re-run after repairs without relaxing rules.
-- [x] Local tsx scripts passed for beta-phase2, beta-regressions, letterboxd-atomic, ai-providers, media-identity, library-profile-repair, multi-account-isolation, multi-account-security and watchlist-simplification. These checks do not establish hosted account isolation. The simulated 403 in phase 2 tests provider failure. Live taste-intelligence exited 2. Shell DNS for GitHub failed. Use connectors where possible.
+- [x] Local tsx scripts passed for beta-phase2, beta-regressions, letterboxd-atomic, ai-providers, media-identity, library-profile-repair and watchlist-simplification. The multi-account-isolation and multi-account-security scripts exited successfully after skipping because disposable authenticated accounts were unavailable. They are not passes. The simulated 403 in phase 2 tests provider failure. Live taste-intelligence exited 2. Shell DNS for GitHub failed. Use connectors where possible.
 
 ## Reproduced discovery failures and fixes
 
@@ -44,3 +46,41 @@ All unchecked rows lack fresh end-to-end evidence. Keep the original December 15
 - Taste Analysis previously clamped invented percentages between 72 and 98. Its badge now counts matched genres. Removed unsupported personality and pacing claims. Check live impact on sparse profiles. TMDB TV retrieval now uses profile genres where supported. Avoided genres are checked across shelves. Test cold, avoided and one-overlap fixtures in test-beta-phase2.
 - Changed Taste Analysis requests to discard superseded results, scope responses by account and ratings, time out after 15 seconds and retry on demand. Exclusions now apply locally without sending the full library in the query string. Server history filtering remains. Verify real account transitions, very large histories, stale sessions and retry behavior in a browser.
 - Verification commands are tsc --noEmit, ESLint on the changed files and tsx scripts/test-beta-phase2.mjs plus scripts/test-beta-regressions.mjs. Verify the new branch SHA and build independently. No release gate changed. Revert the metadata batch first, then 438f46b if both batches need to be withdrawn.
+
+
+## Follow-up | 16 December 2026
+
+### Discovery, history and account separation
+
+- Recovery commits 7f5e8a3, ee71cc5, 7784cee and 2257569 restored the hosted recommendation path, added paged viewing-history exclusion, aligned AI Chat and Find My Type with account history, removed unsupported personal scores and stale request races, and kept browser caches separated by account generation.
+- Hosted Crime while avoiding Horror returned six movies, six TV series and six hidden gems whose reported genres included Crime and excluded Horror. The same hosted route excluded tmdb-movie-278 and tmdb-tv-1396 when passed as watched identities. This is exact endpoint evidence for those fixtures. It does not prove broad recommendation quality.
+- Hosted searches distinguished Oldboy 2003 from Oldboy 2013 and returned separate movie, TV, person and episode results. Oppenheimer, Severance, Christopher Nolan, Breaking Bad episode metadata, Shawshank runtime and India calendar responses were inspected. Wikidata award results were present for Oppenheimer, Nolan and Succession, but those records are partial source data and must not be presented as complete career totals.
+- This or That now keeps movie and TV matchups type-consistent, avoids repeating the previous pair, and advances only after a signed-in vote is confirmed saved. Community ratings remain provider ratings. The UI no longer labels them as invented personal compatibility.
+
+### NOIRTRACKER
+
+- Reproduced a destructive read path in /noirtracker. Its GET response was replayed through trackShow, trackMovie, markSeasonWatched, toggleMovieReminder and setMovieWatched. Those store actions issue POST or DELETE requests for signed-in users, so opening the page could rewrite tracker rows and timestamps.
+- Added hydrateTracker as a state-only replacement path. Empty server arrays now clear stale account state, episode identifiers are accepted only with valid season and episode numbers, and no S1E1 identity is invented for malformed rows.
+- Corrected the season ratings client from seasonRatings to the API's actual ratings response. Tracker and season-rating SWR keys now include the signed-in viewer and are disabled for guests.
+- Added a regression guard that rejects mutation action calls inside the tracker hydration effect, checks the response key and checks that hydration does not invent episode numbers.
+- Vercel built commit 25bcd22 with the modified tracker page and store. Hosted guest boundaries behaved correctly. Authenticated tracker hydration and write persistence still require the two disposable QA accounts before this gate can close.
+
+### Verification and constraints
+
+- The exact candidate production build completed with 69 routes. Static source assertions confirmed the read-only hydration call, absence of mutation replay, correct ratings key and strict episode identity checks.
+- The hosted candidate returned live TMDB-backed recommendations after the configuration repair. Private tracker APIs returned 401 to a guest and included private no-store cache protection.
+- Visual browser navigation reached Vercel's protected-preview login boundary. No authenticated browser interaction, screenshots, layout comparison, performance benchmark or mobile touch result is claimed.
+- Supabase reported the isolated QA project healthy, but SQL inspection requests repeatedly timed out. No database write, migration or schema claim was made.
+- No personal account, personal history, production environment variable, production database, production deployment or InsightLens resource was changed.
+
+### Open release gates
+
+- [ ] Run signup, confirmation, recovery, onboarding, switch, logout and persistence with two private disposable inboxes in isolated CINNOIR QA.
+- [ ] Run authenticated NOIRTRACKER episode, season, completed-status, rating, review and refresh workflows. Confirm no mutations occur on page load.
+- [ ] Inspect QA RLS, RPC grants, migration definitions, indexes and advisor results after SQL access is stable.
+- [ ] Run Letterboxd import replacement, rollback, duplicate, concurrent request and manual-edit preservation tests against disposable QA data.
+- [ ] Complete full ESLint with zero errors, all integration scripts without skips, account isolation and dependency audit on the exact release SHA.
+- [ ] Complete phone and desktop interaction testing, cold and warm performance measurements, PWA install and recovery, and Android build plus device testing.
+- [ ] Judge cold, sparse, extensive and opposing recommendation profiles manually across every recommendation surface.
+
+Production promotion remains held. The recovery branch is the rollback boundary. Revert 25bcd22, efcd7ea and 7b33f74 together to remove the NOIRTRACKER hydration batch. Earlier recovery commits remain independently revertible in reverse order.
