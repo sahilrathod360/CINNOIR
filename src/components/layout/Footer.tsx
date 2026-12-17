@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Sparkles, Film, Heart } from "lucide-react";
 import InstallCinnoirButton from "@/components/pwa/InstallCinnoirButton";
 import CinnoirWordmark from "@/components/brand/CinnoirWordmark";
+import BetaFeedbackButton from "@/components/shared/BetaFeedbackButton";
 
 export default function Footer() {
   return (
@@ -21,6 +22,7 @@ export default function Footer() {
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <InstallCinnoirButton compact />
+              <BetaFeedbackButton />
             </div>
           </div>
 

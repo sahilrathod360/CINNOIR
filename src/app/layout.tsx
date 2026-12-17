@@ -8,6 +8,7 @@ import LazyLivingBackground from "@/components/layout/LazyLivingBackground";
 import GlobalModals from "@/components/layout/GlobalModals";
 import PwaInstallPrompt from "@/components/pwa/PwaInstallPrompt";
 import CinnoirLaunchSplash from "@/components/pwa/CinnoirLaunchSplash";
+import WebVitalsReporter from "@/components/shared/WebVitalsReporter";
 import CinnoirDataProvider from "@/components/providers/CinnoirDataProvider";
 
 export const metadata: Metadata = {
@@ -119,6 +120,9 @@ export default function RootLayout({
 
         {/* PWA Install Prompt */}
         <PwaInstallPrompt />
+
+        {/* Lightweight Web Vitals Telemetry */}
+        <WebVitalsReporter />
 
         {/* Main Content wrapped in unified SWR + Offline Data Provider */}
         <main className="flex-1 flex flex-col w-full min-w-0 max-w-full overflow-x-clip relative z-10">

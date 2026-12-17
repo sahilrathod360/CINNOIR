@@ -33,7 +33,7 @@ This guide explains how to join, what to test over our 14-day closed beta, known
 ---
 
 ## 4. Reporting Issues
-Please include the following when reporting bugs, weak recommendations, or slow pages via GitHub Issues (`https://github.com/sahilrathod360/CINNOIR/issues`):
+Use the **Beta Feedback** button in the website footer (categorized by Bug, Inaccurate Recommendation, Incorrect Metadata, Slow Performance, Authentication, UI/Mobile, or General — returns a `FB-...` reference ID), or include the following on GitHub Issues (`https://github.com/sahilrathod360/CINNOIR/issues`):
 - **Bug**: Page URL, device/browser, steps to reproduce, expected vs. actual behavior, and a screenshot if visual.
 - **Inaccurate Recommendation**: Exact prompt/filters used, titles returned, and why they mismatched your taste.
 - **Performance Problem**: Page URL, network type (Wi-Fi / 4G), and whether it happened on first load or repeat navigation.

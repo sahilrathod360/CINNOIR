@@ -3,6 +3,7 @@ import { createHistoryReader } from "@/lib/supabase/historyReader";
 import { compilePlotFilter } from "@/services/plotFilter";
 import { WatchedExclusionEngine } from "@/services/watchedExclusion";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
+import { checkDurableRateLimit } from "@/lib/rateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { MediaDataService, TMDB_GENRES_MAP } from "@/services/tmdb";
@@ -91,6 +92,20 @@ export async function GET(req: NextRequest) {
 
     if (authError && authError.name !== "AuthSessionMissingError") {
       return NextResponse.json({ error: "Your session could not be verified." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
+
+    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
+    const rl = await checkDurableRateLimit(
+      supabase,
+      user ? `ai-chat:u:${user.id}` : `ai-chat:ip:${clientIp}`,
+      20,
+      60_000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "AI Chat rate limit reached. Please wait a moment." },
+        { status: 429, headers: { ...PRIVATE_NO_STORE_HEADERS, "Retry-After": String(rl.retryAfterSec) } }
+      );
     }
 
     if (!user) {
@@ -198,6 +213,20 @@ export async function POST(req: NextRequest) {
 
     if (authError && authError.name !== "AuthSessionMissingError") {
       return NextResponse.json({ error: "Your session could not be verified." }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
+    }
+
+    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
+    const rl = await checkDurableRateLimit(
+      supabase,
+      user ? `ai-chat:u:${user.id}` : `ai-chat:ip:${clientIp}`,
+      20,
+      60_000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "AI Chat rate limit reached. Please wait a moment." },
+        { status: 429, headers: { ...PRIVATE_NO_STORE_HEADERS, "Retry-After": String(rl.retryAfterSec) } }
+      );
     }
 
     // Persist user feedback ("watched" or "not_interested") cleanly into user_settings.preferences
