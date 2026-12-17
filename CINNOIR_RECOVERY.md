@@ -6,7 +6,7 @@ Vercel configuration inspection showed NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_
 
 ## Latest hosted result
 
-Recovery commit 25bcd22a8aa8f4f2bc480a42821199af5b3e49fb is READY at https://cinnoir-a0mvhg636-sahil-c92b.vercel.app. Vercel completed the Next.js production build and generated 69 routes. The exact commit served /noirtracker with HTTP 200. Guest requests to /api/user/tracker and /api/user/season-ratings returned HTTP 401 with private no-store headers.
+Recovery code commit 7ced59bd54fcfb5ba1ff1c56cea53d6e3587dfff is READY at https://cinnoir-2gecftzm4-sahil-c92b.vercel.app. The exact preview served /noirtracker and live TMDB-backed recommendations with HTTP 200. A nonexistent public profile returned the expected HTTP 404 instead of a policy or function error. The earlier 25bcd22 build generated 69 routes. Guest requests to /api/user/tracker and /api/user/season-ratings returned HTTP 401 with private no-store headers.
 
 The original recommendation HTTP 503 was caused by missing NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in recovery previews. The recommendations handler initialized Supabase before catalogue retrieval, so it failed before TMDB could run. Both public client settings were added only to recovery/dec15-discovery previews using the isolated CINNOIR QA project. Production settings were untouched. A hosted retest on the exact candidate returned HTTP 200 with source tmdb_live for Crime while avoiding Horror.
 
@@ -84,3 +84,32 @@ All unchecked rows lack fresh end-to-end evidence. Keep the original December 15
 - [ ] Judge cold, sparse, extensive and opposing recommendation profiles manually across every recommendation surface.
 
 Production promotion remains held. The recovery branch is the rollback boundary. Revert 25bcd22, efcd7ea and 7b33f74 together to remove the NOIRTRACKER hydration batch. Earlier recovery commits remain independently revertible in reverse order.
+
+
+## Follow-up | 17 December 2026
+
+### QA database access and privilege audit
+
+- Supabase SQL access recovered against isolated CINNOIR QA project vbtzrszprtuacatrvtvc. A read-only connection check completed at 17 December 2026 13:46 UTC. The project was ACTIVE_HEALTHY.
+- The public schema contained 36 tables. Every listed table had RLS enabled and all row counts were zero. No personal account or history data was present.
+- The migration ledger contained the five consolidated QA migrations from 10 December. The database also contained rate_limit_buckets and consume_rate_limit from newer work that was not present on recovery/dec15-discovery. Treat that as schema drift until its source and grants are reconciled.
+- The security advisor found eight SECURITY DEFINER functions executable by anonymous users. Four were accidental exposure. create_social_notification and delete_own_account already authenticate internally but should not be guest-callable. handle_new_user and sync_season_review_likes_count are internal trigger functions and should not be PostgREST RPCs.
+- Added 20261217000002_restrict_security_definer_execute.sql in commit 7ced59b. Applied only to CINNOIR QA. No table, policy or row was deleted or rewritten.
+- Live privilege verification showed anon EXECUTE false for all four functions. Authenticated EXECUTE remained true only for create_social_notification and delete_own_account. handle_new_user remained available to supabase_auth_admin and service_role and stayed trigger-bound. sync_season_review_likes_count remained service-role accessible and trigger-bound.
+- The security advisor count for anonymous SECURITY DEFINER exposure dropped from eight to four. Three remaining functions are public-profile RLS helpers. They return false without a viewer identity and must remain callable by anonymous profile queries under the current policy design. The fourth is consume_rate_limit, which accepts caller-supplied bucket keys. It belongs to newer schema drift and remains an unresolved security gate.
+- Performance advisors found three foreign keys without covering indexes, eleven auth RLS initialization-plan findings and multiple permissive-policy warnings. Unused-index warnings are not meaningful yet because every QA table is empty. No index was removed.
+- The exact 7ced59b preview returned HTTP 200 for NOIRTRACKER and live Crime recommendations avoiding Horror. A missing public profile returned HTTP 404, confirming anonymous policy helpers still executed after the grant repair.
+
+### Current decisions
+
+Personal daily use remains NO-GO because authenticated persistence and completion flows are unverified. Closed beta remains NO-GO until disposable two-account testing, secure durable rate limiting, full lint and browser interaction gates pass. Public and Android releases remain NO-GO. Production was not changed, migrated or redeployed during this recovery step.
+
+### Remaining database gates
+
+- [ ] Reconcile consume_rate_limit with the recovery branch. Do not promote it while anonymous callers can choose arbitrary bucket keys. A secure design must bind keys to the authenticated user or move RPC execution behind a server-only role.
+- [ ] Add covering indexes for ai_messages.user_id, user_season_review_comments.user_id and user_season_review_likes.user_id after comparing query plans and source migrations.
+- [ ] Review the eleven auth RLS initialization-plan findings and the overlapping permissive policies against intended public-profile behavior.
+- [ ] Test create_social_notification and delete_own_account with disposable authenticated QA accounts. Do not use personal accounts or delete any existing user.
+- [ ] Verify signup still fires handle_new_user and season-like changes still fire sync_season_review_likes_count when private disposable inboxes are available.
+
+Rollback for this database-only batch is a grant reversal on the four named functions. No data rollback is required. Keep the restrictive grants unless a verified authenticated workflow proves an intended caller was omitted.
