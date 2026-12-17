@@ -97,6 +97,7 @@ Production promotion remains held. The recovery branch is the rollback boundary.
 - Added 20261217000002_restrict_security_definer_execute.sql in commit 7ced59b. Applied only to CINNOIR QA. No table, policy or row was deleted or rewritten.
 - Live privilege verification showed anon EXECUTE false for all four functions. Authenticated EXECUTE remained true only for create_social_notification and delete_own_account. handle_new_user remained available to supabase_auth_admin and service_role and stayed trigger-bound. sync_season_review_likes_count remained service-role accessible and trigger-bound.
 - The security advisor count for anonymous SECURITY DEFINER exposure dropped from eight to four. Three remaining functions are public-profile RLS helpers. They return false without a viewer identity and must remain callable by anonymous profile queries under the current policy design. The fourth is consume_rate_limit, which accepts caller-supplied bucket keys. It belongs to newer schema drift and remains an unresolved security gate.
+- A read-only production comparison found consume_rate_limit executable by anon and authenticated roles, and internal sync_season_review_likes_count executable by both roles. Production also exposes the event-trigger function rls_auto_enable to anon and authenticated roles. The two trigger functions cannot perform their intended work outside trigger context, but they should still be removed from the API surface. No production grant was changed.
 - Performance advisors found three foreign keys without covering indexes, eleven auth RLS initialization-plan findings and multiple permissive-policy warnings. Unused-index warnings are not meaningful yet because every QA table is empty. No index was removed.
 - The exact 7ced59b preview returned HTTP 200 for NOIRTRACKER and live Crime recommendations avoiding Horror. A missing public profile returned HTTP 404, confirming anonymous policy helpers still executed after the grant repair.
 
@@ -107,6 +108,7 @@ Personal daily use remains NO-GO because authenticated persistence and completio
 ### Remaining database gates
 
 - [ ] Reconcile consume_rate_limit with the recovery branch. Do not promote it while anonymous callers can choose arbitrary bucket keys. A secure design must bind keys to the authenticated user or move RPC execution behind a server-only role.
+- [ ] Prepare a separately approved production migration that revokes API execution from sync_season_review_likes_count and rls_auto_enable. Do not apply it during recovery while production changes are prohibited.
 - [ ] Add covering indexes for ai_messages.user_id, user_season_review_comments.user_id and user_season_review_likes.user_id after comparing query plans and source migrations.
 - [ ] Review the eleven auth RLS initialization-plan findings and the overlapping permissive policies against intended public-profile behavior.
 - [ ] Test create_social_notification and delete_own_account with disposable authenticated QA accounts. Do not use personal accounts or delete any existing user.
