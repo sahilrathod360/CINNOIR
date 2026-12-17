@@ -5,7 +5,7 @@ const CSP_DIRECTIVES = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
-  "img-src 'self' data: blob: https://image.tmdb.org https://m.media-amazon.com https://cdn.watchmode.com https://static.tvmaze.com https://i.ytimg.com https://img.youtube.com https://*.supabase.co",
+  "img-src 'self' data: blob: https://image.tmdb.org https://m.media-amazon.com https://cdn.watchmode.com https://static.tvmaze.com https://i.ytimg.com https://img.youtube.com https://*.supabase.co https://deadline.com https://*.deadline.com https://variety.com https://*.variety.com https://*.wp.com https://*.colliderimages.com https://*.indiewire.com https://*.hollywoodreporter.com",
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.themoviedb.org",
   "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com",
   "frame-ancestors 'none'",
