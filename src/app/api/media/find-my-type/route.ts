@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { FindMyTypeEngine, RecommendationCatalogueUnavailable, UserTasteIntelligence } from "@/services/findMyTypeEngine";
+import { MediaDataService } from "@/services/tmdb";
 import { FindMyTypeFilters } from "@/services/mediaFilters";
 import { UserViewingHistory } from "@/services/watchedExclusion";
 import { loadUserTasteContext } from "@/lib/supabase/userTasteContext";
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
       hiddenGemsOnly: Boolean(body.hiddenGemsOnly),
       runtimeCategory: body.runtimeCategory === "medium" ? "standard" : body.runtimeCategory === "long" ? "epic" : body.runtimeCategory || "any",
       naturalQuery: body.naturalQuery || undefined,
+      mood: typeof body.mood === "string" && body.mood.trim() ? body.mood.trim() : undefined,
       rewatchMode: Boolean(body.rewatchMode),
       excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds.map(String) : undefined,
       page: body.page ? Math.max(1, Number(body.page)) : 1,
@@ -123,31 +125,66 @@ export async function POST(req: NextRequest) {
           filters.mediaType === "tv"
             ? ((profileRes.data?.favorite_tv_ids as string[]) || [])
             : ((profileRes.data?.favorite_movie_ids as string[]) || []);
-        const favAnchorItems = favIds
-          .map((fid) => {
+        const favAnchorItemsRaw = await Promise.all(
+          favIds.map(async (fid) => {
             const id = String(fid);
             if (inferMediaTypeFromId(id, filters.mediaType) !== filters.mediaType) return null;
             const match = ctx.libraryItems.find((w) => w.mediaId === id && w.mediaType === filters.mediaType && w.tmdbId);
             const num = match?.tmdbId || parseTmdbNumericId(id);
             if (!num) return null;
+            let resolvedTitle = match?.title && !match.title.startsWith("tmdb-") ? match.title : "";
+            if (!resolvedTitle) {
+              try {
+                if (filters.mediaType === "tv") {
+                  const det = await MediaDataService.getTVDetails(String(num), false);
+                  resolvedTitle = det?.show?.title || "";
+                } else {
+                  const det = await MediaDataService.getMovieDetails(String(num));
+                  resolvedTitle = det?.movie?.title || "";
+                }
+              } catch {
+                resolvedTitle = "";
+              }
+            }
+            if (!resolvedTitle) return null;
             return {
-              id,
+              id: `tmdb-${filters.mediaType}-${num}`,
               tmdbId: num,
-              title: match?.title || `Favourite #${num}`,
+              title: resolvedTitle,
               type: filters.mediaType,
             };
           })
-          .filter((x): x is { id: string; tmdbId: number; title: string; type: "movie" | "tv" } => Boolean(x));
+        );
+        const favAnchorItems = favAnchorItemsRaw.filter(
+          (x): x is { id: string; tmdbId: number; title: string; type: "movie" | "tv" } => Boolean(x)
+        );
 
-        const seasonAnchors = (seasonRatingsRes.data || [])
-          .map((sr: { tv_tmdb_id: number }) => ({
-            id: `tmdb-tv-${sr.tv_tmdb_id}`,
-            tmdbId: sr.tv_tmdb_id,
-            title:
-              ctx.libraryItems.find((w) => w.mediaType === "tv" && w.tmdbId === sr.tv_tmdb_id && w.title !== w.mediaId)?.title ||
-              `Series #${sr.tv_tmdb_id}`,
-            type: "tv" as const,
-          }));
+        const seasonAnchorsRaw = await Promise.all(
+          (seasonRatingsRes.data || []).map(async (sr: { tv_tmdb_id: number }) => {
+            const knownTitle = ctx.libraryItems.find(
+              (w) => w.mediaType === "tv" && w.tmdbId === sr.tv_tmdb_id && w.title !== w.mediaId
+            )?.title;
+            let resolvedTitle = knownTitle || "";
+            if (!resolvedTitle) {
+              try {
+                const det = await MediaDataService.getTVDetails(String(sr.tv_tmdb_id), false);
+                resolvedTitle = det?.show?.title || "";
+              } catch {
+                resolvedTitle = "";
+              }
+            }
+            if (!resolvedTitle) return null;
+            return {
+              id: `tmdb-tv-${sr.tv_tmdb_id}`,
+              tmdbId: sr.tv_tmdb_id,
+              title: resolvedTitle,
+              type: "tv" as const,
+            };
+          })
+        );
+        const seasonAnchors = seasonAnchorsRaw.filter(
+          (x): x is { id: string; tmdbId: number; title: string; type: "tv" } => Boolean(x)
+        );
 
         const ratedAnchors = watchedItems
           .filter((i) => i.mediaType === filters.mediaType && i.tmdbId && (i.rating || 0) >= 4.5)

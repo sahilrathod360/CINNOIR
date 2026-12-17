@@ -47,6 +47,7 @@ import ProfileFriendsTab from "@/components/profile/ProfileFriendsTab";
 import ExternalProfileView from "@/components/profile/ExternalProfileView";
 import type { UserLibraryItem } from "@/services/centralTasteEngine";
 import { requestJson } from "@/lib/api-client";
+import { dedupeCanonicalFavoriteIds } from "@/lib/mediaIdentity";
 
 // Dynamically import the heavy edit profile modal to keep initial profile page load lightweight
 const EditProfileModal = dynamic(
@@ -69,7 +70,7 @@ interface ProfileClientProps {
 }
 
 const normalizeFavoriteIds = (ids: string[] | undefined): string[] =>
-  Array.from(new Set(ids || [])).slice(0, 5);
+  Array.from(new Set(ids || [])).slice(0, 4);
 
 export default function ProfileClient({
   username = "",
@@ -293,7 +294,13 @@ function OwnProfileView({
   const [isFollowing, setIsFollowing] = useState(false);
   const [friendStatus, setFriendStatus] = useState<"none" | "pending" | "friends">("none");
 
-  const { data: seasonRatingsData } = useSWR<{
+  const { data: seasonRatingsData, mutate: mutateSeasonRatings } = useSWR<{
+    ratings?: Array<{
+      tv_tmdb_id: number;
+      season_number: number;
+      rating: number | null;
+      watched_date: string | null;
+    }>;
     seasonRatings?: Array<{
       tv_tmdb_id: number;
       season_number: number;
@@ -311,7 +318,7 @@ function OwnProfileView({
       ? "/api/user/season-reviews"
       : null;
 
-  const { data: seasonReviewsData } = useSWR<{
+  const { data: seasonReviewsData, mutate: mutateSeasonReviews } = useSWR<{
     reviews?: Array<{
       id: string;
       tv_tmdb_id: number;
@@ -342,7 +349,7 @@ function OwnProfileView({
     dedupingInterval: 30000,
   });
 
-  const seasonRatingsList = seasonRatingsData?.seasonRatings ?? [];
+  const seasonRatingsList = seasonRatingsData?.ratings ?? seasonRatingsData?.seasonRatings ?? [];
   const seasonReviewsList = seasonReviewsData?.reviews ?? [];
 
   useEffect(() => {
@@ -754,13 +761,19 @@ function OwnProfileView({
   };
 
   const favoriteMoviesList = useMemo(
-    () => favoriteMedia(normalizeFavoriteIds(userProfile.favoriteMovieIds)).slice(0, 4),
-    [favoriteMedia, userProfile.favoriteMovieIds]
+    () =>
+      favoriteMedia(
+        dedupeCanonicalFavoriteIds(normalizeFavoriteIds(userProfile.favoriteMovieIds), mediaCatalog, "movie", 4)
+      ).slice(0, 4),
+    [favoriteMedia, mediaCatalog, userProfile.favoriteMovieIds]
   );
 
   const favoriteTvList = useMemo(
-    () => favoriteMedia(normalizeFavoriteIds(userProfile.favoriteTVIds)).slice(0, 4),
-    [favoriteMedia, userProfile.favoriteTVIds]
+    () =>
+      favoriteMedia(
+        dedupeCanonicalFavoriteIds(normalizeFavoriteIds(userProfile.favoriteTVIds), mediaCatalog, "tv", 4)
+      ).slice(0, 4),
+    [favoriteMedia, mediaCatalog, userProfile.favoriteTVIds]
   );
 
   const coverOptions = useMemo(() => {
@@ -1320,26 +1333,48 @@ function OwnProfileView({
                   );
                   const href = `/${it.mediaType === "tv" ? "tv" : "movie"}/tmdb-${tmdbNumeric}`;
                   return (
-                    <Link key={it.mediaId} href={href} className="group space-y-1.5">
-                      <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#181A1E] border border-white/[0.06] group-hover:border-white/25">
-                        <MediaImage
-                          src={poster}
-                          alt={it.title}
-                          fill
-                          sizes="160px"
-                          className="object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                        {typeof it.rating === "number" && it.rating > 0 && (
-                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#08090A]/85 border border-white/15 text-[10px] font-mono text-[#E4E5E7] flex items-center gap-0.5">
-                            <Star className="w-2.5 h-2.5 text-[#A62633] fill-[#A62633]" />
-                            {Number(it.rating).toFixed(1)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-[#E4E5E7] truncate group-hover:text-white">
-                        {it.title}
-                      </p>
-                    </Link>
+                    <div key={it.mediaId} className="group relative space-y-1.5">
+                      <Link href={href} className="block">
+                        <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[#181A1E] border border-white/[0.06] group-hover:border-white/25">
+                          <MediaImage
+                            src={poster}
+                            alt={it.title}
+                            fill
+                            sizes="160px"
+                            className="object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                          {typeof it.rating === "number" && it.rating > 0 && (
+                            <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#08090A]/85 border border-white/15 text-[10px] font-mono text-[#E4E5E7] flex items-center gap-0.5">
+                              <Star className="w-2.5 h-2.5 text-[#A62633] fill-[#A62633]" />
+                              {Number(it.rating).toFixed(1)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#E4E5E7] truncate group-hover:text-white mt-1.5">
+                          {it.title}
+                        </p>
+                      </Link>
+                      {isOwnProfile && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await fetch(
+                              `/api/user/library?mediaId=${encodeURIComponent(it.mediaId)}&mode=unwatch`,
+                              { method: "DELETE" }
+                            );
+                            if (res.ok) {
+                              showToast("Removed from watched", it.title, "default");
+                              void fetchProfileLibrary();
+                            }
+                          }}
+                          title={`Remove ${it.title} from watched`}
+                          aria-label={`Remove ${it.title} from watched`}
+                          className="absolute top-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-md bg-black/80 hover:bg-[#791B24] border border-white/15 text-[#E4E5E7] transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -1711,53 +1746,109 @@ function OwnProfileView({
                 <div className="flex flex-wrap gap-2">
                   {seasonRatingsList
                     .filter((r) => r.rating != null)
-                    .map((sr) => (
-                      <Link
-                        key={`${sr.tv_tmdb_id}-${sr.season_number}`}
-                        href={`/tv/tmdb-${sr.tv_tmdb_id}`}
-                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#111214] border border-white/[0.08] hover:border-white/25 text-xs transition-colors"
-                      >
-                        <span className="text-[#E4E5E7] font-medium">
-                          Series #{sr.tv_tmdb_id} · S{sr.season_number}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[#E4E5E7] font-mono">
-                          <Star className="w-3 h-3 fill-[#A62633] text-[#A62633]" />
-                          {Number(sr.rating).toFixed(1)}
-                        </span>
-                      </Link>
-                    ))}
+                    .sort((a, b) => a.tv_tmdb_id - b.tv_tmdb_id || a.season_number - b.season_number)
+                    .map((sr) => {
+                      const showName =
+                        mediaCatalog[`tmdb-tv-${sr.tv_tmdb_id}`]?.title ||
+                        recentWatchedItems.find((i) => i.tmdbId === sr.tv_tmdb_id && i.mediaType === "tv")?.title ||
+                        `TV Show #${sr.tv_tmdb_id}`;
+                      return (
+                        <div
+                          key={`${sr.tv_tmdb_id}-${sr.season_number}`}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#111214] border border-white/[0.08] text-xs"
+                        >
+                          <Link
+                            href={`/tv/tmdb-${sr.tv_tmdb_id}`}
+                            className="inline-flex items-center gap-2 hover:text-white transition-colors"
+                          >
+                            <span className="text-[#E4E5E7] font-medium">
+                              {showName} — Season {sr.season_number}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[#E4E5E7] font-mono">
+                              <Star className="w-3 h-3 fill-[#A62633] text-[#A62633]" />
+                              {Number(sr.rating).toFixed(1)}/5
+                            </span>
+                          </Link>
+                          {isOwnProfile && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch(
+                                  `/api/user/season-ratings?show=${sr.tv_tmdb_id}&season=${sr.season_number}`,
+                                  { method: "DELETE" }
+                                );
+                                if (res.ok) {
+                                  showToast("Season rating removed", `${showName} — Season ${sr.season_number}`, "default");
+                                  void mutateSeasonRatings();
+                                }
+                              }}
+                              aria-label={`Delete rating for ${showName} Season ${sr.season_number}`}
+                              className="text-[#92979E] hover:text-[#E05260] cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               )}
 
               {seasonReviewsList.length > 0 && (
                 <div className="space-y-3">
-                  {seasonReviewsList.map((sr) => (
-                    <Link
-                      key={sr.id}
-                      href={`/tv/tmdb-${sr.tv_tmdb_id}`}
-                      className="block p-4 rounded-xl bg-[#111214] border border-white/[0.08] hover:border-white/20 space-y-2 transition-colors"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <h4 className="text-sm font-semibold text-[#E4E5E7] truncate">
-                            Series #{sr.tv_tmdb_id} · Season {sr.season_number}
-                          </h4>
-                          <span className="text-[11px] text-[#92979E] font-mono">
-                            {new Date(sr.created_at).toLocaleDateString()}
-                          </span>
-                        </div>
-                        {typeof sr.rating === "number" && (
-                          <div className="flex items-center gap-1 text-[#E4E5E7] font-mono text-xs shrink-0">
-                            <Star className="w-3.5 h-3.5 fill-[#A62633] text-[#A62633]" />
-                            <span>{sr.rating.toFixed(1)}</span>
+                  {seasonReviewsList.map((sr) => {
+                    const showName =
+                      mediaCatalog[`tmdb-tv-${sr.tv_tmdb_id}`]?.title ||
+                      recentWatchedItems.find((i) => i.tmdbId === sr.tv_tmdb_id && i.mediaType === "tv")?.title ||
+                      `TV Show #${sr.tv_tmdb_id}`;
+                    return (
+                      <div
+                        key={`${sr.id}-${sr.tv_tmdb_id}-${sr.season_number}`}
+                        className="p-4 rounded-xl bg-[#111214] border border-white/[0.08] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Link href={`/tv/tmdb-${sr.tv_tmdb_id}`} className="min-w-0 hover:underline">
+                            <h4 className="text-sm font-semibold text-[#E4E5E7] truncate">
+                              {showName} — Season {sr.season_number}
+                            </h4>
+                            <span className="text-[11px] text-[#92979E] font-mono">
+                              {new Date(sr.created_at).toLocaleDateString()}
+                            </span>
+                          </Link>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            {typeof sr.rating === "number" && (
+                              <div className="flex items-center gap-1 text-[#E4E5E7] font-mono text-xs">
+                                <Star className="w-3.5 h-3.5 fill-[#A62633] text-[#A62633]" />
+                                <span>{Number(sr.rating).toFixed(1)}/5</span>
+                              </div>
+                            )}
+                            {isOwnProfile && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await fetch(
+                                    `/api/user/season-reviews?id=${encodeURIComponent(sr.id)}`,
+                                    { method: "DELETE" }
+                                  );
+                                  if (res.ok) {
+                                    showToast("Season review deleted", `${showName} — Season ${sr.season_number}`, "default");
+                                    void mutateSeasonReviews();
+                                  }
+                                }}
+                                aria-label={`Delete review for ${showName} Season ${sr.season_number}`}
+                                className="text-[#92979E] hover:text-[#E05260] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
-                        )}
+                        </div>
+                        <p className="text-xs text-[#E4E5E7]/85 leading-relaxed">
+                          {sr.review_text}
+                        </p>
                       </div>
-                      <p className="text-xs text-[#E4E5E7]/85 leading-relaxed line-clamp-3">
-                        {sr.review_text}
-                      </p>
-                    </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

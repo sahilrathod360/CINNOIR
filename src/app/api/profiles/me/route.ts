@@ -88,8 +88,12 @@ export async function PATCH(req: NextRequest) {
     if (avatarUrl !== undefined) updates.avatar_url = avatarUrl;
     if (location !== undefined) updates.location = location;
     if (favoriteGenres !== undefined) updates.favorite_genres = favoriteGenres;
-    if (favoriteMovieIds !== undefined) updates.favorite_movie_ids = favoriteMovieIds;
-    if (favoriteTVIds !== undefined) updates.favorite_tv_ids = favoriteTVIds;
+    if (favoriteMovieIds !== undefined) {
+      updates.favorite_movie_ids = Array.from(new Set(favoriteMovieIds)).slice(0, 4);
+    }
+    if (favoriteTVIds !== undefined) {
+      updates.favorite_tv_ids = Array.from(new Set(favoriteTVIds)).slice(0, 4);
+    }
     if (isPrivate !== undefined) updates.is_private = isPrivate;
 
     const { data, error } = await supabase

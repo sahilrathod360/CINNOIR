@@ -245,6 +245,7 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
       const cacheKey = [
         accountId || "guest",
         mediaType,
+        activeMoodId || "",
         selectedLanguage,
         selectedCountry,
         selectedGenreIds.join(","),
@@ -297,6 +298,7 @@ function FindMyTypeSession({ accountId }: { accountId: string | null }) {
             hiddenGemsOnly,
             runtimeCategory,
             naturalQuery: queryText || undefined,
+            mood: activeMoodId || undefined,
             rewatchMode,
             page: targetPage,
             viewingHistory: buildViewingHistoryPayload(),

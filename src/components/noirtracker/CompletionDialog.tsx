@@ -30,6 +30,7 @@ export default function CompletionDialog({ prompt, onClose }: CompletionDialogPr
   const [reviewText, setReviewText] = useState("");
   const [containsSpoilers, setContainsSpoilers] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!prompt) return null;
 
@@ -56,71 +57,95 @@ export default function CompletionDialog({ prompt, onClose }: CompletionDialogPr
 
   const revalidateUserViews = () => {
     void mutate((key) => typeof key === "string" && (
-      key.startsWith("/api/user/") ||
-      key.startsWith("/api/profiles/") ||
+      key.startsWith("/api/user/season-ratings") ||
+      key.startsWith("/api/user/season-reviews") ||
+      key.startsWith("/api/user/tracker") ||
       key.startsWith("/api/media/find-my-type")
     ));
   };
 
   const handleConfirm = async (skipInputs: boolean) => {
+    if (submitting) return;
     setSubmitting(true);
+    setSaveError(null);
     try {
       if (scope === "series") {
         setShowStatus(media.id, "completed");
       }
 
-      if (!skipInputs) {
+      if (!skipInputs && currentUser) {
+        const requests: Array<Promise<Response>> = [];
         if (scope === "season" && seasonNumber !== undefined) {
-          if (currentUser && selectedRating > 0) {
-            await fetch("/api/user/season-ratings", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                show: media.tmdbId,
-                season: seasonNumber,
-                rating: selectedRating,
-                isWatched: true,
-              }),
-            });
+          if (selectedRating > 0) {
+            requests.push(
+              fetch("/api/user/season-ratings", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(10000),
+                body: JSON.stringify({
+                  show: media.tmdbId,
+                  season: seasonNumber,
+                  rating: selectedRating,
+                  isWatched: true,
+                }),
+              })
+            );
           }
-          if (currentUser && reviewText.trim().length >= 3) {
-            await fetch("/api/user/season-reviews", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                show: media.tmdbId,
-                season: seasonNumber,
-                rating: selectedRating > 0 ? selectedRating : null,
-                reviewText: reviewText.trim(),
-                containsSpoilers,
-              }),
-            });
+          if (reviewText.trim().length >= 3) {
+            requests.push(
+              fetch("/api/user/season-reviews", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(10000),
+                body: JSON.stringify({
+                  show: media.tmdbId,
+                  season: seasonNumber,
+                  rating: selectedRating > 0 ? selectedRating : null,
+                  reviewText: reviewText.trim(),
+                  containsSpoilers,
+                }),
+              })
+            );
           }
-          showToast(`Season ${seasonNumber} feedback saved`, undefined, "gold");
         } else {
           if (selectedRating > 0) {
             setRating(media.id, selectedRating as StarRatingValue);
           }
-          if (currentUser && reviewText.trim().length >= 3) {
-            await fetch("/api/reviews", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                mediaId: media.id,
-                rating: selectedRating > 0 ? selectedRating : 4,
-                reviewText: reviewText.trim(),
-                containsSpoilers,
-              }),
-            });
+          if (reviewText.trim().length >= 3) {
+            requests.push(
+              fetch("/api/reviews", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(10000),
+                body: JSON.stringify({
+                  mediaId: media.id,
+                  rating: selectedRating > 0 ? selectedRating : 4,
+                  reviewText: reviewText.trim(),
+                  containsSpoilers,
+                }),
+              })
+            );
           }
         }
+
+        if (requests.length > 0) {
+          const responses = await Promise.all(requests);
+          const failed = responses.find((r) => !r.ok);
+          if (failed) {
+            throw new Error(`Save failed (${failed.status})`);
+          }
+        }
+        if (scope === "season" && seasonNumber !== undefined) {
+          showToast(`Season ${seasonNumber} feedback saved`, undefined, "gold");
+        }
+      } else if (!skipInputs && selectedRating > 0 && scope !== "season") {
+        setRating(media.id, selectedRating as StarRatingValue);
       }
 
       revalidateUserViews();
       onClose();
     } catch {
-      showToast("Saved completion status; rating sync may retry", undefined, "crimson");
-      onClose();
+      setSaveError("Could not save rating/review yet. Your text is preserved — please retry or skip.");
     } finally {
       setSubmitting(false);
     }
@@ -216,6 +241,11 @@ export default function CompletionDialog({ prompt, onClose }: CompletionDialogPr
         </div>
 
         {/* Actions */}
+        {saveError && (
+          <p className="text-xs text-[#E05260] bg-[#791B24]/20 border border-[#791B24]/40 rounded-lg px-3 py-2">
+            {saveError}
+          </p>
+        )}
         <div className="flex items-center justify-end gap-2.5 pt-1">
           <button
             type="button"

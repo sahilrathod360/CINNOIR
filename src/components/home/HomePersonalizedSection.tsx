@@ -46,8 +46,14 @@ function getDailyPageSeed(dateKey: string, extraNonce = 0): number {
 
 export default function HomePersonalizedSection() {
   const isHydrated = useHydrated();
-  const { currentUser, userRatings, watchedMediaIds, thisOrThatVotes, recommendationFeedback } =
-    useCinnoirStore();
+  const {
+    currentUser,
+    userProfile,
+    userRatings,
+    watchedMediaIds,
+    thisOrThatVotes,
+    recommendationFeedback,
+  } = useCinnoirStore();
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   const evidenceCount = isHydrated
@@ -57,11 +63,14 @@ export default function HomePersonalizedSection() {
     : 0;
   const hasRealEvidence = Boolean(isHydrated && currentUser && evidenceCount > 0);
   const dateKey = isHydrated ? getLocalDateKey() : "ssr";
-  const storageKey = currentUser?.id ? `cinnoir_todays_picks_v1:${currentUser.id}` : null;
+  const favSig = isHydrated
+    ? `${(userProfile.favoriteMovieIds || []).join(",")}|${(userProfile.favoriteTVIds || []).join(",")}`
+    : "";
+  const storageKey = currentUser?.id ? `cinnoir_todays_picks_v2:${currentUser.id}` : null;
 
   const swrKey =
     hasRealEvidence && currentUser?.id
-      ? `todays-picks:${currentUser.id}:${dateKey}:${evidenceCount}:${refreshNonce}`
+      ? `todays-picks:${currentUser.id}:${dateKey}:${evidenceCount}:${favSig}:${refreshNonce}`
       : null;
 
   const { data: picks = EMPTY_PICKS, isLoading, isValidating } = useSWR<DailyPickItem[]>(

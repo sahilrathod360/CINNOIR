@@ -293,6 +293,33 @@ function extractSafeTmdbId(mediaId: string): number | null {
       }
     }
 
+    // Include completed TV shows that have no per-episode rows in tracked_episodes,
+    // using verified TMDB episode count * episode runtime (never fabricating missing runtimes).
+    let estimatedCompletedEpisodes = 0;
+    const completedTvWithoutEpLogs = Array.from(completedTvTmdbIds).filter(
+      (tvId) => !watchedEpisodesByShow.has(tvId)
+    );
+    if (completedTvWithoutEpLogs.length > 0) {
+      await mapWithConcurrency(completedTvWithoutEpLogs, 10, async (tvId) => {
+        try {
+          const det = await MediaDataService.getTVDetails(String(tvId), false);
+          const show = det?.show;
+          const epCount =
+            show?.seasons?.reduce((sum, s) => sum + (s.seasonNumber > 0 ? s.episodes?.length || 0 : 0), 0) ||
+            0;
+          const avgRt = show?.runtime && show.runtime > 0 ? show.runtime : null;
+          if (epCount > 0 && avgRt) {
+            tvMinutes += epCount * avgRt;
+            estimatedCompletedEpisodes += epCount;
+          } else {
+            missingEpisodeRuntimeCount += Math.max(1, epCount);
+          }
+        } catch {
+          missingEpisodeRuntimeCount += 1;
+        }
+      });
+    }
+
     const totalMinutes = movieMinutes + tvMinutes;
 
     return NextResponse.json(
@@ -303,7 +330,7 @@ function extractSafeTmdbId(mediaId: string): number | null {
           tvShowsCompleted: completedTvKeys.size,
           tvShowsInProgress: inProgressTvKeys.size,
           totalTitlesWatched: watchedMovieKeys.size + completedTvKeys.size,
-          episodesWatched: uniqueEpisodeKeys.size,
+          episodesWatched: uniqueEpisodeKeys.size + estimatedCompletedEpisodes,
           ratingsCount: ratedKeys.size,
           reviewsCount: reviewKeys.size,
         },

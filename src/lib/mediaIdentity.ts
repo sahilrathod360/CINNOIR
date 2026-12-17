@@ -115,3 +115,60 @@ export function resolveCanonicalMediaIdentity(
     tmdbId,
   };
 }
+
+function toSlugYearKey(title?: string | null, year?: number | null): string | null {
+  if (!title) return null;
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+  if (!slug) return null;
+  return year && Number.isFinite(year) ? `${slug}-${year}` : slug;
+}
+
+/**
+ * Deduplicates favourite media IDs across provider formats (e.g. `letterboxd-oldboy-2003` and `tmdb-movie-670`)
+ * without merging distinct remakes that have different release years. Prefers canonical `tmdb-*` IDs.
+ */
+export function dedupeCanonicalFavoriteIds(
+  ids: string[],
+  catalog: Record<string, { title?: string; releaseYear?: number; tmdbId?: number; type?: CanonicalMediaType } | undefined>,
+  mediaType: CanonicalMediaType,
+  limit = 4
+): string[] {
+  const result: string[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const rawId of ids) {
+    const id = String(rawId || "").trim();
+    if (!id) continue;
+    const item = catalog[id];
+    const tmdbNum = item?.tmdbId || extractTmdbIdFromMediaId(id);
+    const preferredId = tmdbNum ? `tmdb-${mediaType}-${tmdbNum}` : id;
+    const preferredItem = catalog[preferredId] || item;
+
+    const tmdbKey = tmdbNum ? `tmdb:${mediaType}:${tmdbNum}` : null;
+    const slugYear = id.toLowerCase().startsWith("letterboxd-")
+      ? id.toLowerCase().replace(/^letterboxd-/, "")
+      : toSlugYearKey(preferredItem?.title, preferredItem?.releaseYear);
+    const slugKey = slugYear ? `slug:${mediaType}:${slugYear}` : null;
+
+    if ((tmdbKey && seenKeys.has(tmdbKey)) || (slugKey && seenKeys.has(slugKey))) {
+      continue;
+    }
+
+    if (tmdbKey) seenKeys.add(tmdbKey);
+    if (slugKey) seenKeys.add(slugKey);
+    seenKeys.add(`raw:${id.toLowerCase()}`);
+
+    // If a canonical tmdb-* ID is known in catalog for a letterboxd-* entry, upgrade it cleanly
+    const finalId =
+      tmdbNum && id.toLowerCase().startsWith("letterboxd-") ? `tmdb-${mediaType}-${tmdbNum}` : id;
+    if (!result.includes(finalId)) {
+      result.push(finalId);
+    }
+    if (result.length >= limit) break;
+  }
+
+  return result;
+}

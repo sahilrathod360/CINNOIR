@@ -1,6 +1,6 @@
 import { MediaItem, MediaType } from "@/types";
 import { fetchFromTMDB, normalizeTMDBMovie, normalizeTMDBTV, TMDBMovieDTO, TMDBTVShowDTO } from "./tmdb";
-import { FindMyTypeFilters, buildTMDBDiscoverParams } from "./mediaFilters";
+import { FindMyTypeFilters, MOOD_SEMANTIC_SPECS, buildTMDBDiscoverParams } from "./mediaFilters";
 import { WatchedExclusionEngine, UserViewingHistory } from "./watchedExclusion";
 import { aiService, ParsedDiscoveryIntent } from "./aiProvider";
 import { mediaMatchKey } from "@/lib/mediaIdentity";
@@ -462,11 +462,45 @@ export class FindMyTypeEngine {
         score += 12;
       }
 
+      // F0. Semantic Mood Filter Enforcement & Boost
+      const moodSpec = filters.mood ? MOOD_SEMANTIC_SPECS[filters.mood] : undefined;
+      if (moodSpec) {
+        const violatesMoodExclusion = item.genres.some((g) =>
+          moodSpec.excludedGenres.some((eg) => eg.toLowerCase() === g.toLowerCase())
+        );
+        if (violatesMoodExclusion) continue;
+        if (moodSpec.synopsisBoost.test(item.synopsis || "")) {
+          score += 18;
+        }
+        const moodGenreOverlap = item.genres.filter((g) =>
+          moodSpec.preferredGenres.some((pg) => pg.toLowerCase() === g.toLowerCase())
+        ).length;
+        score += moodGenreOverlap * 6;
+      }
+
+      // Reject unsupported explicit mature/scene-level natural-language queries rather than returning unrelated filler
+      if (
+        filters.naturalQuery &&
+        /\b(explicit sex|porn|erotic scenes?|nude scenes?|graphic nudity)\b/i.test(filters.naturalQuery)
+      ) {
+        continue;
+      }
+
       // F. Avoided Tropes & Negative Preferences (penalties)
       const hasAvoidedGenre = item.genres.some((g) =>
         userAvoided.some((a) => a.toLowerCase() === g.toLowerCase())
       );
       if (hasAvoidedGenre) score -= 35;
+
+      // Penalize historical/war epics if user's profile is psychological/crime and they didn't ask for War/History
+      if (
+        activeGenreIds.size === 0 &&
+        item.genres.some((g) => g === "War" || g === "History") &&
+        !(tasteIntelligence?.primaryGenres || []).some((g) => g === "War" || g === "History") &&
+        !/\b(war|history|historical|medieval|battle)\b/i.test(filters.naturalQuery || "")
+      ) {
+        score -= 22;
+      }
 
       // Penalize unrelated Family/Animation when user did not ask for them and prefers dark/psychological genres
       const prefersDark = (tasteIntelligence?.primaryGenres || []).some((g) =>
@@ -566,23 +600,34 @@ export class FindMyTypeEngine {
           evidenceBasis.push(matchedThemes.slice(0, 2).join(", "));
         }
 
-        const matchedAnchorTitle = anchorProvenanceMap.get(item.id);
+        const rawAnchorTitle = anchorProvenanceMap.get(item.id);
+        const matchedAnchorTitle =
+          rawAnchorTitle && !/^(Favourite|Series)\s+#\d+$/i.test(rawAnchorTitle)
+            ? rawAnchorTitle
+            : undefined;
         const evidenceSample = (tasteIntelligence?.evidenceTitles || [])
-          .filter(Boolean)
+          .filter((t) => Boolean(t) && !/^(Favourite|Series)\s+#\d+$/i.test(t))
           .slice(0, 2);
+        const moodSpecForExplain = filters.mood ? MOOD_SEMANTIC_SPECS[filters.mood] : undefined;
 
         let whyItMatches =
           "Acclaimed catalogue pick — rate a few favourites to personalize your matches.";
         if (matchedPlotTopic) {
           whyItMatches = `The synopsis points to a ${matchedPlotTopic}, matching what you asked for.`;
-        } else if (matchedAnchorTitle) {
-          whyItMatches = `Recommended because you loved ${matchedAnchorTitle}${
-            matchedGenres.length ? ` (${matchedGenres.slice(0, 2).join(" & ")})` : ""
-          }.`;
+        } else if (moodSpecForExplain && matchedThemes.length > 0) {
+          whyItMatches = `Fits your ${moodSpecForExplain.label} mood with ${matchedThemes.slice(0, 2).join(" & ")} themes.`;
+        } else if (matchedThemes.length > 0 && matchedAnchorTitle) {
+          whyItMatches = `Matches your preference for ${matchedThemes.slice(0, 2).join(" & ")}, sharing thematic DNA with ${matchedAnchorTitle}.`;
+        } else if (matchedAnchorTitle && matchedTraits.length > 0) {
+          whyItMatches = `Aligned with your interest in ${matchedTraits.slice(0, 2).join(" & ")} storytelling (${matchedAnchorTitle}).`;
+        } else if (matchedAnchorTitle && evidenceBasis.length > 0) {
+          whyItMatches = `Shares ${evidenceBasis.slice(0, 2).join(" · ")} sensibilities with ${matchedAnchorTitle}.`;
         } else if (evidenceBasis.length > 0 && evidenceSample.length > 0) {
           whyItMatches = `${evidenceBasis.slice(0, 2).join(" · ")} — aligned with your ratings for ${evidenceSample.join(" & ")}.`;
         } else if (evidenceBasis.length > 0) {
           whyItMatches = `Matches your ${evidenceBasis.slice(0, 2).join(" · ")} taste profile.`;
+        } else if (moodSpecForExplain) {
+          whyItMatches = `Selected for your ${moodSpecForExplain.label} mood (${item.genres.slice(0, 2).join(", ")}).`;
         } else if (filters.naturalQuery?.trim()) {
           whyItMatches = `Catalogue match based on the available filters (${item.genres.slice(0, 2).join(", ") || mediaType.toUpperCase()}).`;
         }

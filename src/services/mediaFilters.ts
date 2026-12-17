@@ -117,6 +117,7 @@ export interface FindMyTypeFilters {
   minSeasons?: number;
   maxSeasons?: number;
   naturalQuery?: string;
+  mood?: string;
   sortBy?: string;
   rewatchMode?: boolean; // if true, only explores watched content for rewatching
   excludeIds?: string[];
@@ -141,10 +142,14 @@ export function buildTMDBDiscoverParams(filters: FindMyTypeFilters): Record<stri
     params["with_origin_country"] = filters.country.toUpperCase().trim();
   }
 
-  // 3. Genres
+  // 3. Genres & Mood Semantic Exclusions
   const genres = [...new Set([...(filters.genreIds ?? []), ...(filters.genreId ? [filters.genreId] : [])])];
   if (genres.length > 0) {
     params["with_genres"] = genres.join(",");
+  }
+  const moodSpec = filters.mood ? MOOD_SEMANTIC_SPECS[filters.mood] : undefined;
+  if (moodSpec?.excludedGenreIds?.length) {
+    params["without_genres"] = moodSpec.excludedGenreIds.join(",");
   }
 
   // 4. Release Year Boundaries
@@ -190,3 +195,95 @@ export function buildTMDBDiscoverParams(filters: FindMyTypeFilters): Record<stri
 
   return params;
 }
+
+export interface MoodSemanticSpec {
+  id: string;
+  label: string;
+  excludedGenreIds: number[];
+  excludedGenres: string[];
+  synopsisBoost: RegExp;
+  preferredGenres: string[];
+}
+
+export const MOOD_SEMANTIC_SPECS: Record<string, MoodSemanticSpec> = {
+  noir: {
+    id: "noir",
+    label: "Midnight Noir",
+    excludedGenreIds: [10751, 16, 10402, 35],
+    excludedGenres: ["Family", "Animation", "Music", "Comedy"],
+    synopsisBoost: /\b(noir|detective|shadow|corrupt|betray|obsession|murder|night|fatal|secret|conspiracy)\b/i,
+    preferredGenres: ["Crime", "Thriller", "Mystery"],
+  },
+  crime: {
+    id: "crime",
+    label: "Visceral Crime",
+    excludedGenreIds: [10751, 16, 14, 10402],
+    excludedGenres: ["Family", "Animation", "Fantasy", "Music"],
+    synopsisBoost: /\b(cartel|mob|gangster|heist|undercover|syndicate|crime|brutal|revenge|kingpin)\b/i,
+    preferredGenres: ["Crime", "Thriller"],
+  },
+  scifi: {
+    id: "scifi",
+    label: "Philosophical Sci-Fi",
+    excludedGenreIds: [10751, 35, 27],
+    excludedGenres: ["Family", "Comedy", "Horror"],
+    synopsisBoost: /\b(memory|consciousness|artificial|existence|time|reality|humanity|isolation|identity|future)\b/i,
+    preferredGenres: ["Science Fiction", "Mystery", "Drama"],
+  },
+  dread: {
+    id: "dread",
+    label: "Atmospheric Dread",
+    excludedGenreIds: [10751, 35, 10749, 10402],
+    excludedGenres: ["Family", "Comedy", "Romance", "Music"],
+    synopsisBoost: /\b(paranoia|isolation|unsettling|haunt|cult|psychological|terror|dread|darkness|trapped)\b/i,
+    preferredGenres: ["Thriller", "Horror", "Mystery"],
+  },
+  drama: {
+    id: "drama",
+    label: "Intimate Drama",
+    excludedGenreIds: [28, 12, 10752, 878, 14, 27, 16],
+    excludedGenres: ["Action", "Adventure", "War", "Science Fiction", "Fantasy", "Horror", "Animation"],
+    synopsisBoost: /\b(relationship|marriage|family|intimate|grief|bond|estranged|emotional|memory|heart|tender|divorce|sister|brother|mother|father)\b/i,
+    preferredGenres: ["Drama", "Romance"],
+  },
+  revenge: {
+    id: "revenge",
+    label: "Revenge",
+    excludedGenreIds: [10751, 16, 10402],
+    excludedGenres: ["Family", "Animation", "Music"],
+    synopsisBoost: /\b(revenge|vengeance|vendetta|aveng|retaliat|payback)\b/i,
+    preferredGenres: ["Thriller", "Crime", "Drama"],
+  },
+  psych: {
+    id: "psych",
+    label: "Psychological Thriller",
+    excludedGenreIds: [10751, 16, 35],
+    excludedGenres: ["Family", "Animation", "Comedy"],
+    synopsisBoost: /\b(psycholog|obsession|paranoia|identity|amnesia|delusion|manipulat|trauma|mind)\b/i,
+    preferredGenres: ["Thriller", "Mystery", "Drama"],
+  },
+  romance: {
+    id: "romance",
+    label: "Romance",
+    excludedGenreIds: [27, 10752],
+    excludedGenres: ["Horror", "War"],
+    synopsisBoost: /\b(love|romance|affair|passion|heartbreak|longing|relationship|lovers)\b/i,
+    preferredGenres: ["Romance", "Drama"],
+  },
+  mystery: {
+    id: "mystery",
+    label: "Mystery",
+    excludedGenreIds: [10751, 10402],
+    excludedGenres: ["Family", "Music"],
+    synopsisBoost: /\b(mystery|disappear|clue|secret|investigat|unravel|detective|missing)\b/i,
+    preferredGenres: ["Mystery", "Thriller", "Crime"],
+  },
+  dark_comedy: {
+    id: "dark_comedy",
+    label: "Dark Comedy",
+    excludedGenreIds: [10751],
+    excludedGenres: ["Family"],
+    synopsisBoost: /\b(satire|absurd|darkly|scheme|blackmail|misfortune|cynical|ironic)\b/i,
+    preferredGenres: ["Comedy", "Crime", "Drama"],
+  },
+};

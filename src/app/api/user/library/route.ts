@@ -825,9 +825,51 @@ export async function DELETE(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const mediaId = searchParams.get("mediaId");
+    const mode = searchParams.get("mode") || "remove_all";
 
     if (!mediaId) {
       return NextResponse.json({ error: "mediaId is required" }, { status: 400 });
+    }
+
+    if (mode === "unwatch") {
+      await Promise.all([
+        supabase
+          .from("user_library_items")
+          .update({ is_watched: false, watched_date: null, rewatch: false, updated_at: new Date().toISOString() })
+          .eq("user_id", user.id)
+          .eq("media_id", mediaId),
+        supabase
+          .from("tracked_movies")
+          .update({ is_watched: false })
+          .eq("user_id", user.id)
+          .eq("media_id", mediaId),
+        supabase.from("cinema_journal_entries").delete().eq("user_id", user.id).eq("media_id", mediaId),
+      ]);
+      return NextResponse.json({ success: true, mode, removedMediaId: mediaId }, { headers: PRIVATE_NO_STORE_HEADERS });
+    }
+
+    if (mode === "delete_rating") {
+      await Promise.all([
+        supabase
+          .from("user_library_items")
+          .update({ rating: null, updated_at: new Date().toISOString() })
+          .eq("user_id", user.id)
+          .eq("media_id", mediaId),
+        supabase.from("user_ratings").delete().eq("user_id", user.id).eq("media_id", mediaId),
+      ]);
+      return NextResponse.json({ success: true, mode, removedMediaId: mediaId }, { headers: PRIVATE_NO_STORE_HEADERS });
+    }
+
+    if (mode === "delete_review") {
+      await Promise.all([
+        supabase
+          .from("user_library_items")
+          .update({ review_text: null, updated_at: new Date().toISOString() })
+          .eq("user_id", user.id)
+          .eq("media_id", mediaId),
+        supabase.from("reviews").delete().eq("user_id", user.id).eq("media_id", mediaId),
+      ]);
+      return NextResponse.json({ success: true, mode, removedMediaId: mediaId }, { headers: PRIVATE_NO_STORE_HEADERS });
     }
 
     const { error } = await supabase
@@ -840,15 +882,17 @@ export async function DELETE(req: NextRequest) {
       console.warn("user_library_items delete notice:", error.message);
     }
 
-    // Also clean up from legacy tables
     await Promise.all([
       supabase.from("user_ratings").delete().eq("user_id", user.id).eq("media_id", mediaId),
       supabase.from("watchlist_items").delete().eq("user_id", user.id).eq("media_id", mediaId),
       supabase.from("reviews").delete().eq("user_id", user.id).eq("media_id", mediaId),
+      supabase.from("cinema_journal_entries").delete().eq("user_id", user.id).eq("media_id", mediaId),
       supabase.from("tracked_movies").delete().eq("user_id", user.id).eq("media_id", mediaId),
+      supabase.from("tracked_shows").delete().eq("user_id", user.id).eq("media_id", mediaId),
+      supabase.from("tracked_episodes").delete().eq("user_id", user.id).eq("media_id", mediaId),
     ]);
 
-    return NextResponse.json({ success: true, removedMediaId: mediaId });
+    return NextResponse.json({ success: true, mode: "remove_all", removedMediaId: mediaId }, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal Server Error";
     return NextResponse.json({ error: message }, { status: 500 });

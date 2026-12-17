@@ -18,6 +18,7 @@ import {
   ExternalLink,
   SlidersHorizontal,
   Check,
+  Trash2,
 } from "lucide-react";
 import { UserLibraryItem } from "@/services/centralTasteEngine";
 import { LetterboxdImportPreview, LetterboxdParsedData } from "@/services/letterboxdImport";
@@ -106,6 +107,9 @@ export default function ProfileLibraryTab({
     averageRating: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionMenuId, setActionMenuId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
   // Filters state
@@ -153,48 +157,79 @@ export default function ProfileLibraryTab({
   const [importError, setImportError] = useState<string | null>(null);
   const [replacementPrompt, setReplacementPrompt] = useState<{ existingCount: number; message: string } | null>(null);
 
-  // Fetch Library (load full user slice once per status tab for instant filtering across 100s/1000s of titles)
+  // Fetch Library: fast initial page (pageSize=48, no blocking TMDB enrichment), then progressively load remaining pages
   const fetchLibrary = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const params = new URLSearchParams({
+      const baseParams = {
         status: statusFilter,
         sortBy: "watched_date",
         sortOrder: "desc",
-        page: "1",
-        pageSize: "1000",
-        enrichMeta: "true",
-      });
+        pageSize: "48",
+        enrichMeta: "false",
+      };
 
-      const res = await fetch(`/api/user/library?${params.toString()}`);
-      if (res.ok) {
-        const data = await res.json();
-        setAllItems(data.items || []);
-        if (data.stats) setStats((prev) => ({ ...prev, ...data.stats }));
+      const res = await fetch(`/api/user/library?${new URLSearchParams({ ...baseParams, page: "1" }).toString()}`);
+      if (!res.ok) {
+        setLoadError("Unable to load your library right now.");
         setLoading(false);
+        return;
+      }
+      const data = await res.json();
+      const firstItems: UserLibraryItem[] = Array.isArray(data.items) ? data.items : [];
+      setAllItems(firstItems);
+      if (data.stats) {
+        setStats((prev) => ({ ...prev, ...data.stats }));
+        setStatsLoaded(true);
+      }
+      setLoading(false);
 
-        // Progressive background metadata enrichment if user has >45 uncached titles
-        let remaining = Number(data.unenrichedRemaining || 0);
-        let pass = 0;
-        while (remaining > 0 && pass < 8) {
-          pass += 1;
-          const nextRes = await fetch(`/api/user/library?${params.toString()}`);
-          if (!nextRes.ok) break;
-          const nextData = await nextRes.json();
-          if (Array.isArray(nextData.items)) {
-            setAllItems(nextData.items);
-          }
-          const nextRemaining = Number(nextData.unenrichedRemaining || 0);
-          if (nextRemaining >= remaining) break;
-          remaining = nextRemaining;
+      const totalPages = Math.min(20, Number(data.pagination?.totalPages || 1));
+      for (let p = 2; p <= totalPages; p += 1) {
+        const nextRes = await fetch(`/api/user/library?${new URLSearchParams({ ...baseParams, page: String(p) }).toString()}`);
+        if (!nextRes.ok) break;
+        const nextData = await nextRes.json();
+        if (Array.isArray(nextData.items) && nextData.items.length > 0) {
+          setAllItems((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...nextData.items.filter((x: UserLibraryItem) => !seen.has(x.id))];
+          });
         }
       }
     } catch (err) {
       console.error("Failed to fetch library:", err);
+      setLoadError("Network error while loading your library.");
     } finally {
       setLoading(false);
     }
   }, [statusFilter]);
+
+  const handleLibraryAction = async (
+    item: UserLibraryItem,
+    mode: "unwatch" | "delete_rating" | "delete_review" | "remove_all"
+  ) => {
+    if (mode === "remove_all" && typeof window !== "undefined") {
+      if (!window.confirm(`Remove all personal activity for "${item.title}"?`)) return;
+    }
+    setActionMenuId(null);
+    const res = await fetch(
+      `/api/user/library?mediaId=${encodeURIComponent(item.mediaId)}&mode=${mode}`,
+      { method: "DELETE" }
+    );
+    if (!res.ok) return;
+    setAllItems((prev) => {
+      if (mode === "remove_all") return prev.filter((x) => x.mediaId !== item.mediaId);
+      return prev.map((x) => {
+        if (x.mediaId !== item.mediaId) return x;
+        if (mode === "unwatch") return { ...x, isWatched: false, watchedDate: undefined };
+        if (mode === "delete_rating") return { ...x, rating: undefined };
+        if (mode === "delete_review") return { ...x, reviewText: undefined };
+        return x;
+      });
+    });
+    onLibraryUpdated?.();
+  };
 
   useEffect(() => {
     const idRaf = requestAnimationFrame(() => {
@@ -582,12 +617,12 @@ export default function ProfileLibraryTab({
           {/* Status Category Pills */}
           <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#17171B] border border-white/8 overflow-x-auto no-scrollbar max-w-full min-w-0">
             {([
-              { id: "watched", label: `Watched (${stats.totalWatched})` },
-              { id: "all", label: `All (${stats.totalItems})` },
-              { id: "reviews", label: `Reviews (${stats.totalReviews})` },
-              { id: "watchlist", label: `Watchlist (${stats.totalWatchlist})` },
-              { id: "favorites", label: `Favorites (${stats.totalFavorites})` },
-              { id: "liked", label: `Liked (${stats.totalLiked})` },
+              { id: "watched", label: `Watched (${statsLoaded ? stats.totalWatched : "—"})` },
+              { id: "all", label: `All (${statsLoaded ? stats.totalItems : "—"})` },
+              { id: "reviews", label: `Reviews (${statsLoaded ? stats.totalReviews : "—"})` },
+              { id: "watchlist", label: `Watchlist (${statsLoaded ? stats.totalWatchlist : "—"})` },
+              { id: "favorites", label: `Favorites (${statsLoaded ? stats.totalFavorites : "—"})` },
+              { id: "liked", label: `Liked (${statsLoaded ? stats.totalLiked : "—"})` },
             ] as const).map((cat) => (
               <button
                 key={cat.id}
@@ -862,11 +897,21 @@ export default function ProfileLibraryTab({
 
       {/* 3. Grid of Items */}
       {loading ? (
-        <div className="p-16 flex flex-col items-center justify-center space-y-3">
-          <Loader2 className="w-8 h-8 animate-spin text-[#C5A46D]" />
-          <p className="text-xs font-mono text-[#77777F] uppercase tracking-widest">
-            Synchronizing Personal Film Vault...
-          </p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+          {Array.from({ length: 12 }).map((_, idx) => (
+            <div key={idx} className="aspect-[2/3] rounded-2xl bg-[#17171B] border border-white/8 animate-pulse" />
+          ))}
+        </div>
+      ) : loadError ? (
+        <div className="p-12 rounded-3xl bg-[#17171B]/50 border border-white/8 text-center space-y-4">
+          <p className="text-sm text-[#EDEAE3]">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void fetchLibrary()}
+            className="px-5 py-2 rounded-xl bg-[#C5A46D] text-[#09090B] font-semibold text-xs uppercase tracking-wider cursor-pointer"
+          >
+            Retry
+          </button>
         </div>
       ) : items.length === 0 ? (
         <div className="p-14 rounded-3xl bg-[#17171B]/50 border border-white/8 text-center space-y-4">
@@ -911,6 +956,44 @@ export default function ProfileLibraryTab({
                 className="group relative flex flex-col rounded-2xl bg-[#17171B] border border-white/8 hover:border-[#C5A46D]/40 transition-colors overflow-hidden shadow-sm"
               >
                 {/* Poster / Backdrop */}
+                {isOwnProfile && actionMenuId === item.id && (
+                  <div className="p-2 bg-[#0B0C0E] border-b border-white/10 space-y-1 text-[11px]">
+                    {item.isWatched && (
+                      <button
+                        type="button"
+                        onClick={() => void handleLibraryAction(item, "unwatch")}
+                        className="w-full text-left px-2 py-1 rounded hover:bg-white/[0.06] text-[#EDEAE3] cursor-pointer"
+                      >
+                        Remove watched status
+                      </button>
+                    )}
+                    {typeof item.rating === "number" && item.rating > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleLibraryAction(item, "delete_rating")}
+                        className="w-full text-left px-2 py-1 rounded hover:bg-white/[0.06] text-[#EDEAE3] cursor-pointer"
+                      >
+                        Remove rating
+                      </button>
+                    )}
+                    {item.reviewText && (
+                      <button
+                        type="button"
+                        onClick={() => void handleLibraryAction(item, "delete_review")}
+                        className="w-full text-left px-2 py-1 rounded hover:bg-white/[0.06] text-[#EDEAE3] cursor-pointer"
+                      >
+                        Delete review
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleLibraryAction(item, "remove_all")}
+                      className="w-full text-left px-2 py-1 rounded hover:bg-[#791B24]/30 text-[#E05260] cursor-pointer"
+                    >
+                      Remove all activity
+                    </button>
+                  </div>
+                )}
                 <Link
                   href={targetHref}
                   className="relative aspect-[2/3] w-full bg-[#09090B] overflow-hidden block cursor-pointer"
@@ -943,6 +1026,22 @@ export default function ProfileLibraryTab({
                       </>
                     )}
                   </span>
+
+                  {isOwnProfile && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setActionMenuId((cur) => (cur === item.id ? null : item.id));
+                      }}
+                      title="Edit or remove activity"
+                      aria-label={`Manage ${item.title}`}
+                      className="absolute bottom-2 right-2 z-20 p-1.5 rounded-lg bg-[#09090B]/85 hover:bg-[#791B24] border border-white/15 text-[#EDEAE3] transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
 
                   {/* Badges Over Poster */}
                   <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">

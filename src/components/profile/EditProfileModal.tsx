@@ -13,6 +13,7 @@ import {
   Tv,
 } from "lucide-react";
 import { UserProfile, MediaItem } from "@/types";
+import { dedupeCanonicalFavoriteIds } from "@/lib/mediaIdentity";
 import { MOCK_GENRES } from "@/data/mockData";
 import { requestJson } from "@/lib/api-client";
 
@@ -43,22 +44,32 @@ export default function EditProfileModal({
   const [editAvatarUrl, setEditAvatarUrl] = useState(userProfile.avatarUrl);
 
   const [editFavoriteMovieIds, setEditFavoriteMovieIds] = useState<string[]>(
-    normalizeFavoriteIds(
-      userProfile.favoriteMovieIds?.length
-        ? userProfile.favoriteMovieIds
-        : userProfile.favoriteMediaIds.filter(
-            (id) => mediaCatalog[id]?.type === "movie"
-          )
+    dedupeCanonicalFavoriteIds(
+      normalizeFavoriteIds(
+        userProfile.favoriteMovieIds?.length
+          ? userProfile.favoriteMovieIds
+          : userProfile.favoriteMediaIds.filter(
+              (id) => mediaCatalog[id]?.type === "movie"
+            )
+      ),
+      mediaCatalog,
+      "movie",
+      4
     )
   );
 
   const [editFavoriteTVIds, setEditFavoriteTVIds] = useState<string[]>(
-    normalizeFavoriteIds(
-      userProfile.favoriteTVIds?.length
-        ? userProfile.favoriteTVIds
-        : userProfile.favoriteMediaIds.filter(
-            (id) => mediaCatalog[id]?.type === "tv"
-          )
+    dedupeCanonicalFavoriteIds(
+      normalizeFavoriteIds(
+        userProfile.favoriteTVIds?.length
+          ? userProfile.favoriteTVIds
+          : userProfile.favoriteMediaIds.filter(
+              (id) => mediaCatalog[id]?.type === "tv"
+            )
+      ),
+      mediaCatalog,
+      "tv",
+      4
     )
   );
 
@@ -144,17 +155,18 @@ export default function EditProfileModal({
 
   const addFavorite = (item: MediaItem) => {
     if (onCacheMedia) onCacheMedia(item);
+    const nextCatalog = { ...mediaCatalog, [item.id]: item };
     if (item.type === "movie") {
-      if (editFavoriteMovieIds.includes(item.id)) return;
-      if (editFavoriteMovieIds.length < 5) {
-        setEditFavoriteMovieIds([...editFavoriteMovieIds, item.id]);
+      const next = dedupeCanonicalFavoriteIds([...editFavoriteMovieIds, item.id], nextCatalog, "movie", 4);
+      if (next.length > editFavoriteMovieIds.length) {
+        setEditFavoriteMovieIds(next);
         setMovieSearch("");
         setMovieResults([]);
       }
     } else {
-      if (editFavoriteTVIds.includes(item.id)) return;
-      if (editFavoriteTVIds.length < 5) {
-        setEditFavoriteTVIds([...editFavoriteTVIds, item.id]);
+      const next = dedupeCanonicalFavoriteIds([...editFavoriteTVIds, item.id], nextCatalog, "tv", 4);
+      if (next.length > editFavoriteTVIds.length) {
+        setEditFavoriteTVIds(next);
         setTvSearch("");
         setTvResults([]);
       }
@@ -171,8 +183,8 @@ export default function EditProfileModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const favoriteMovieIds = normalizeFavoriteIds(editFavoriteMovieIds);
-    const favoriteTVIds = normalizeFavoriteIds(editFavoriteTVIds);
+    const favoriteMovieIds = dedupeCanonicalFavoriteIds(normalizeFavoriteIds(editFavoriteMovieIds), mediaCatalog, "movie", 4);
+    const favoriteTVIds = dedupeCanonicalFavoriteIds(normalizeFavoriteIds(editFavoriteTVIds), mediaCatalog, "tv", 4);
 
     onSave({
       displayName: editDisplayName.trim() || userProfile.displayName,
@@ -349,7 +361,7 @@ export default function EditProfileModal({
       <div className="space-y-3 pt-3 border-t border-white/8">
         <div className="flex items-center justify-between">
           <label className="text-[11px] font-mono uppercase tracking-wider text-[#77777F] flex items-center gap-1.5">
-            <Film className="w-3.5 h-3.5 text-[#C5A46D]" /> Top 5 Favorite Movies ({editFavoriteMovieIds.length}/5)
+            <Film className="w-3.5 h-3.5 text-[#C5A46D]" /> Top 4 Favorite Movies ({editFavoriteMovieIds.length}/4)
           </label>
           <span className="text-[10px] text-[#77777F]">Search live TMDB titles or select below</span>
         </div>
@@ -410,7 +422,7 @@ export default function EditProfileModal({
           ))}
         </div>
 
-        {editFavoriteMovieIds.length < 5 && (
+        {editFavoriteMovieIds.length < 4 && (
           <div className="relative pt-1">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[#77777F] absolute left-3 top-3 pointer-events-none" />
@@ -461,7 +473,7 @@ export default function EditProfileModal({
       <div className="space-y-3 pt-3 border-t border-white/8">
         <div className="flex items-center justify-between">
           <label className="text-[11px] font-mono uppercase tracking-wider text-[#77777F] flex items-center gap-1.5">
-            <Tv className="w-3.5 h-3.5 text-[#C5A46D]" /> Top 5 Favorite TV Shows ({editFavoriteTVIds.length}/5)
+            <Tv className="w-3.5 h-3.5 text-[#C5A46D]" /> Top 4 Favorite TV Shows ({editFavoriteTVIds.length}/4)
           </label>
           <span className="text-[10px] text-[#77777F]">Search live TMDB series or select below</span>
         </div>
@@ -522,7 +534,7 @@ export default function EditProfileModal({
           ))}
         </div>
 
-        {editFavoriteTVIds.length < 5 && (
+        {editFavoriteTVIds.length < 4 && (
           <div className="relative pt-1">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[#77777F] absolute left-3 top-3 pointer-events-none" />
