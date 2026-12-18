@@ -107,7 +107,7 @@ Personal daily use remains NO-GO because authenticated persistence and completio
 
 ### Remaining database gates
 
-- [ ] Reconcile consume_rate_limit with the recovery branch. Do not promote it while anonymous callers can choose arbitrary bucket keys. A secure design must bind keys to the authenticated user or move RPC execution behind a server-only role.
+- [x] Reconciled rate limiting on the recovery branch and isolated QA with an authenticated-only, account-bound RPC using fixed policies. Production still exposes the older caller-controlled RPC and requires a separately approved migration before any promotion.
 - [ ] Prepare a separately approved production migration that revokes API execution from sync_season_review_likes_count and rls_auto_enable. Do not apply it during recovery while production changes are prohibited.
 - [ ] Add covering indexes for ai_messages.user_id, user_season_review_comments.user_id and user_season_review_likes.user_id after comparing query plans and source migrations.
 - [ ] Review the eleven auth RLS initialization-plan findings and the overlapping permissive policies against intended public-profile behavior.
@@ -115,3 +115,21 @@ Personal daily use remains NO-GO because authenticated persistence and completio
 - [ ] Verify signup still fires handle_new_user and season-like changes still fire sync_season_review_likes_count when private disposable inboxes are available.
 
 Rollback for this database-only batch is a grant reversal on the four named functions. No data rollback is required. Keep the restrictive grants unless a verified authenticated workflow proves an intended caller was omitted.
+
+
+## Follow-up | 18 December 2026
+
+### Account-bound distributed rate limiting
+
+- Re-read AGENTS.md, this ledger and the original 15 December brief before changing code. The Windows `C:\CINNOIR` worktree was not mounted, so no local file was compared, modified or overwritten.
+- Confirmed the implementation on the divergent main-line commit 09a7217 granted `anon` and `authenticated` direct access to `consume_rate_limit(p_key, p_max, p_window_ms)`. A caller could choose a fresh key and arbitrary limit, bypassing the intended policy. It was not copied unchanged.
+- Added `20261218000001_secure_rate_limit_rpc.sql` and application wiring in recovery commit 46e8bbb. `consume_user_rate_limit(p_scope)` accepts only `ai-chat` and `find-my-type`, fixes their policies at 20/minute and 30/minute, derives the bucket from `auth.uid()`, and is executable only by `authenticated` and `service_role`. Guest requests retain the process-local burst shield; no privileged guest RPC remains.
+- Applied the exact migration only to isolated CINNOIR QA. The old caller-controlled function now reports EXECUTE false for both `anon` and `authenticated`. The replacement reports false for `anon` and true for `authenticated`.
+- A synthetic authenticated QA identity exercised 21 atomic calls: calls 1–20 were allowed and call 21 was blocked with a 60-second retry. The synthetic bucket is expired and eligible for the migration's bounded cleanup; it contains no real account or viewing data.
+- The post-migration security advisor reports three anonymous SECURITY DEFINER functions, down from four. They are the previously documented public-profile RLS helpers. It also reports the new function under the authenticated SECURITY DEFINER advisory; this exposure is intentional and constrained by `auth.uid()` plus the fixed scope allow-list.
+- Vercel built exact commit 46e8bbb as READY at https://cinnoir-odflvk8sc-sahil-c92b.vercel.app. On that deployment, live TMDB recommendations returned HTTP 200, NOIRTRACKER rendered with HTTP 200, and a nonexistent public profile returned the expected HTTP 404.
+- A fresh read-only production check found the old `consume_rate_limit` still executable by both `anon` and `authenticated`, while `consume_user_rate_limit` does not exist. No production grant, migration, environment, deployment, account or history was changed in this run.
+
+### Release impact
+
+The recovery/QA rate-limiting design gate is closed, but the production security gate remains open. A production migration is not authorized and was not attempted. Authenticated browser workflows, disposable two-account isolation, Letterboxd mutation tests, full lint/integration coverage, performance measurements, PWA recovery and Android device verification remain required. Personal use, closed beta, public launch and Android therefore remain NO-GO.
