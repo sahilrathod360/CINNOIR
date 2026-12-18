@@ -7,6 +7,7 @@ import { loadUserTasteContext } from "@/lib/supabase/userTasteContext";
 import { parseTmdbNumericId } from "@/lib/supabase/watchlistRules";
 import { inferMediaTypeFromId } from "@/lib/mediaIdentity";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/api-headers";
+import { checkDurableRateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest) {
   try {
@@ -46,6 +47,27 @@ export async function POST(req: NextRequest) {
       if (authError && authError.name !== "AuthSessionMissingError") throw authError;
       if ("accountId" in body && body.accountId !== (user?.id ?? null)) {
         return NextResponse.json({ error: "Your session changed. Please retry." }, { status: 409, headers: PRIVATE_NO_STORE_HEADERS });
+      }
+
+      const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
+      const rateLimit = await checkDurableRateLimit(
+        supabase,
+        user ? `find-my-type:u:${user.id}` : `find-my-type:ip:${clientIp}`,
+        "find-my-type",
+        30,
+        60_000
+      );
+      if (!rateLimit.allowed) {
+        return NextResponse.json(
+          { error: "Discovery rate limit reached. Please wait a moment." },
+          {
+            status: 429,
+            headers: {
+              ...PRIVATE_NO_STORE_HEADERS,
+              "Retry-After": String(rateLimit.retryAfterSec),
+            },
+          }
+        );
       }
 
       if (user) {
